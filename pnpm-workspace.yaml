@@ -1,0 +1,2 @@
+# Install only versions published at least one week ago (in minutes).
+minimumReleaseAge: 10080

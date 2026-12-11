@@ -1,0 +1,373 @@
+TikZJax
+Copyright (c) 2011-2026 Isao Sonobe
+
+This product is licensed under the Apache License, Version 2.0.
+
+This product includes code derived from PGF/TikZ 3.1.12
+(https://github.com/pgf-tikz/pgf), Copyright (c) Till Tantau and the
+PGF/TikZ authors, used under the LaTeX Project Public License 1.3c
+(https://www.latex-project.org/lppl/lppl-1-3c/). The derived files are
+modified versions and are not the original PGF/TikZ. The original,
+unmodified PGF/TikZ is available at the URL above and on CTAN
+(https://ctan.org/pkg/pgf).
+
+Derived files:
+  src/output/tikz/eval/Values.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/math/pgfmathfunctions.random.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/utilities/pgfcalendar.code.tex
+        tex/generic/pgf/utilities/pgffor.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/Coordinates.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarycalc.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepoints.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrary3d.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryperspective.code.tex
+            (Copyright (c) 2019 Max Snippe, used under the LPPL 1.3c)
+        tex/generic/pgf/basiclayer/pgfcoretransformations.code.tex
+  src/output/tikz/eval/Scopes.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarybackgrounds.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/Paths.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepathconstruct.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepathprocessing.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarysvg.path.code.tex
+  src/output/tikz/eval/Arrows.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/basiclayer/pgfcorearrows.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepathusage.code.tex
+        tex/generic/pgf/modules/pgfmodulebending.code.tex
+        tex/generic/pgf/libraries/pgflibraryarrows.meta.code.tex
+  src/output/tikz/eval/Decorating.ts
+    <-  tex/generic/pgf/basiclayer/pgfcorearrows.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryshadows.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.pathreplacing.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.markings.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.markings.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarysnakes.code.tex
+        tex/generic/pgf/modules/pgfmoduledecorations.code.tex
+            (Copyright (c) Mark Wibrow and Till Tantau, used under the LPPL 1.3c)
+  src/output/tikz/eval/PathUses.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepathusage.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.meta.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/pgflibrarypatterns.meta.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/Nodes.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/modules/pgfmodulematrix.code.tex
+        tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypositioning.code.tex
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.text.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryfit.code.tex
+  src/output/tikz/eval/Connections.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarytopaths.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypetri.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/graphs/tikzlibrarygraphs.code.tex
+            (Copyright (c) Jannis Pohlmann and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/graphdrawing/tex/tikzlibrarygraphdrawing.code.tex
+        tex/generic/pgf/graphdrawing/tex/pgflibrarygraphdrawing.code.tex
+            (Copyright (c) Renée Ahrens, Olof Frahm, Jens Kluttig, Matthias Schulz,
+            Stephan Schuster and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/interface/InterfaceCore.lua
+            (Copyright (c) Till Tantau, used under the LPPL 1.3c)
+  src/output/tikz/eval/lib/GraphDrawing.ts
+    <-  tex/generic/pgf/graphdrawing/tex/tikzlibrarygraphdrawing.code.tex
+        tex/generic/pgf/graphdrawing/tex/pgflibrarygraphdrawing.code.tex
+            (Copyright (c) Renée Ahrens, Olof Frahm, Jens Kluttig, Matthias Schulz,
+            Stephan Schuster and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/graphs/tikzlibrarygraphs.code.tex
+            (Copyright (c) Jannis Pohlmann and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Distances.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/interface/InterfaceCore.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/interface/InterfaceToDisplay.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/LayoutPipeline.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Anchoring.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Sublayouts.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/bindings/BindingToPGF.lua
+            (Copyright (c) Till Tantau, used under the LPPL 1.3c)
+  src/util/tikz/TreeLayout.ts
+    <-  tex/generic/pgf/graphdrawing/lua/pgf/gd/trees/ReingoldTilford1981.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/trees/SpanningTreeComputation.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/layered.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/model/Arc.lua
+            (Copyright (c) Till Tantau, used under the LPPL 1.3c)
+  src/util/tikz/GraphDrawingDeclarations.ts
+    <-  tex/generic/pgf/graphdrawing/lua/pgf/gd/interface/InterfaceToAlgorithms.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/interface/InterfaceCore.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/LayoutPipeline.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/trees/ReingoldTilford1981.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Distances.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Orientation.lua
+        tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Anchoring.lua
+            (Copyright (c) Till Tantau, used under the LPPL 1.3c)
+  src/util/tikz/ShapeKeyDeclarations.ts
+    <-  tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.geometric.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.misc.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.symbols.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.arrows.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.callouts.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/ShapeKeys.ts
+    <-  tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/basiclayer/pgfcoretransformations.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.callouts.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryshapes.callouts.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/Statements.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/utilities/pgffor.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.meta.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/pgflibrarypatterns.meta.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/lib/Mindmap.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymindmap.code.tex
+  src/output/tikz/eval/lib/Backgrounds.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarybackgrounds.code.tex
+  src/output/tikz/eval/lib/Angles.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryangles.code.tex
+            (Copyright (c) Kroum Tzanev and Till Tantau, used under the LPPL 1.3c)
+  src/output/tikz/eval/lib/Intersections.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryintersections.code.tex
+        tex/generic/pgf/libraries/pgflibraryintersections.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/eval/lib/Calendar.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarycalendar.code.tex
+  src/output/tikz/eval/lib/DataVisualization.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/datavisualization/tikzlibrarydatavisualization.code.tex
+        tex/generic/pgf/modules/pgfmoduledatavisualization.code.tex
+  src/output/tikz/eval/lib/Animations.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryanimations.code.tex
+        tex/generic/pgf/modules/pgfmoduleanimations.code.tex
+        tex/generic/pgf/systemlayer/pgfsys-common-svg.def
+  src/output/tikz/eval/lib/Rdf.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryrdf.code.tex
+        tex/generic/pgf/systemlayer/pgfsys-common-svg.def
+  src/output/tikz/eval/lib/TextEffects.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.text.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/Graphics.ts
+    <-  tex/generic/pgf/systemlayer/pgfsys-common-svg.def
+        tex/generic/pgf/modules/pgfmoduleanimations.code.tex
+  src/util/tikz/DataScaling.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/libraries/datavisualization/tikzlibrarydatavisualization.code.tex
+  src/util/tikz/Geometry.ts
+    <-  tex/generic/pgf/libraries/pgflibraryintersections.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/math/pgfmathfunctions.trigonometric.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/basiclayer/pgfcorepoints.code.tex
+  src/util/tikz/SvgPath.ts
+    <-  tex/generic/pgf/libraries/pgflibrarysvg.path.code.tex
+            (Copyright (c) Till Tantau and Jonathan P. Spratte, used under the LPPL 1.3c)
+        tex/generic/pgf/basiclayer/pgfcorepathconstruct.code.tex
+  src/util/tikz/PathConstruction.ts
+    <-  tex/generic/pgf/basiclayer/pgfcorepathconstruct.code.tex
+  src/util/tikz/PlotHandlers.ts
+    <-  tex/generic/pgf/modules/pgfmoduleplot.code.tex
+        tex/generic/pgf/libraries/pgflibraryplothandlers.code.tex
+  src/output/tikz/eval/Plots.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/libraries/pgflibraryplothandlers.code.tex
+        tex/generic/pgf/libraries/pgflibraryplotmarks.code.tex
+  src/util/tikz/Curvilinear.ts
+    <-  tex/generic/pgf/libraries/pgflibrarycurvilinear.code.tex
+        tex/generic/pgf/modules/pgfmodulenonlineartransformations.code.tex
+  src/output/tikz/ArrowTips.ts
+    <-  tex/generic/pgf/basiclayer/pgfcorearrows.code.tex
+        tex/generic/pgf/libraries/pgflibraryarrows.meta.code.tex
+        tex/generic/pgf/libraries/pgflibraryarrows.code.tex
+        tex/generic/pgf/libraries/pgflibraryarrows.spaced.code.tex
+        tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+  src/output/tikz/Decorations.ts
+    <-  tex/generic/pgf/modules/pgfmoduledecorations.code.tex
+            (Copyright (c) Mark Wibrow and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.pathmorphing.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.pathreplacing.code.tex
+            (Copyright (c) Mark Wibrow and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.markings.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.footprints.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.shapes.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.fractals.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/libraries/decorations/pgflibrarydecorations.text.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.text.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymindmap.code.tex
+  src/output/tikz/NodeShapes.ts
+    <-  tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Core.ts
+    <-  tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/basiclayer/pgfcorepathconstruct.code.tex
+  src/output/tikz/shapes/Geometric.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.geometric.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/basiclayer/pgfcorepoints.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Misc.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.misc.code.tex
+  src/output/tikz/shapes/OutlineShape.ts
+    <-  tex/generic/pgf/modules/pgfmoduleshapes.code.tex
+        tex/generic/pgf/libraries/shapes/pgflibraryshapes.geometric.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Symbols.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.symbols.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Arrows.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.arrows.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Multipart.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
+            (Copyright (c) Till Tantau and Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/shapes/Callouts.ts
+    <-  tex/generic/pgf/libraries/shapes/pgflibraryshapes.callouts.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/Env.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+  src/output/tikz/Keys.ts
+    <-  tex/generic/pgf/utilities/pgfkeys.code.tex
+        tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymindmap.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarytopaths.code.tex
+        tex/generic/pgf/basiclayer/pgfcoretransformations.code.tex
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarysnakes.code.tex
+        tex/generic/pgf/modules/pgfmoduledecorations.code.tex
+            (Copyright (c) Mark Wibrow and Till Tantau, used under the LPPL 1.3c)
+        tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.text.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/ColorNames.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+  src/output/tikz/Transforms.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+  src/output/tikz/Modes.ts
+    <-  tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+  src/output/tikz/Patterns.ts
+    <-  tex/generic/pgf/libraries/pgflibrarypatterns.code.tex
+        tex/generic/pgf/libraries/pgflibrarypatterns.meta.code.tex
+            (Copyright (c) Mark Wibrow, used under the LPPL 1.3c)
+  src/output/tikz/Fadings.ts
+    <-  tex/generic/pgf/libraries/pgflibraryfadings.code.tex
+  src/output/tikz/Shapes.ts
+    <-  tex/generic/pgf/systemlayer/pgfsys-common-svg.def
+  test/tikz-manual/extract.mjs
+    <-  doc/generic/pgf/extract.lua
+        doc/generic/pgf/extract-common.lua
+            (no copyright line of their own; files of doc/, used under the LPPL 1.3c)
+
+Test data:
+  test/tikz/*/input.tex, test/tikz/*/reference.tex
+    <-  code examples from the PGF/TikZ 3.1.12 manual, Part I Tutorials
+        (doc/generic/pgf/pgfmanual-en-tutorial*.tex, Sections 2-6).
+        Each file names its section and page. Some examples are modified
+        (for example, a fixed random seed); each file states its changes.
+  test/tikz/*/reference.svg
+    <-  output of PGF/TikZ 3.1.12 for the examples above, produced with
+        latex and dvisvgm.
+  test/tikz-tutorial/*/input.tex, test/tikz-tutorial/*/reference.tex
+    <-  all code examples with a picture of the PGF/TikZ 3.1.12 manual,
+        Part I Tutorials (doc/generic/pgf/pgfmanual-en-tutorial*.tex,
+        Sections 2-6), with their setup, pre and post code written out.
+        Each file names its source file and line.
+  test/tikz-cases/cases.txt
+    <-  some cases are code examples of the PGF/TikZ 3.1.12 manual or
+        variations of them.
+    <-  the case c113-layers-manual: the code example of the environment
+        pgfonlayer of the PGF/TikZ 3.1.12 manual, Section 113.3
+        (doc/generic/pgf/pgfmanual-en-base-layers.tex), unmodified.
+    <-  the case gd-usage-scoped-tree-layout: the code example of \scoped
+        with a layout key of the PGF/TikZ 3.1.12 manual, Section 29.4
+        (doc/generic/pgf/pgfmanual-en-gd-usage-pgf.tex), unmodified.
+    <-  the case gd-tree-layout-vertex-sibling-distance: a code example of the
+        key sibling distance of the PGF/TikZ 3.1.12 manual, Section 28.2
+        (Graph Drawing Parameters; written in
+        graphdrawing/lua/pgf/gd/control/Distances.lua), modified: without
+        sibling sep, and with circles of one size.
+    <-  the cases gd-sublayout-manual-scopes and gd-sublayout-manual-graph:
+        the code examples of sublayouts of the PGF/TikZ 3.1.12 manual,
+        Section 28.8.1 (doc/generic/pgf/pgfmanual-en-gd-usage-tikz.tex
+        223-242, 265-271), modified: tree layout for the main layout, and a
+        desired place at a vertex.
+    <-  the cases gd-subgraph-manual-text-bottom, gd-subgraph-manual-nodes-red,
+        gd-subgraph-manual-text-none, gd-subgraph-manual-text-top,
+        gd-subgraph-manual-text-centered and gd-subgraph-manual-label: the
+        code examples of subgraph nodes of the PGF/TikZ 3.1.12 manual,
+        Section 28.8.2 (doc/generic/pgf/pgfmanual-en-gd-usage-tikz.tex
+        368-379, 389-400, 406-415, 425-434, 444-450, 456-463), unmodified.
+  test/tikz-combos-svg/axes.json (the axis "a function made by declare function")
+    <-  the two code examples of /pgf/declare function of the PGF/TikZ 3.1.12
+        manual, Section 96 (doc/generic/pgf/pgfmanual-en-math-algorithms.tex):
+        the second in a scope that holds the options of its picture, with the
+        \pgfmathsetseed{1} of its pre code.
+  test/tikz-anchors.mjs (the cases of chamfered rectangle)
+    <-  the code examples of chamfered rectangle in the PGF/TikZ 3.1.12
+        manual, Section 71.8
+        (doc/generic/pgf/pgfmanual-en-library-shapes.tex): the options of
+        the example of chamfered rectangle corners, unmodified, and the
+        options of the figure of its anchors, without \Huge and shape
+        example; each case names its source.
+  test/tikz-unit/math-values.test.mjs
+    <-  the expression of the code example of the function array of the
+        PGF/TikZ 3.1.12 manual, Section 94.3.8
+        (doc/generic/pgf/pgfmanual-en-math-parsing.tex), unmodified.
+  test/tikz-grammar/cases.json (the value of pattern with options)
+    <-  a pattern value of a code example of the PGF/TikZ 3.1.12 manual,
+        Section 62.3 (doc/generic/pgf/pgfmanual-en-library-patterns.tex).
+  test/tikz-tutorial/*/reference.svg, test/tikz-cases/*/reference.svg
+    <-  output of PGF/TikZ 3.1.12 for the inputs above, produced with
+        latex and dvisvgm.
+  test/tikz-manual/examples/pgfmanual-en-<chapter>-<n>.tex
+    <-  the code examples of the PGF/TikZ 3.1.12 manual, unmodified, each in a
+        standalone document written by test/tikz-manual/extract.mjs:
+        the n-th code example of doc/generic/pgf/pgfmanual-en-<chapter>.tex,
+        of the chapters of TikZ and of its libraries, the chapters 88 and 94,
+        and the introduction.
+  test/tikz-manual/libraries.tex
+    <-  the libraries that the manual loads for its examples
+        (doc/generic/pgf/pgfmanual-en-main-preamble.tex), with some left out.
+  test/tikz-manual/references/*.svg
+    <-  output of PGF/TikZ 3.1.12 for these examples, produced with latex
+        and dvisvgm.
