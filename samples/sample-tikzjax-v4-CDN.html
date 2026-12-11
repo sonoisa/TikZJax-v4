@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="x-ua-compatible" content="ie=edge">
+  <meta name="viewport" content="width=device-width">
+  <title>TikZJax v4 Sample Page</title>
+  <script>
+  MathJax = {
+    loader: {
+      load: ['[tex]/textmacros', '[custom]/tikz.js'],
+      paths: {custom: 'https://cdn.jsdelivr.net/gh/sonoisa/TikZJax-v4/build/'}
+    },
+    tex: {
+      packages: {'[+]': ['textmacros', 'tikz']}
+    }
+  };
+  </script>
+  <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body>
+
+<h1>TikZJax version 4 Sample Page</h1>
+
+\[
+\begin{tikzpicture}
+  \draw (-0.5, 0) to ["text"] (0.5, 0);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+  \draw circle (0.5);
+  \draw (-0.5, 0) to ["text"] (0.5, 0);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+  \draw[thin,dotted] (-3,-3) grid (3,3);
+  \draw[->] (-3,0) -- (3,0);
+  \draw[->] (0,-3) -- (0,3);
+  \draw[very thick, blue] (-2,-2) -- (-2,2)
+    -- (2,2) -- (2,-2) -- cycle;
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[x={(0.86cm,0.5cm)}, y={(-0.86cm,0.5cm)}, z={(0cm,1cm)}, font=\sffamily]
+  \draw[very thick, blue] (-2,-2,0) -- (-2,2,0) -- (2,2,0) -- (2,-2,0) -- cycle;
+  \draw[->] (0,0,0) -- (2.5,0,0) node [right] {x};
+  \draw[->] (0,0,0) -- (0,2.5,0) node [left] {y};
+  \draw[->,dashed] (0,0,0) -- (0,0,2.5) node [above] {z};
+  \draw circle (2);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+  \draw[shading=ball, ball color=yellow] (0,0) circle [radius=2];
+  \draw[shading=ball, ball color=black] (-0.5,0.5,0) ellipse [x radius=0.2, y radius=0.4];
+  \draw[shading=ball, ball color=black] (0.5,0.5,0) ellipse [x radius=0.2, y radius=0.4];
+  \draw[very thick] (-1,-1) arc [start angle=185, end angle=355, x radius=1, y radius=0.5];
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary {decorations.pathmorphing}
+\begin{tikzpicture}
+\draw [->,decorate,
+decoration={snake,amplitude=.4mm,segment length=2mm,post length=1mm}]
+(0,0) -- (3,0);
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw (0,0) grid(5,3);
+\]
+
+\[
+\tikz \draw (-0.2,-0.2) grid(5,3);
+\]
+
+\[
+\tikz \draw (0,0) --(0.5,1) --(2,0.5) rectangle cycle;
+\]
+
+\[
+\begin{tikzpicture}
+\draw[line width=5pt]
+(0,0) --(1,0) --(1,1);
+\draw[line width=5pt]
+(1.5,0) --(2.5,0) (2.5,0) --(2.5,1);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\draw[line width=10pt] (0,0) --(0.5,1) --(1,0);
+\draw[line width=10pt,line join=round] (2,0) --(2.5,1) --(3,0);
+\draw[line width=10pt,line join=bevel] (4,0) --(4.5,1) --(5,0);
+\draw[line width=10pt,line join=miter] (6,0) --(6.5,1) --(7,0);
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw[rounded corners=10pt] (0,0) --(2,1)
+--(3,0) --(3,1.4) --(1,1.4);
+\]
+
+\[
+\begin{tikzpicture}
+\draw[red] (0,0) --(1,1);
+\draw[preaction={draw=white,line width=6pt},blue]
+(0,1) --(1,0);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\filldraw[fill opacity=0.5,fill=red]
+( 0:1cm) circle (12mm);
+\filldraw[fill opacity=0.5,fill=green]
+( 120:1cm) circle (12mm);
+\filldraw[fill opacity=0.5,fill=blue]
+(-120:1cm) circle (12mm);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\draw (0,0) circle[radius=1cm];
+\draw[clip] (1,0) circle[radius=1cm];
+\fill[red!20] (0,0) circle[radius=1cm];
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw (0,0) node{数学} --(2,1);
+\]
+
+\[
+\tikz \draw (0,0) node[node contents=数学] --(2,1);
+\]
+
+\[
+\tikz \draw (0,0) node{$\sqrt{2}$} --(2,1);
+\]
+
+\[
+\tikz \path (0,0) node[draw]{黒線} (2,0) node[fill=red!20]{赤背景};
+\]
+
+\[
+\tikz \path (0,0) node[draw,shape=circle]{三角形};
+\]
+
+\[
+\tikz \path (0,0) node[draw,shape=circle]{Math};
+\]
+
+\[
+\tikz \draw (0,0) node[at={(1,1)}]{数学} --(2,1);
+\]
+
+\[
+\tikz \draw (0,0) node at (1,1) {数学} --(2,1);
+\]
+
+\[
+\begin{tikzpicture}
+\node[fill=red!20] (hoge) at (0,0) {A};
+\node[fill=red!20] (fuga) at (2,1) {B};
+\draw (hoge) --(fuga);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[fill=red!20] (hoge) at (0,0) {A};
+\node[fill=red!20] (fuga) at (2,1) {B};
+\draw (node cs:name=hoge,anchor=north)
+--(node cs:name=fuga);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[fill=red!20] (hoge) at (0,0) {A};
+\node[fill=red!20] (fuga) at (2,1) {B};
+\draw (node cs:name=hoge,anchor=west)
+--(node cs:name=fuga);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[inner sep=1.5pt] (hoge) at (0,0) {テキスト};
+\draw[red,line width=1pt]
+(node cs:name=hoge,anchor=south west)
+--(node cs:name=hoge,anchor=south east);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node (a) at (0,0) {A};
+\node (b) at (2,1) {B};
+\node (c) at (0,2) {C};
+\draw (a) -- node (x) {X} (b);
+\draw (x) --(c);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[draw,inner sep=15pt] at (0,0) {AB};
+\node[draw,inner sep=0pt] at (1.5,0) {XY};
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[draw,inner sep=15pt] at (0,0) {いろは};
+\node[draw,inner sep=0pt] at (1.5,0) {漢字};
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\node[font=\tiny] at (0,1) {text2};
+\node[font=\footnotesize] at (0,0.5) {text1};
+\node[font=\itshape] at (0,0) {text0};
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw (0,0) node{$X$} --(1.3,0)
+node{$\displaystyle\prod_iY_i$};
+\tikz \draw (0,0) node[anchor=base]{$X$} --(1.3,0)
+node[anchor=base]{$\displaystyle\prod_iY_i$};
+\]
+
+\[
+\begin{tikzpicture}
+\node[fill=red!20] (a) at (0,0) {a};
+\node[fill=red!20] (b) at (1,0) {b};
+\node[fill=red!20] (c) at (-1,0.5) {c};
+\node[fill=red!20] (d) at (-0.5,-1) {d};
+\node[draw,inner sep=0pt,fit=(a)(b)(c)(d)] {};
+\end{tikzpicture}
+\]
+
+\[
+あいう
+\begin{tikzpicture}
+\draw (0,-1) --(2,1);
+\draw (0,0.5) --(2,0.5);
+\end{tikzpicture}%
+えお
+\]
+
+\[
+あいう
+\begin{tikzpicture}[baseline={(0,0.5)}]
+\draw (0,-1) --(2,1);
+\draw (0,0.5) --(2,0.5);
+\end{tikzpicture}%
+えお
+\]
+
+\[
+あい
+\begin{tikzpicture}[baseline=(a.base)]
+\node[draw,inner sep=7pt] (a) at (0,0) {う};
+\end{tikzpicture}%
+えお
+\]
+
+\[
+\begin{tikzpicture}[red arrow/.style={->,color=red,thick}]
+\draw[red arrow] (0,0) --(15:1);
+\draw[red arrow] (0,0) --(75:1);
+\draw[red arrow] (0,0) --(135:1);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[->,draw=red,thick]
+\begin{scope}[draw=blue]
+\draw[draw=green] (0,0) --(15:1) node[right]{A};
+\draw (0,0) --( 75:1) node[above]{B};
+\end{scope}
+\draw (0,0) --(135:1) node[above left]{C};
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\begin{scope}[name prefix=top-]
+\node (A) at (0,1) {A};
+\node (B) at (1,1) {B};
+\draw (A) --(B);
+\end{scope}
+\begin{scope}[name prefix=bottom-]
+\node (A) at (0,0) {A};
+\node (B) at (1,0) {B};
+\draw (A) --(B);
+\end{scope}
+\draw[red] (top-A) --(bottom-B);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[opacity=0.5]
+\draw[line width=5mm] (0,0) --(1,1);
+\draw[line width=5mm] (1,0) --(0,1);
+\end{tikzpicture}
+
+\begin{tikzpicture}[opacity=0.5, transparency group]
+\draw[line width=5mm] (0,0) --(1,1);
+\draw[line width=5mm] (1,0) --(0,1);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[auto,x=12mm,y=12mm,->]
+\node (a) at (0,1) {$a$}; \node (x) at (1,1) {$x$};
+\node (b) at (0,0) {$b$}; \node (y) at (1,0) {$y$};
+\draw (a) -- node {$\scriptstyle f$} (x);
+\draw (x) -- node {$\scriptstyle p$} (y);
+\draw (a) -- node[swap] {$\scriptstyle i$} (b);
+\draw (b) -- node[swap] {$\scriptstyle g$} (y);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[x=12mm,y=8mm,->]
+\node (u) at (1,2.5) {$u$};
+\node (prod) at (1,1) {$a\times b$};
+\node (a) at (0,0) {$a$}; \node (b) at (2,0) {$b$};
+\draw[rounded corners] (u) -| (a);
+\draw[rounded corners] (u) -| (b);
+\draw[dashed] (u) -- (prod);
+\draw (prod) -- (a);
+\draw (prod) -- (b);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[auto,x=12mm,->]
+\node (a) at (0,0) {$a$}; \node (b) at (1,0) {$b$};
+\draw (a) to[bend left=30] node {$\scriptstyle f$} (b);
+\draw (a) to[bend right=30] node[swap] {$\scriptstyle g$} (b);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[auto,x=12mm,y=12mm,->]
+\node (a) at (0,1) {$A$}; \node (x) at (1,1) {$C$};
+\node (b) at (0,0) {$B$}; \node (y) at (1,0) {$D$};
+\draw (a) -- node {$\scriptstyle F$} (x);
+\draw (x) -- node {$\scriptstyle G$} (y);
+\draw (a) -- node[swap] {$\scriptstyle H$} (b);
+\draw (b) -- node[swap] {$\scriptstyle K$} (y);
+\node[rotate=45,inner sep=2pt,
+label={[inner sep=0pt]above:$\scriptstyle \theta$}]
+at (0.5,0.5) {$\Longrightarrow$};
+\end{tikzpicture}
+\]
+
+\[
+\tikzset{cross/.style={preaction={-,draw=white,line width=6pt}}}
+\begin{tikzpicture}[->]
+\node (a) at (0,2,0) {$a$}; \node (x) at (2,2,0) {$x$};
+\node (b) at (0,0,0) {$b$}; \node (y) at (2,0,0) {$y$};
+\node (s) at (0,2,2) {$s$}; \node (u) at (2,2,2) {$u$};
+\node (t) at (0,0,2) {$t$}; \node (v) at (2,0,2) {$v$};
+\draw (a) --(x);
+\draw (x) --(y);
+\draw (a) --(b);
+\draw (b) --(y);
+\draw[cross] (s) --(u);
+\draw[cross] (u) --(v);
+\draw (s) --(t);
+\draw (t) --(v);
+\draw (a) --(s);
+\draw (b) --(t);
+\draw (x) --(u);
+\draw (y) --(v);
+\end{tikzpicture}
+\]
+
+\[
+\tikzset{cross2/.style={preaction={draw=white,line width=6pt}}}
+\begin{tikzpicture}[x=14mm,y=8mm]
+\node (a) at (0,1) {$a$}; \node (x) at (1,1) {$x$};
+\node (b) at (0,0) {$b$}; \node (y) at (1,0) {$y$};
+\draw[->] (b) --(x);
+\draw[->,cross2] (a) --(y);
+\end{tikzpicture}
+
+\tikzset{cross3/.style={preaction={draw=red!20,line width=6pt}}}
+\begin{tikzpicture}[x=14mm,y=8mm]
+\node (a) at (0,1) {$a$}; \node (x) at (1,1) {$x$};
+\node (b) at (0,0) {$b$}; \node (y) at (1,0) {$y$};
+\draw[->] (b) --(x);
+\draw[->,cross3] (a) --(y);
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw (0,0) .. controls (1,2) .. (3,0)
+node[pos=0.25]{P} node[pos=0.5]{Q};
+
+\begin{tikzpicture}
+\node (a) at (0,0) {A};
+\node (b) at (2,0) {B};
+\draw (a) to[loop] (b);
+\draw (b) to[in=30,out=60,loop] ();
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}[to path={.. controls +(1,0)
+and +(1,0) .. (\tikztotarget) \tikztonodes}]
+\node (a) at (0,0) {a};
+\node (b) at (2,1) {b};
+\node (c) at (1,2) {c};
+\draw (a) to node{x} (b)
+(a) to (c);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\draw[help lines] (-2.1,-0.5) grid(2.1,2.205);
+\draw (-2.1,2.205) parabola bend(0,0)(2.1,2.205);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\draw[->] (0,-1.3) --(0,1.3);
+\draw[->] (0,0) --(5,0);
+\draw (0,0) sin(1,1) cos(2,0) sin(3,-1)
+cos(4,0) sin(5,1);
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw decorate[decoration={name=zigzag}]
+{ (0,0) rectangle(2,1) };
+\]
+
+\[
+\tikz \draw decorate[decoration=brace]
+{ (0,0) --(2,0) };
+\]
+
+\[
+\tikz \draw decorate[decoration=crosses]
+{ (0,0) --(2,0) };
+\]
+
+\[
+\tikz \draw
+decorate[decoration={snake,amplitude=0.5mm,segment length=2mm}]
+{ decorate[decoration={snake,amplitude=6mm,segment length=2cm}]
+{(0,0) --(6,0)} };
+\]
+
+\[
+\tikz \draw[decoration=Koch snowflake]
+decorate { decorate { decorate { decorate
+{ (0,0) --(3,0)} } } };
+\]
+
+\[
+\begin{tikzpicture}[seagull/.pic={
+\draw (-3mm,0) to[bend left] (0,0) to[bend left] (3mm,0);
+}]
+\node at (0,3.5) {};
+\fill [fill=blue!20] (1,1)
+-- (2,2) pic{seagull}
+-- (3,2) pic{seagull}
+-- (3,1) pic[rotate=30]{seagull}
+-- (2,1) pic[red]{seagull};
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{angles}
+\begin{tikzpicture}
+\coordinate (A) at (2,0);
+\coordinate (B) at (0,0);
+\coordinate (C) at (1.5,1);
+\draw (A) --(B) --(C)
+pic[draw,->,angle eccentricity=1.5,
+pic text={$\theta$}]{angle=A--B--C};
+\end{tikzpicture}
+
+\begin{tikzpicture}
+\coordinate (A) at (1.5,0);
+\coordinate (B) at (0,0);
+\coordinate (C) at (0,1);
+\draw (A) --(B) --(C)
+pic[draw,angle radius=2mm]{right angle=A--B--C};
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw (0,0) foreach \x in {1,...,3}
+{ --(\x,1) --(\x,0) };
+\]
+
+\[
+\tikz \draw let \p1 = (0,1), \p2 = (1,1) in
+(0,0) --(\p1) --(\p2) --cycle;
+\]
+
+\[
+\tikz \draw let \p{foo} = (0,1), \p{bar} = (1,1) in
+(0,0) --(\p{foo}) --(\p{bar}) --cycle;
+\]
+
+\[
+\tikz \draw let \p1 = (1,1) in
+(0,0) --(\x1,0) --(0,\y1) --cycle;
+\]
+
+\[
+\tikz \node[draw,rotate=60,absolute,
+label={[draw,absolute]text}]
+at (0,0) {main};
+\]
+
+\[
+\begin{tikzpicture}[point/.style={fill,
+shape=circle,inner sep=1pt,outer sep=0pt}]
+% x 軸 y 軸
+\draw[->] (-0.5,0) --(2.6,0) node[right]{$x$};
+\draw[->] (0,-0.5) --(0 ,4) node[above]{$y$};
+% 軸上の点 (値は label で表示)
+\node[point,label=below:$a$] (x0) at (0.7,0) {};
+\node[point,label=below:$b$] (x1) at (2 ,0) {};
+\node[point,label=left :$c$] (y0) at (0 ,1) {};
+\node[point,label=left :$d$] (y1) at (0 ,3) {};
+% 直積
+\draw[fill=blue!10] (y0 -| x0) rectangle(y1 -| x1);
+% 点線
+\draw[dashed] (x0) --(x0 |- y0);
+\draw[dashed] (x1) --(x1 |- y0);
+\draw[dashed] (y0) --(x0 |- y0);
+\draw[dashed] (y1) --(x0 |- y1);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+% 3 点
+\coordinate (A) at (2,2);
+\coordinate (B) at (0,0);
+\coordinate (C) at (3,0);
+\draw (B) --(A) --(C);
+% 二等分する座標を求める
+\coordinate (P0) at ($(A)!1cm!(B)$);
+\coordinate (P1) at ($(A)!1cm!(C)$);
+\coordinate (P) at ($(P0)!0.5!(P1)$);
+% 二等分線 (適当に伸ばす)
+\draw (A) --($(A)!2.5!(P)$);
+% 等しい記号 (pic オペレーション)
+\pic[draw,pic text={$\circ$},angle eccentricity=1.03]{angle=B--A--P};
+\pic[draw,pic text={$\circ$},angle eccentricity=1.03]{angle=P--A--C};
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{angles}
+\begin{tikzpicture}[point/.style={fill,
+shape=circle,inner sep=1pt,outer sep=0pt}]
+% 点 P
+\node[point,label=right:$P$] (P) at (3,0.6) {};
+% 円 O
+\node[point,label=left:$O$] (O) at (0,0) {};
+\node[draw,shape=circle,inner sep=1cm] (circle) at (O) {};
+% 接線 ([turn] で線を伸ばす)
+\draw (P) --(tangent cs:node=circle,point={(P)},solution=1)
+coordinate (A) --([turn]2,0);
+\draw (P) --(tangent cs:node=circle,point={(P)},solution=2)
+coordinate (B) --([turn]2,0);
+% 垂線
+\draw (O) --(A);
+\draw (O) --(B);
+\node at ($(O)!17mm!(A)$) {A};
+\node at ($(O)!17mm!(B)$) {B};
+% 直角の記号 (pic オペレーション)
+\pic[draw,angle radius=1.7mm]{right angle=O--A--P};
+\pic[draw,angle radius=1.7mm]{right angle=O--B--P};
+% 等しい記号
+\path (O) -- node[sloped,rotate=90]{$-$} (A);
+\path (O) -- node[sloped,rotate=90]{$-$} (B);
+\path (P) -- node[sloped,rotate=90]{$=$} (A);
+\path (P) -- node[sloped,rotate=90]{$=$} (B);
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzpicture}
+\draw[name path=c1] (0,0) circle[radius=1cm];
+\draw[name path=c2] (1,0) circle[radius=1cm];
+\draw[red,name intersections={of=c1 and c2}]
+(intersection-1) --(intersection-2);
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{angles}
+\begin{tikzpicture}[point/.style={fill,
+shape=circle,inner sep=1pt,outer sep=0pt}]
+% 3 点
+\coordinate (A) at (2,2);
+\coordinate (B) at (0,0);
+\coordinate (C) at (3,0);
+% 三角形
+\draw (A) --(B) --(C) --cycle;
+\node[point,label=90 :$A$] at (A) {};
+\node[point,label=225:$B$] at (B) {};
+\node[point,label=-45:$C$] at (C) {};
+% 垂線の足
+\coordinate (x) at ($(B)!(A)!(C)$);
+\coordinate (y) at ($(C)!(B)!(A)$);
+\coordinate (z) at ($(A)!(C)!(B)$);
+% 垂線 (A からの垂線と B からの垂線に名前を付ける)
+\draw[name path=line1] (A) --(x);
+\draw[name path=line2] (B) --(y);
+\draw (C) --(z);
+% 直角の記号 (pic オペレーション)
+\pic[draw,angle radius=1.7mm]{right angle=A--x--B};
+\pic[draw,angle radius=1.7mm]{right angle=B--y--C};
+\pic[draw,angle radius=1.7mm]{right angle=C--z--B};
+% 垂心 (A からの垂線と B からの垂線の交点に丸を付ける)
+\node[point,name intersections={of=line1 and line2}]
+at (intersection-1) {};
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{angles}
+\usetikzlibrary{intersections}
+\begin{tikzpicture}[point/.style={fill,
+shape=circle,inner sep=1pt,outer sep=0pt}]
+% 3 点
+\coordinate (A) at (2,2);
+\coordinate (B) at (0,0);
+\coordinate (C) at (3,0);
+% 三角形
+\draw (A) --(B) --(C) --cycle;
+\node[point,label=90 :$A$] at (A) {};
+\node[point,label=225:$B$] at (B) {};
+\node[point,label=-45:$C$] at (C) {};
+% 中点を計算する
+\coordinate (x) at ($(B)!0.5!(C)$);
+\coordinate (y) at ($(C)!0.5!(A)$);
+\coordinate (z) at ($(A)!0.5!(B)$);
+% 垂直二等分線を描いて名前を付ける
+\draw[name path=line1] ($(x)!5mm!90:(B)$) --(x) --([turn]2,0);
+\draw[name path=line2] ($(y)!5mm!90:(C)$) --(y) --([turn]2,0);
+\draw ($(z)!5mm!90:(A)$) --(z) --([turn]2,0);
+% 外心
+\node[point,name intersections={of=line1 and line2}]
+(O) at (intersection-1) {};
+% 直角の記号 (pic オペレーション)
+\pic[draw,angle radius=1.7mm]{right angle=O--x--B};
+\pic[draw,angle radius=1.7mm]{right angle=O--y--C};
+\pic[draw,angle radius=1.7mm]{right angle=O--z--B};
+% 外接円の半径を計算する
+\draw let \p1 = (O), \n1 = {veclen(\x1,\y1)} in (O) circle[radius=\n1];
+\end{tikzpicture}
+\]
+
+\[
+% レイヤー名の宣言
+\pgfdeclarelayer{layerA}
+\pgfdeclarelayer{layerB}
+% レイヤー順の設定 (この後説明)
+\pgfsetlayers{layerB,main,layerA}
+\begin{tikzpicture}
+% ここはレイヤーが main になる (この後説明)
+\draw[fill=yellow] (-0.2, 0.8) rectangle (2.2,1.2);
+\begin{pgfonlayer}{layerA} % レイヤーが layerA になる
+\node[font=\Huge] at (1,1) {XYZ};
+\end{pgfonlayer}
+\begin{pgfonlayer}{layerB} % レイヤーが layerB になる
+\draw[fill=blue!20] (0.6, 0) rectangle (1.4,2);
+\draw[->] (1, 0.2) -- (1, 1.8);
+\end{pgfonlayer}
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{fit}
+\pgfdeclarelayer{background layer}
+\pgfsetlayers{background layer,main}
+\begin{tikzpicture}[auto]
+\node (a) at (0,2){$a$}; \node (b) at (1,2){$b$}; \node (c) at (2,2){$c$};
+\node (s) at (0,1){$s$}; \node (t) at (1,1){$t$}; \node (u) at (2,1){$u$};
+\node (x) at (0,0){$x$}; \node (y) at (1,0){$y$}; \node (z) at (2,0){$z$};
+\draw[->] (a) --(b); \draw[->] (b) --(c);
+\draw[->] (s) --(t); \draw[->] (t) --node (f) {$\scriptstyle f$} (u);
+\draw[->] (x) --(y); \draw[->] (y) --node[swap] (g) {$\scriptstyle g$} (z);
+\draw[->] (a) --(s); \draw[->] (s) --(x);
+\draw[->] (b) --(t); \draw[->] (t) --(y);
+\draw[->] (c) --(u); \draw[->] (u) --(z);
+\begin{pgfonlayer}{background layer}
+\node[draw,fill=blue!10,inner sep=0,fit=(t)(u)(y)(z)(f)(g)] {};
+\end{pgfonlayer}
+\end{tikzpicture}
+\]
+
+\[
+\tikz \draw[pattern=dots,pattern color=red]
+(0,0) rectangle(2,1.5);
+\]
+
+\[
+\tikz \draw[pattern=bricks,pattern color=red]
+(0,0) rectangle(2,1.5);
+\]
+
+\[
+\tikz \draw[pattern=checkerboard,pattern color=red]
+(0,0) rectangle(2,1.5);
+\]
+
+\[
+\tikz \graph { a -> {b, c} -> d };
+\]
+
+\[
+\usetikzlibrary{circuits.logic.US}
+\begin{tikzpicture}[circuit logic US]
+% NAND ゲートと NOT ゲート
+\node[nand gate] (nand1) at (2.5,2) {};
+\node[nand gate] (nand2) at (2.5,0) {};
+\node[not gate] (not1) at (nand1.input 1 -| 1,0) {};
+\node[not gate] (not2) at (nand2.input 2 -| 1,0) {};
+% 文字
+\node (S) at (not1 -| 0,0) {S};
+\node (R) at (not2 -| 0,0) {R};
+\node (Q1) at (nand1.output -| 4,0) {Q};
+\node (Q2) at (nand2.output -| 4,0) {$\overline{\mathrm{Q}}$};
+% 線を引く用の座標
+\coordinate (x1) at (1.8, 1.6);
+\coordinate (x2) at (3.3, 0.4);
+% 線を引く
+\draw (S) --(not1.input);
+\draw (R) --(not2.input);
+\draw (not1.output) --(nand1.input 1);
+\draw (not2.output) --(nand2.input 2);
+\draw (nand1.output) --(Q1);
+\draw (nand2.output) --(Q2);
+\draw (nand1.input 2) -|(x1) --(x2) --(x2 |- nand2.output);
+\draw (nand2.input 1) -|(x1 |- x2) --(x1 -| x2) --(x2 |- nand1.output);
+\end{tikzpicture}
+\]
+
+\[
+\usetikzlibrary{through}
+\begin{tikzpicture}[point/.style={fill,
+shape=circle,inner sep=1pt,outer sep=0pt}]
+\node[point] (c) at (0,0) {};
+\node[point] (x) at (1.2,0.7) {};
+\node[draw,circle through=(x)] at (c) {};
+\end{tikzpicture}
+\]
+
+\[
+\begin{tikzcd}
+A \arrow[r, "\phi"] \arrow[d, red]
+& B \arrow[d, "\psi" red] \\
+C \arrow[r, red, "\eta" blue]
+& |[blue, rotate=-45]| D
+\end{tikzcd}
+\]
+
+\[
+\usetikzlibrary{math}
+\tikzmath{
+  % 計算するための関数
+  function test(\i,\j) {
+    return (\i+\j)*5;
+  };
+  % \a{\i,\j}を計算しておく
+  int \i, \j;
+  for \i in {0,...,10} {
+    for \j in {0,...,10} {
+      \a{\i,\j} = test(\i,\j);
+    };
+  };
+}
+
+% \a{\i,\j}を使って絵を描く
+\begin{tikzpicture}[x=0.25cm,y=0.25cm]
+\foreach \i in {0,...,10} {
+  \foreach \j in {0,...,10} {
+    \fill[red!\a{\i,\j}!yellow]
+      (\i,\j) rectangle ++(1, 1);
+  }
+}
+\end{tikzpicture}
+\]
+
+</body>
+</html>
