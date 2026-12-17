@@ -18,17 +18,14 @@
  *  This file contains code derived from PGF/TikZ 3.1.12:
  *    tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
  *    tex/generic/pgf/math/pgfmathfunctions.random.code.tex
- *    tex/generic/pgf/utilities/pgfcalendar.code.tex
  *    tex/generic/pgf/utilities/pgffor.code.tex
  *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors, and Copyright (c) Mark Wibrow
  *    (pgfmathfunctions.random.code.tex, pgffor.code.tex), used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
  *  Changes: ported from TeX to TypeScript for MathJax; the values of the variables, the expressions and their random
- *    numbers, the colors, the collected transformations of the options, the values and the options of \foreach (the
- *    record of a loop: its variables, var, count, evaluate, remember, expand list), and the dates of the
- *    calendars (the forms of \pgfcalendarshorthand), written over
- *    the AST of TikzParser.
+ *    numbers, the colors, the collected transformations of the options, and the values and the options of \foreach (the
+ *    record of a loop: its variables, var, count, evaluate, remember, expand list), written over the AST of TikzParser.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -38,23 +35,33 @@
 // other layer of the evaluation.
 
 import {lexTeX} from "../../../input/tikz/TexInput.js";
-import {error, illegalState, nameTaken, notRight, unknownKind} from "../../../core/tikz/TikzError.js";
+import {error, illegalState, missingReturn, nameTaken, notRight, unknownKind} from "../../../core/tikz/TikzError.js";
 import {NameTable} from "../../../core/tikz/NameTable.js";
 import {List} from "../../../fp/List.js";
+import {Option} from "../../../fp/Option.js";
 import type {Parser} from "../../../fp/Parsers.js";
 import {AST, isMissing} from "../../../input/tikz/TikzNodes.js";
 import {TikzParser, mathFunctionArity, ruleOf} from "../../../input/tikz/TikzParser.js";
 import type {MathArity} from "../../../input/tikz/TikzParser.js";
 import {TikzConstants} from "../../../util/tikz/TikzConstants.js";
-import {MadeText, TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
-import type {Constant, ExpansionText} from "../../../util/tikz/TikzUtil.js";
+import {TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
+import type {Constant, ExpansionText, MadeText} from "../../../util/tikz/TikzUtil.js";
+import {writeMade} from "../MadeText.js";
 import type {Point} from "../../../util/tikz/Geometry.js";
 import {Colors} from "../../../util/tikz/Colors.js";
 import type {Color, ForegroundColor} from "../../../util/tikz/Colors.js";
 import {Code, Env} from "../Env.js";
 import {ColorNames} from "../ColorNames.js";
 import {angle, Read, withReadValue} from "../Read.js";
-import type {LoopOptions, LoopRecord, NumberValue, PgfValue, TextValue} from "../Env.js";
+import type {
+	KeptAssignment,
+	LoopAssignmentCode,
+	LoopOptions,
+	LoopRecord,
+	NumberValue,
+	PgfValue,
+	TextValue
+} from "../Env.js";
 import {Page} from "../Page.js";
 import type {PageState} from "../Page.js";
 import type {DrawingContext} from "../DrawingContext.js";
@@ -64,7 +71,6 @@ import {itemValue, keyPart, keyText} from "../Repositories.js";
 import {
 	expandTokens,
 	expandedText,
-	inUse,
 	pgfmathText,
 	readKeyValue,
 	readRequired,
@@ -74,11 +80,14 @@ import {
 	setLoopVariable,
 	valueText
 } from "../Macros.js";
+import type {MacroValue} from "../Macros.js";
 import type {BoxSize} from "../NodeShapes.js";
 import {augment} from "./Kinds.js";
 
 declare module "../../../input/tikz/TikzNodes.js" {
 	namespace AST {
+		// the body of a function of declare function, which its call runs (CallDeclared)
+		interface FunctionDef extends DeclaredBody {}
 		// the two cases of the rows x, y, z and step of the table of the keys: a coordinate, or an expression (the value
 		// of a key of an expression)
 		interface Expr {
@@ -86,26 +95,32 @@ declare module "../../../input/tikz/TikzNodes.js" {
 			// the step of a grid on the axis that a value of step, xstep or ystep gives
 			gridStep(context: DrawingContext, axis: "x" | "y"): NumberValue;
 		}
-		// the range of the name as written of a key of a style whose whole value (KeyPart) is a parameter #k of the
-		// style that is omitted (omitted[k - 1]), which StyleKeys makes the key without a value; undefined for another
-		// item
+		// the item without its value, its name with the arguments args (their texts) put in, of an item of a style whose
+		// whole value (KeyPart) is a parameter #k of the style that is omitted (omitted[k - 1]): StyleKeys uses it in
+		// place of the item; undefined for another item
 		interface KeyItem {
-			omittedParameter(omitted: boolean[]): AST.SourceSpan | undefined;
+			withoutValue(omitted: boolean[], args: UserText[]): AST.KeyItem | undefined;
 		}
 		interface Quote {
-			omittedParameter(omitted: boolean[]): AST.SourceSpan | undefined;
+			withoutValue(omitted: boolean[], args: UserText[]): undefined;
+		}
+		interface EdgeEndItem {
+			withoutValue(omitted: boolean[], args: UserText[]): AST.EdgeEndItem | undefined;
 		}
 		interface Native {
-			omittedParameter(omitted: boolean[]): AST.SourceSpan | undefined;
+			withoutValue(omitted: boolean[], args: UserText[]): undefined;
 		}
 		interface AnimSpec {
-			omittedParameter(omitted: boolean[]): AST.SourceSpan | undefined;
+			withoutValue(omitted: boolean[], args: UserText[]): undefined;
 		}
 		// the item of a key list as pgfkeys reads it back (KeyListText)
 		interface KeyItem {
 			itemText(): UserText;
 		}
 		interface Quote {
+			itemText(): UserText;
+		}
+		interface EdgeEndItem {
 			itemText(): UserText;
 		}
 		interface Native {
@@ -132,77 +147,14 @@ declare module "../../../input/tikz/TikzNodes.js" {
 
 // ======== 20. variables and arguments
 
-// ======== the dates of the calendars (section 36)
-
-/** The date of the JDN j. */
-export function dateOf(j: number): {y: number; m: number; d: number} {
-	var a = j + 32044;
-	var b = Math.floor((4 * a + 3) / 146097);
-	var c = a - Math.floor((146097 * b) / 4);
-	var d = Math.floor((4 * c + 3) / 1461);
-	var e = c - Math.floor((1461 * d) / 4);
-	var m = Math.floor((5 * e + 2) / 153);
-	return {
-		d: e - Math.floor((153 * m + 2) / 5) + 1,
-		m: m + 3 - 12 * Math.floor(m / 10),
-		y: 100 * b + d - 4800 + Math.floor(m / 10)
-	};
-}
-
-const monthNames = [
-	"January",
-	"February",
-	"March",
-	"April",
-	"May",
-	"June",
-	"July",
-	"August",
-	"September",
-	"October",
-	"November",
-	"December"
-];
-const monthShortNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/**
- * The text of the date of the day j that \% puts before the two letters of its form (\pgfcalendarshorthand,
- * pgfcalendar.code.tex 685-691; section 36), undefined for another form: the day (d-, d0 with two digits, d= with the
- * space of a digit before a day below 10), the month (m-, m0), the year (y0), the name of the month (mt) and its short
- * name (m.).
- */
-export function dateText(j: number, form: string): string | undefined {
-	var dt = dateOf(j);
-	var two = function (n: number): string {
-		return (n < 10 ? "0" : "") + n;
-	};
-	switch (form) {
-		case "d-":
-			return String(dt.d);
-		case "d0":
-			return two(dt.d);
-		case "d=":
-			return (dt.d < 10 ? "\\phantom{0}" : "") + dt.d;
-		case "m-":
-			return String(dt.m);
-		case "m0":
-			return two(dt.m);
-		case "y0":
-			return String(dt.y);
-		case "mt":
-			return monthNames[dt.m - 1];
-		case "m.":
-			return monthShortNames[dt.m - 1];
-	}
-	return undefined;
-}
-
 augment(AST.KeyItem, {
-	omittedParameter: function (omitted) {
+	withoutValue: function (omitted, args) {
 		// (the whole value one parameter #k, read by <param>; pgfkeys sees a value omitted in the value of the item, two
 		// levels of braces off: \ifx\pgfkeyscurrentvalue\pgfkeysnovalue@text, pgfkeys.code.tex 409)
 		var p = this.span === undefined ? undefined : Code.tryRead(TikzParser.param, keyPart(this.span));
-		return p !== undefined && p.n !== "#" && omitted[Number(p.n) - 1] === true ? this.nameRange : undefined;
+		return p !== undefined && p.n !== "#" && omitted[Number(p.n) - 1] === true
+			? new AST.KeyItem(this.nameRange.withText(TikzUtil.macroBody(this.name, args)), Option.empty)
+			: undefined;
 	},
 	// (the name, and the value as written in braces)
 	itemText: function () {
@@ -218,7 +170,7 @@ augment(AST.KeyItem, {
 });
 
 augment(AST.Quote, {
-	omittedParameter: function () {
+	withoutValue: function () {
 		return undefined;
 	},
 	// (the text as written in braces, which <quote-text> takes off, and the rest as written)
@@ -227,9 +179,23 @@ augment(AST.Quote, {
 	}
 });
 
+// (what a node of a graph gives to its edges stays it without the value of the key after the > or the <: >draw=#1 is
+// >draw)
+augment(AST.EdgeEndItem, {
+	withoutValue: function (omitted, args) {
+		const plain = this.plain.withoutValue(omitted, args);
+		if (plain === undefined) return undefined;
+		const name = plain.nameRange.trim();
+		return new AST.EdgeEndItem(this.side, new AST.Text<UserText>(name.part(this.sign.length, name.text.length)), plain);
+	},
+	itemText: function () {
+		return this.plain.itemText();
+	}
+});
+
 // (a procedure of TikZJax in a key list: the items that a label or a pin adds to the options of its node)
 augment(AST.Native, {
-	omittedParameter: function () {
+	withoutValue: function () {
 		return undefined;
 	},
 	// (no text: a procedure of TikZJax is in no key list that the input writes)
@@ -241,7 +207,7 @@ augment(AST.Native, {
 // (a specification :a={v} of an animation: among the options of a picture, a scope, a path or a node only, whose keys
 // are not a key list that <keylist> reads, so in no style and in no key list that pgfkeys reads back)
 augment(AST.AnimSpec, {
-	omittedParameter: function () {
+	withoutValue: function () {
 		return undefined;
 	},
 	itemText: function () {
@@ -321,9 +287,9 @@ function applyOperator(op: string, vals: PgfValue[], context: DrawingContext): P
 		vals.push({kind: "number", v: toNumber(context, t[0]).v * o.seconds, u: false});
 		return t;
 	}
-	var row = functionTable(context).get(o.f);
+	var row = resolveFunction(context, o.f, "function").row;
 	var rs = vals.splice(vals.length - row.arity[0], row.arity[0]);
-	vals.push(row.apply(rs, context));
+	vals.push(requireValue(row.apply(rs, context), o.f));
 	return rs;
 }
 
@@ -339,19 +305,51 @@ function operatorWritten(side: "prefix" | "postfix", s: string): string {
 }
 
 /** The procedure of a function of the table: its value for the numbers xs (with their texts ts), in the context. */
-type MathFunction = (xs: number[], context: DrawingContext, ts: (ExpansionText | undefined)[]) => FunctionValue;
+type NumericFunction = (xs: number[], context: DrawingContext, ts: (ExpansionText | undefined)[]) => FunctionValue;
+
+/**
+ * The result of a call of a function (section 23, Call): its value, or none (⊥) for a function of \tikzmath whose
+ * statements end without return, which a place that uses the value does not take (RequireValue).
+ */
+export type CallResult = PgfValue | undefined;
 
 /**
  * A row of the table of the functions Λ.functions (section 19): the counts of its arguments, and its procedure, which
- * gives the value of the function for the values of its arguments (with their units and texts).
+ * gives the result of the function for the values of its arguments (with their units and texts). The functions of the
+ * table always give a value (R is PgfValue); a declared function may give none.
  */
-export type FunctionRow = {arity: MathArity; apply: (rs: PgfValue[], context: DrawingContext) => PgfValue};
+export type FunctionRow<R extends CallResult = PgfValue> = {
+	arity: MathArity;
+	apply: (rs: PgfValue[], context: DrawingContext) => R;
+};
+
+/**
+ * The body of a declared function (section 23, DeclareFunction): runBody gives its result where it is called, in the
+ * group of the call (CallDeclared): the expression of declare function, or the statements of a function of \tikzmath.
+ */
+export interface DeclaredBody {
+	runBody(context: DrawingContext): CallResult;
+}
+
+/**
+ * RequireValue(o, f): the value of the result o of a call of the function f, where the value is used: a function of
+ * \tikzmath that returned none is the error MissingReturn.
+ */
+/** @spec RequireValue */
+export function requireValue(o: CallResult, f: string): PgfValue {
+	/** @branch RequireValue[run] */
+	if (o === undefined) {
+		/** @branch RequireValue[if o = ⊥] */
+		throw missingReturn(f);
+	}
+	return o;
+}
 
 /**
  * The row of a function of the table of section 23 that reads its arguments as numbers (ToNumber): its value is that of
  * its procedure, with a unit when an argument has one, and the text that the table gives it.
  */
-function tableRow(f: MathFunction, arity: MathArity): FunctionRow {
+function tableRow(f: NumericFunction, arity: MathArity): FunctionRow {
 	return {
 		arity: arity,
 		apply: (ws, context) => applyNumbers(f, ws, context)
@@ -359,7 +357,7 @@ function tableRow(f: MathFunction, arity: MathArity): FunctionRow {
 }
 
 /** The value of the procedure f of a function of the table on the values ws, read as numbers (tableRow). */
-function applyNumbers(f: MathFunction, ws: PgfValue[], context: DrawingContext): NumberValue {
+function applyNumbers(f: NumericFunction, ws: PgfValue[], context: DrawingContext): NumberValue {
 	var rs = ws.map((w) => toNumber(context, w));
 	var w = f(
 		rs.map((r) => r.v),
@@ -371,8 +369,8 @@ function applyNumbers(f: MathFunction, ws: PgfValue[], context: DrawingContext):
 
 /** The fields of Λ of the expressions (section 19). */
 interface ExpressionEnvFields {
-	// Λ.functions: the table of the functions, by their names
-	functions: ReadonlyMap<string, FunctionRow>;
+	// Λ.functions: the table of the functions, by their names (a declared function of \tikzmath may return no value)
+	functions: ReadonlyMap<string, FunctionRow<CallResult>>;
 	// Λ.trigFormat: the unit of the angles that the user writes, deg or rad (/pgf/trig format,
 	// pgfmathfunctions.trigonometric.code.tex 21-27)
 	trigFormat: "deg" | "rad";
@@ -391,9 +389,33 @@ Env.initializers.push(function (env) {
 	env.baseNumberLength = 1;
 });
 
-/** Lookup(Λ.functions, f): the table of the functions of the place, as a table of names (kind function). */
-function functionTable(context: DrawingContext): NameTable<FunctionRow> {
-	return new NameTable("function", context.env.functions);
+/**
+ * The table of the functions of the place, Λ.functions, as a table of names of the kind that its missing name is: a
+ * function in an expression, a function or keyword where a statement of \tikzmath starts with the name.
+ */
+function functionTable(
+	context: DrawingContext,
+	kind: "function" | "function or keyword"
+): NameTable<FunctionRow<CallResult>> {
+	return new NameTable(kind, context.env.functions);
+}
+
+/** A function that a call names, looked up once: its name and its row of Λ.functions (ResolveFunction). */
+export type ResolvedFunction = {readonly name: string; readonly row: FunctionRow<CallResult>};
+
+/**
+ * ResolveFunction(f, kind): the function of the name f in Λ.functions, its name and its row; a name that the table
+ * does not have is UnknownName of the kind (function in an expression, function or keyword in a call statement of
+ * \tikzmath). Every call looks the function up here, once, and gives the row to Call.
+ */
+/** @spec ResolveFunction */
+export function resolveFunction(
+	context: DrawingContext,
+	f: string,
+	kind: "function" | "function or keyword"
+): ResolvedFunction {
+	/** @branch ResolveFunction[run] */
+	return {name: f, row: functionTable(context, kind).get(f)};
 }
 
 /**
@@ -403,71 +425,74 @@ function functionTable(context: DrawingContext): NameTable<FunctionRow> {
  * LabelAngle of sections 28 and 29), called only then.
  */
 export function functionWithoutArguments(context: DrawingContext, n: string): (() => number) | undefined {
-	var row = functionTable(context).find(n);
+	var row = functionTable(context, "function").find(n);
 	if (row === undefined || row.arity[0] !== 0) {
 		return undefined;
 	}
-	var f = row;
 	return function () {
-		return angle(context, toNumber(context, f.apply([], context)).v);
+		const F = resolveFunction(context, n, "function");
+		return angle(context, toNumber(context, requireValue(callFunction(context, F, [], n), n)).v);
 	};
 }
 
 /**
- * DeclareFunction(d): Λ.functions with the function of the definition d of declare function (section 23), local to
- * the group as TikZ defines it with \def (pgfmathfunctions.code.tex 35-56); a definition without parentheses is a
- * function without arguments.
+ * DeclareFunction(d): Λ.functions with the function of the declaration d (section 23), its name, the names of its
+ * arguments and its body (that of declare function, or the statements of a function of \tikzmath), local to the group
+ * as TikZ defines it with \def (pgfmathfunctions.code.tex 35-56).
  */
 /** @spec DeclareFunction */
-function declareFunction(context: DrawingContext, d: AST.FunctionDef): void {
+export function declareFunction(
+	context: DrawingContext,
+	d: {readonly name: string; readonly params: List<string>} & DeclaredBody
+): void {
 	/** @branch DeclareFunction[run] */
-	if (functionTable(context).find(d.name) !== undefined) {
+	if (functionTable(context, "function").find(d.name) !== undefined) {
 		/** @branch DeclareFunction[if d.name ∈ Λ.functions] */
 		// (a function of the table, or one declared in an outer group, cannot be declared again:
 		// \pgfmathdeclarefunction@check, pgfmathfunctions.code.tex 17-23)
 		throw nameTaken("function", d.name);
 	}
-	var ps = d.params
-		.map(function (l) {
-			return l.toArray();
-		})
-		.getOrElse([]);
+	var ps = d.params.toArray();
 	var functions = new Map(context.env.functions);
 	functions.set(d.name, {
 		arity: [ps.length, ps.length],
 		apply: function (rs, c) {
-			return callDeclared(c, d.name, ps, d.body, rs);
+			return callDeclared(c, ps, d, rs);
 		}
 	});
 	context.env.functions = functions;
 }
 
 /**
- * CallDeclared(n, ps, body, rs): the value of the function n that declare function made, for the values rs of its
- * arguments (section 23): in a group, each name of ps gets the text of its value, as TikZ puts \pgfmathresult of the
- * argument for #n in the body (pgfmathfunctions.code.tex 62-104), and the body is evaluated, read where it is called
- * when it has macros (ReadAt): its macros have their values at the call, and its functions are those of Λ.functions
- * there. A function that calls itself in its body is the error of a recursion (InUse): ?: evaluates both of its
- * branches, so that it never ends in TikZ either (TeX capacity exceeded).
+ * CallDeclared(ps, d, rs): the result of the declared function d, for the values rs of its arguments (section 23): in a
+ * group, each name of ps gets the text of its value, as TikZ puts \pgfmathresult of the argument for #n in the body
+ * (pgfmathfunctions.code.tex 62-104), and the body runs (runBody), read where it is called: its macros have their values
+ * at the call, and its functions are those of Λ.functions there. The call, with the values of its arguments, is a level
+ * of the evaluation (Nested), the only one of the call. A function of declare function that calls itself in its body
+ * stops by the depth, as ?: evaluates both of its branches, so that it never ends in TikZ either (TeX capacity
+ * exceeded); a function of \tikzmath runs the branch that if chooses only.
  */
 /** @spec CallDeclared */
-function callDeclared(
-	context: DrawingContext,
-	n: string,
-	ps: string[],
-	body: AST.Captured<AST.Expr>,
-	rs: PgfValue[]
-): PgfValue {
+function callDeclared(context: DrawingContext, ps: string[], d: DeclaredBody, rs: PgfValue[]): CallResult {
 	/** @branch CallDeclared[run] */
-	return inUse(context, "function", n, function () {
+	return context.evaluation.nested(function () {
 		return context.group(function () {
 			ps.forEach(function (p, i) {
 				setFunctionArgument(context, p, rs[i]);
 			});
-			return withReadValue(context, body, (e) => e.pgfValue(context));
+			return d.runBody(context);
 		});
 	});
 }
+
+augment(AST.FunctionDef, {
+	// (the body of declare function: its expression, read where the function is called when it has macros, ReadAt)
+	/** @spec RunBody⟦AST.FunctionDef(n, ps, b)⟧ */
+	runBody: function (context) {
+		/** @branch RunBody⟦AST.FunctionDef(n, ps, b)⟧[run] */
+		return withReadValue(context, this.body, (e) => e.pgfValue(context));
+	}
+});
 
 // the definitions of declare function, in their order (Key /pgf/declare function of section 23)
 Keys.define("/pgf/declare function", function (c, v) {
@@ -500,7 +525,7 @@ function operationText(op: string, args: string[]): string {
  * error (1/0 divides by zero, 10^400 is too large for TeX, 1/0 > 0 too). The error names the operation by its values,
  * what: 1/0, 57!; or the primary, exp(…), 1e400.
  */
-function finite(v: number, what: () => string): void {
+export function finite(v: number, what: () => string): void {
 	if (!isFinite(v)) {
 		throw error("the value of " + what() + " is not a finite number");
 	}
@@ -584,7 +609,7 @@ augment(AST.Expr, {
 		// two branches are both evaluated, and the value is the one chosen, as it is)
 		var y = this.ab.get.a.pgfValue(context);
 		var z = this.ab.get.b.pgfValue(context);
-		return functionTable(context).get("ifthenelse").apply([c, y, z], context);
+		return requireValue(resolveFunction(context, "ifthenelse", "function").row.apply([c, y, z], context), "ifthenelse");
 	},
 	value: function (context) {
 		return toNumber(context, this.pgfValue(context));
@@ -615,6 +640,32 @@ export function toNumber(context: DrawingContext, r: PgfValue): NumberValue {
 		case "array":
 			/** @branch ToNumber[case r: 配列] */
 			throw notRight(undefined, pgfmathText(r, ""));
+	}
+}
+
+/**
+ * MathSetValue(r, c): the value r of pgfmath as the command c that sets a macro gives it (pgfmathcalc.code.tex 197-235):
+ * a length with pt (\pgfmathsetlengthmacro), the integer towards 0 (\pgfmathtruncatemacro), or the number without its
+ * unit (\pgfmathparse, \pgfmathsetmacro). The one place of these values, which MathSet and an assignment of \tikzmath
+ * (MathAssign) set.
+ */
+/** @spec MathSetValue */
+export function mathSetValue(
+	context: DrawingContext,
+	r: PgfValue,
+	c: AST.MathSet["command"]
+): Exclude<MacroValue, {kind: "printed" | "text" | "objectIri"}> {
+	/** @branch MathSetValue[run] */
+	switch (c) {
+		case "pgfmathsetlengthmacro":
+			/** @branch MathSetValue[case c: "pgfmathsetlengthmacro"] */
+			return {kind: "length", v: toNumber(context, r).v};
+		case "pgfmathtruncatemacro":
+			/** @branch MathSetValue[case c: "pgfmathtruncatemacro"] */
+			return {kind: "number", v: Math.trunc(toNumber(context, r).v)};
+		default:
+			/** @branch MathSetValue[case c: ほか] */
+			return {kind: "pgfmath", r: r};
 	}
 }
 
@@ -667,17 +718,6 @@ function cosDegrees(x: number): number {
 	return (x - 90) % 180 === 0 ? 0 : Math.cos(x * degree);
 }
 
-/**
- * The greatest common divisor of the integers a, b ≥ 0 (a when b is 0); not a number when one is too large to be
- * counted in sp, where TikZ stops too (Dimension too large), and Finite stops.
- */
-function gcd(a: number, b: number): number {
-	if (!isFinite(a) || !isFinite(b)) {
-		return NaN;
-	}
-	return b === 0 ? a : gcd(b, a % b);
-}
-
 /** Whether the integer n is a prime. */
 function isPrime(n: number): boolean {
 	if (n < 2) {
@@ -695,7 +735,7 @@ function isPrime(n: number): boolean {
  * The procedures of the functions of the table of the functions (TikzParser.mathFunctionArity: its names and the
  * counts of their arguments; inconsistentFunctions checks that the two agree).
  */
-const functionRows: Record<string, MathFunction> = {
+const functionRows: Record<string, NumericFunction> = {
 	// (the functions without arguments: rand and rnd use the random numbers of the state of their place, that of
 	// \pgfmathsetseed: Page.seedOf)
 	rand: function (xs, context) {
@@ -796,7 +836,8 @@ const functionRows: Record<string, MathFunction> = {
 	// (the common divisor of |x| and |y| as lengths in sp, then its integer part: gcd(3.5,7) is 3, gcd(2.5,1) is 0,
 	// pgfmathfunctions.integerarithmetics.code.tex 9-45; no unit: section 38, issue-inner-parse-unit)
 	gcd: function (xs) {
-		return integer(Math.trunc(gcd(Math.abs(Math.round(xs[0] * 65536)), Math.abs(Math.round(xs[1] * 65536))) / 65536));
+		var common = TikzUtil.gcd(Math.abs(Math.round(xs[0] * 65536)), Math.abs(Math.round(xs[1] * 65536)));
+		return integer(Math.trunc(common / 65536));
 	},
 	// (the tests of the integer part of |x|: pgfmathfunctions.integerarithmetics.code.tex 47-120)
 	isodd: function (xs) {
@@ -1023,9 +1064,7 @@ function itemAt(context: DrawingContext, w: PgfValue, i: PgfValue): PgfValue {
  * (pgfmathfunctions.base.code.tex 279-290).
  */
 export function baseDigits(context: DrawingContext, n: number, b: number, upper: boolean): MadeText {
-	var s = Math.abs(n).toString(b);
-	s = (upper ? s.toUpperCase() : s).padStart(context.env.baseNumberLength, "0");
-	return MadeText.of((n < 0 ? "-" : "") + s);
+	return writeMade({kind: "digits", n: n, base: b, upper: upper, length: context.env.baseNumberLength});
 }
 
 /**
@@ -1120,12 +1159,10 @@ function primary(context: DrawingContext, p: AST.PrimaryType): PgfValue {
 			});
 		case "call":
 			/** @branch Primary[case p: f '(' args ')'] */
-			var call = p;
-			var rs: PgfValue[] = [];
-			call.args.foreach(function (a) {
-				rs.push(a.pgfValue(context));
-			});
-			return callFunction(context, call.f, rs, call.args.isEmpty ? call.f : call.f + "(…)");
+			// (the arguments are evaluated before the name is looked up, so an error of an argument comes first)
+			var rs = evalArgs(context, p.args);
+			var F = resolveFunction(context, p.f, "function");
+			return requireValue(evalCall(context, F, rs), F.name);
 		case "number":
 			/** @branch Primary[case p: n] */
 			var x = p;
@@ -1176,46 +1213,73 @@ function primary(context: DrawingContext, p: AST.PrimaryType): PgfValue {
 	}
 }
 
+/** EvalArgs(es): the values of the arguments es of a call, evaluated from the left, each once, where the call is. */
+/** @spec EvalArgs */
+export function evalArgs(context: DrawingContext, es: List<AST.Expr>): PgfValue[] {
+	/** @branch EvalArgs[run] */
+	var rs: PgfValue[] = [];
+	es.foreach(function (x) {
+		rs.push(x.pgfValue(context));
+	});
+	return rs;
+}
+
 /**
- * Call(f, rs, w): the value of the function f of Λ.functions on the values rs, a function of a primary (Primary) and
- * the command form of f (Stmt⟦m:AST.MathCommand⟧); a number is finite, whose error names w. TikZ stops at another
- * count of a function with arguments; it reads the parentheses after a function without arguments as the next operand
- * (section 38, issue-function-without-arguments).
+ * EvalCall(F, rs): the result of the call of the function F on the values rs of its arguments (Call), named F or F(…)
+ * in an error of a number that is not finite: the one procedure of a call of a primary (Primary) and of a call
+ * statement of \tikzmath (MathStmt⟦AST.MathCall(f, args)⟧).
+ */
+/** @spec EvalCall */
+export function evalCall(context: DrawingContext, F: ResolvedFunction, rs: PgfValue[]): CallResult {
+	/** @branch EvalCall[run] */
+	return callFunction(context, F, rs, rs.length === 0 ? F.name : F.name + "(…)");
+}
+
+/**
+ * Call(F, rs, w): the result of the function F, looked up in Λ.functions (ResolveFunction), on the values rs, a
+ * function of a call (EvalCall) and the command form of a function (Stmt⟦m:AST.MathCommand⟧); a number is finite,
+ * whose error names w. TikZ stops at another count of a function with arguments; it reads the parentheses after a
+ * function without arguments as the next operand (section 38, issue-function-without-arguments).
  */
 /** @spec Call */
-export function callFunction(context: DrawingContext, name: string, rs: PgfValue[], w: string): PgfValue {
+export function callFunction(context: DrawingContext, F: ResolvedFunction, rs: PgfValue[], w: string): CallResult {
 	/** @branch Call[run] */
-	var f = functionTable(context).get(name);
+	var f = F.row;
 	var [least, most] = f.arity;
 	if (rs.length < least || rs.length > most) {
 		/** @branch Call[if |rs| が F の引数の数の範囲にない] */
-		throw error("the function " + name + " takes " + countsText(f.arity) + " arguments, not " + rs.length);
+		throw error("the function " + F.name + " takes " + countsText(f.arity) + " arguments, not " + rs.length);
 	}
 	var r = f.apply(rs, context);
-	if (r.kind === "number") {
+	if (r?.kind === "number") {
 		finite(r.v, () => w);
 	}
 	return r;
 }
 
 /**
- * BaseText(c, d, ns): the text of the command c of the bases of pgfmath, of the digits d written and of the integers
+ * BaseText(c, ds, ns): the text of the command c of the bases of pgfmath, of the digits ds written and of the integers
  * ns (pgfmathfunctions.base.code.tex): the digits of the number in the base, filled with 0 to Λ.baseNumberLength
- * (279-290), or the digits of d with commas between them (todigitlist, 311-326).
+ * (279-290), or the digits of ds with commas between them (todigitlist, 311-326).
  */
 /** @spec BaseText */
-export function baseText(context: DrawingContext, c: AST.BaseCommandName, d: string, ns: readonly number[]): MadeText {
+export function baseText(
+	context: DrawingContext,
+	c: AST.BaseCommandName,
+	ds: readonly AST.Digit[],
+	ns: readonly number[]
+): MadeText {
 	switch (c) {
 		case "basetodec":
-			return baseDigits(context, digitsValue(d, ns[0]), 10, false);
+			return baseDigits(context, digitsValue(ds, ns[0]), 10, false);
 		case "dectobase":
 		case "dectoBase":
 			return baseDigits(context, nonNegative(ns[0]), base(ns[1]), c === "dectoBase");
 		case "basetobase":
 		case "basetoBase":
-			return baseDigits(context, digitsValue(d, ns[0]), base(ns[1]), c === "basetoBase");
+			return baseDigits(context, digitsValue(ds, ns[0]), base(ns[1]), c === "basetoBase");
 		case "todigitlist":
-			return MadeText.of([...d].join(","));
+			return writeMade({kind: "digitList", digits: ds.map((d) => d.text)});
 		default:
 			throw unknownKind(c);
 	}
@@ -1238,26 +1302,17 @@ function nonNegative(n: number): number {
 }
 
 /**
- * The integer of the digits d in the base b: each digit is 0-9, a-z or A-Z (10 to 35), less than b, else not right
+ * The integer of the digits ds in the base b: each digit has a value less than b, else the number is not right
  * (pgfmathfunctions.base.code.tex 68-118: Digit invalid for base).
  */
-function digitsValue(d: string, b: number): number {
-	var bb = base(b);
-	var n = 0;
-	for (var ch of d) {
-		var k = /[0-9]/.test(ch)
-			? ch.charCodeAt(0) - 48
-			: /[a-z]/.test(ch)
-				? ch.charCodeAt(0) - 87
-				: /[A-Z]/.test(ch)
-					? ch.charCodeAt(0) - 55
-					: -1;
-		if (k < 0 || k >= bb) {
-			throw notRight(undefined, d);
+function digitsValue(ds: readonly AST.Digit[], b: number): number {
+	const bb = base(b);
+	return ds.reduce(function (n, d) {
+		if (d.value === undefined || d.value >= bb) {
+			throw notRight(undefined, ds.map((x) => x.text).join(""));
 		}
-		n = n * bb + k;
-	}
-	return n;
+		return n * bb + d.value;
+	}, 0);
 }
 
 /** The counts of the arguments of a function, in the text of an error: 2, 0 to 2, one or more. */
@@ -1277,12 +1332,21 @@ function radixInteger(digits: UserText, radix: "hex" | "bin"): {v: number; t: Ex
 }
 
 /**
- * The value of 1 of the unit, in pt (em and ex of the current font). The other units are those of the module-level
+ * UnitValue(u): the value of 1 of the unit, in pt (em and ex of the current font; the size in node font of a matrix
+ * itself takes none, as it acts again for the cells: Env.fontArgument). The other units are those of the module-level
  * table TikzConstants.units, read where they are used (no copy of it: the tests that compare with LaTeX set the units of
  * TeX in it, and mu as pt as pgfmath reads it, useTeXUnits of test/tikz-harness.mjs).
  */
+/** @spec UnitValue */
 function unitValue(context: DrawingContext, u: string): number {
+	/** @branch UnitValue[run] */
 	if (u === "em" || u === "ex") {
+		/** @branch UnitValue[if u が em か ex] */
+		const argument = context.env.fontArgument;
+		if (argument?.absolute) {
+			/** @branch UnitValue[if 読んでいる \fontsize の引数が相対の単位を受け付けない] */
+			throw notRight(argument.input.key, argument.input.span.text);
+		}
 		var m = context.env.fontMetrics();
 		return u === "em" ? m.em : m.ex;
 	}
@@ -1491,8 +1555,9 @@ export function defineColor(context: DrawingContext, c: AST.DefinedColorType): C
 /**
  * TextColor(P, m, c): the value of a color argument c of the color command P in the text of a node (as written with
  * its braces after a model, its contents without one), with its model [m] as written, or none (section 19,
- * ColorCommand; section 39, policy-picture-colors): its color of xcolor, whose part of the current color (q) is that of
- * the color of the text around (the text starts with the current color, TextEvaluation). The value is a color of TikZ,
+ * ColorCommand; section 39, policy-picture-colors): its color of xcolor, whose part of the reference color (q) is that
+ * of the reference color of the text, the color of the text around (the text starts with the current color,
+ * TextEvaluation; section 26, sem-color). The value is a color of TikZ,
  * read as a key value is read (macro-design.md rules 1 and 4: a
  * macro alone is read once, a value with macros is a written value expanded and read again, the names looked up at
  * the place of the text): with a model, by <model-color>('[', ']'), as \definecolor reads a model; else its argument
@@ -1523,13 +1588,14 @@ export function textColor(context: DrawingContext, P: string, m: UserText | unde
 /**
  * The color of a text that the evaluation color gives in the context (TextColor, the key text of TextBox): its value,
  * whose color . is the current color of the state (the color of the text there: kept in the state, and saved by
- * \colorlet), and its CSS value, whose color . is the color around (currentColor), as Foreground writes it in the
- * scope around it. The color is read once and evaluated in both.
+ * \colorlet), the color evaluated with the reference color of the text for its color . (around), and the CSS value of
+ * that color (ColorCSS: the reference color is currentColor, the color of the text around), as Foreground writes it
+ * in the scope around it. The color is read once and evaluated in both.
  */
 /** @spec ForegroundOf */
 export function foregroundOf(context: DrawingContext, color: () => Color): ForegroundColor {
 	var value = color();
-	var around = context.env.bind({cur: Colors.current}, color);
+	var around = context.env.bind({cur: Colors.base}, color);
 	return {value: value, around: around, css: Colors.css(around, "table").value};
 }
 
@@ -1572,107 +1638,108 @@ export function runTransforms(context: DrawingContext): void {
  * (\pgffor@scanned, \pgffor@handlevalue and \pgffor@handledots, pgffor.code.tex 176-205, 272-292). The items are the
  * values that <fe-value> read (the items of the list of \foreach, ListValues or ExpandedList, the items of a list of
  * numbers, NumberValues, and those of .list and of by): Assign splits them for the variables before they are expanded.
- * Each value is an AST.Text, the text of an item as written or the text that DotsText made; it becomes TeX input at
- * ForeachInput.
+ * Each value is a text of the input, the text of an item as written or the text that DotsText made.
  */
 /** @spec Values */
-function foreachValues(context: DrawingContext, list: List<AST.ForeachItemType>): AST.Items<AST.Text> {
+export function foreachValues(context: DrawingContext, list: List<AST.ForeachItemType>): UserText[] {
 	/** @branch Values[run] */
-	var items = list.toArray();
-	var out: AST.Text[] = [];
+	var out: UserText[] = [];
 	var last: UserText | undefined = undefined,
 		prev: UserText | undefined = undefined;
+	walkItems(
+		list,
+		function (t) {
+			out.push(t);
+			prev = last;
+			last = t;
+		},
+		function (x, end) {
+			if (last === undefined) {
+				/** @branch Values[if last = ⊥] */
+				throw error("... needs a value before it");
+			}
+			// (the rule of this ..., built once for its three values; its texts come from the input, so no memo keeps it)
+			var bounds = TikzParser.feBound(TikzUtil.trim(x.pre), TikzUtil.trim(x.post));
+			var R = function () {
+				return bounds;
+			};
+			var b =
+				prev === undefined
+					? /** @branch Values[if prev = ⊥] */ undefined
+					: /** @branch Values[else of if prev = ⊥] */ bound(context, R, prev);
+			dotsRange(context, bound(context, R, last), b, bound(context, R, end)).forEach(function (v) {
+				out.push(dotsText(x, v));
+			});
+		}
+	);
+	return out;
+}
+
+/**
+ * WalkItems(items, value, range): the walk of the items of a list of \foreach (Values) and of for of \tikzmath (MathFor
+ * of section 23): value gets the text of each item that is a value; range gets each ... with the text of the item after
+ * it, its end (an empty text when there is none), and the walk goes on after that item (\pgffor@scanned, pgffor.code.tex
+ * 176-205; tikzlibrarymath.code.tex 547-559). The walk tells the kinds of the items only: each callback checks its own
+ * errors, in its own order.
+ */
+/** @spec WalkItems */
+export function walkItems(
+	list: List<AST.ForeachItemType>,
+	value: (t: UserText) => void,
+	range: (x: AST.ForeachDots, end: UserText) => void
+): void {
+	var items = list.toArray();
 	var i = 0;
 	while (i < items.length) {
-		var x = items[i];
+		const x = items[i];
 		switch (x.kind) {
 			case "value":
-				/** @branch Values[case items[i]: AST.ForeachValue(t)] */
-				out.push(new AST.Text(lexTeX(x.text).span()));
-				prev = last;
-				last = x.text;
+				value(x.text);
 				i++;
 				break;
 			case "dots":
-				/** @branch Values[case items[i]: AST.ForeachDots(_, pre, post)] */
-				var z0 =
-					i + 1 < items.length
-						? /** @branch Values[if i < |items|] */ items[i + 1].text
-						: /** @branch Values[else of if i < |items|] */ UserText.constant("");
+				range(x, i + 1 < items.length ? items[i + 1].text : UserText.constant(""));
 				i += 2;
-				if (last === undefined) {
-					/** @branch Values[if last = ⊥] */
-					throw error("... needs a value before it");
-				}
-				var pre = x.pre,
-					post = x.post;
-				// (the rule of this ..., built once for its three values; its texts come from the input, so no memo keeps it)
-				var bounds = TikzParser.feBound(TikzUtil.trim(pre), TikzUtil.trim(post));
-				var R = function () {
-					return bounds;
-				};
-				var b =
-					prev === undefined
-						? /** @branch Values[if prev = ⊥] */ undefined
-						: /** @branch Values[else of if prev = ⊥] */ bound(context, R, prev);
-				dotsRange(context, bound(context, R, last), b, bound(context, R, z0)).forEach(function (v) {
-					out.push(dotsText(pre, v, post));
-				});
 				break;
 			default:
 				throw unknownKind(x);
 		}
 	}
-	return new AST.Items(List.fromArray(out));
-}
-
-/**
- * ForeachInput(t): the TeX input of a value t of the list of \foreach (Values): the text of the value, which the loop
- * assigns to its variables (Assign), .list and the names of by give to the keys, and samples at and mark indices read
- * (NumberValues). The one place where a text that a ... made (DotsText) becomes TeX input, as pgffor puts the values
- * that it counts into the input (\pgffor@doloop, pgffor.code.tex 380-411).
- */
-function foreachInput(t: AST.Text): UserText {
-	return UserText.of(t.text);
-}
-
-/** The values of the items of a list of \foreach (Values), each as TeX input (ForeachInput). */
-export function foreachTexts(context: DrawingContext, items: List<AST.ForeachItemType>): UserText[] {
-	return foreachValues(context, items).items.toArray().map(foreachInput);
 }
 
 /**
  * ListValues(l): the values of the items of the list l of \foreach (the value of <fe-list>: Values); the list of
- * \foreach \x in \L is the value of \L expanded once, whose values are made while \L is in use (WithReadValue:
+ * \foreach \x in \L is the value of \L expanded once, whose values are made in the level that reads \L (WithReadValue:
  * F⟦u:AST.WholeMacro⟧ of section 20; pgffor.code.tex 86-87).
  */
 /** @spec ListValues */
 function listValues(context: DrawingContext, l: AST.ForeachListType): UserText[] {
 	/** @branch ListValues[run] */
-	return withReadValue(context, l, (x) => foreachTexts(context, x.items));
+	return withReadValue(context, l, (x) => foreachValues(context, x.items));
+}
+
+/**
+ * ExpandedItems expands the written list and reads its items again (a ... is not filled). The expanded text is read by
+ * ReadRequired as items only: no written value and no whole macro is made, and a group stays one item.
+ * It passes asked unchanged to ExpandTokens (section 20).
+ */
+/** @spec ExpandedItems */
+export function expandedItems(context: DrawingContext, x: AST.ForeachItems, asked: boolean): AST.ForeachItems {
+	/** @branch ExpandedItems[run] */
+	// (the expanded text keeps the written list as its source, as ReadAt does: SourceSpan.withText)
+	return readRequired(context, TikzParser.feListItems, x.span.withText(expandTokens(context, x.writtenText(), asked)));
 }
 
 /**
  * ExpandedList(l): the items of the list l of \foreach under expand list: the text of the list as written expanded as a
- * whole, as the user asks for it (\noexpand is read there), and split into items again (\pgffor@expand@list is \edef,
- * pgffor.code.tex 84-89; the list of \L is the value of \L expanded once, whose text is expanded, as TikZ expands \L
- * once before the \edef, 86-87). The expanded text is read by ReadRequired as items only: no written value and no whole
- * macro is made, and a group stays one item.
+ * whole and split into items again. The expand list option requests expansion before the list is split (ExpandedItems;
+ * \pgffor@expand@list is \edef, pgffor.code.tex 84-89; the list of \L is the value of \L expanded once, whose text is
+ * expanded, as TikZ expands \L once before the \edef, 86-87).
  */
 /** @spec ExpandedList */
 function expandedList(context: DrawingContext, l: AST.ForeachListType): UserText[] {
 	/** @branch ExpandedList[run] */
-	// (the expanded text keeps the written list as its source, as ReadAt does: SourceSpan.withText)
-	return withReadValue(context, l, (written) =>
-		listValues(
-			context,
-			readRequired(
-				context,
-				TikzParser.feListItems,
-				written.span.withText(expandTokens(context, written.writtenText(), true))
-			)
-		)
-	);
+	return withReadValue(context, l, (written) => listValues(context, expandedItems(context, written, true)));
 }
 
 /**
@@ -1693,17 +1760,14 @@ function bound(context: DrawingContext, R: () => Parser<UserText>, t: UserText):
 type DotsValue = {readonly kind: "letter"; readonly code: number} | {readonly kind: "number"; readonly n: number};
 
 /**
- * DotsText(pre, v, post): the text of a value that the ... of \foreach makes, the value v (a number by Num, or a letter)
- * between the texts before and after the ... (\pgffor@doloop, pgffor.code.tex 380-411). It is an item of the list of
- * \foreach as the values written are, which the loop reads alike (Assign splits it for several variables, as
+ * DotsText(x, v): the text of a value that the ... x of \foreach makes, the value v (a number by Num, or a letter)
+ * between the texts of x before and after the ... (\pgffor@doloop, pgffor.code.tex 380-411). It is an item of the list
+ * of \foreach as the values written are, which the loop reads alike (Assign splits it for several variables, as
  * \pgffor@multiassign does): the ... of the user is put as the items that it stands for, as a macro is put as its text.
- * It is an AST.Text, a value of the list, which becomes TeX input at ForeachInput only.
  */
 /** @spec DotsText */
-function dotsText(pre: UserText, v: DotsValue, post: UserText): AST.Text {
-	return new AST.Text(
-		lexTeX(pre + (v.kind === "letter" ? String.fromCharCode(v.code) : TikzUtil.num(v.n)) + post).span()
-	);
+function dotsText(x: AST.ForeachDots, v: DotsValue): UserText {
+	return UserText.of(x.pre + (v.kind === "letter" ? String.fromCharCode(v.code) : TikzUtil.num(v.n)) + x.post);
 }
 
 /**
@@ -1754,7 +1818,7 @@ function dotsRange(context: DrawingContext, a: UserText, b: UserText | undefined
 export function numberValues(context: DrawingContext, v: KeyArg<AST.Items<AST.ForeachItemType>>): UserText[] {
 	/** @branch NumberValues[run] */
 	return withReadValue(context, v, (l) =>
-		foreachTexts(
+		foreachValues(
 			context,
 			List.fromArray(
 				l.items.toArray().filter(function (x) {
@@ -1767,7 +1831,7 @@ export function numberValues(context: DrawingContext, v: KeyArg<AST.Items<AST.Fo
 
 /** NumberText(s): the value of the text s of an item, expanded, as an expression (only to make the values of ...). */
 /** @spec NumberText */
-function numberText(context: DrawingContext, s: UserText): number {
+export function numberText(context: DrawingContext, s: UserText): number {
 	/** @branch NumberText[run] */
 	return Read.number(context, Read.textExpr(context, s));
 }
@@ -1776,7 +1840,7 @@ function numberText(context: DrawingContext, s: UserText): number {
  * NumberRange(A, B, Z, p): the values of ...: after A, by the step A − B (or ±1 without B), not beyond Z (Z itself when
  * a value is Z), each rounded to p decimals after it is computed as A + j·step (not by repeated sums).
  */
-function numberRange(A: number, B: number | undefined, Z: number, p: number): number[] {
+export function numberRange(A: number, B: number | undefined, Z: number, p: number): number[] {
 	// (the values compare as dimensions, as \pgffor@loop does: \ifdim, pgffor.code.tex 339-346)
 	var delta = B === undefined ? (TikzUtil.compareDimensions(Z, A) > 0 ? 1 : -1) : A - B;
 	var direction = TikzUtil.compareDimensions(delta, 0);
@@ -1797,7 +1861,7 @@ function numberRange(A: number, B: number | undefined, Z: number, p: number): nu
  * Digits(xs): the most decimals of the numbers xs written by Num (undefined left out), to which the values of ... are
  * rounded.
  */
-function digits(xs: (number | undefined)[]): number {
+export function digits(xs: (number | undefined)[]): number {
 	return Math.max(
 		0,
 		...xs.map(function (x) {
@@ -1851,8 +1915,9 @@ export function countStart(context: DrawingContext, c: AST.LoopCount): number {
 /**
  * LoopStart(head, list): the record of a loop of the head of a \foreach (its variables, and its options read as the
  * keys of /pgf/foreach/, in their order, in a group: \pgffor@@vars@opt, pgffor.code.tex 71) and of the values of its
- * list, found after the head; the one procedure of the head of the four forms (the statement, the foreach of a path,
- * of a node and a pic, and of a child: tikz.code.tex 2618, 4364, 4575, 4614). The first values of remember are 0
+ * list, found after the head; the one procedure of the head of the forms (the statement, the foreach of a path, of a
+ * node and a pic, and of a child: tikz.code.tex 2618, 4364, 4575, 4614; the \foreach of a group of a graph:
+ * tikzlibrarygraphs.code.tex 822). The first values of remember are 0
  * without initially (pgffor.code.tex 738), and the counters are the first values that the keys count gave
  * (CountStart), in their order.
  */
@@ -1867,7 +1932,7 @@ export function loopStart(
 	// is not left to a later \foreach, pgffor.code.tex 522-534; the variables, count, evaluate and remember are those of
 	// this loop, which each \foreach empties, 49-57)
 	var env = context.env;
-	var o: LoopOptions = {vars: [], remember: [], before: [], counter: []};
+	var o: LoopOptions = {vars: [], remember: [], once: [], before: [], counter: []};
 	env.loopOpts = o;
 	// (the variables and the options in their order: \pgffor@vars, pgffor.code.tex 64-73)
 	head.foreach(function (x) {
@@ -1902,9 +1967,15 @@ export function loopStart(
 		vars: o.vars,
 		values: values,
 		remember: o.remember,
+		once: o.once,
+		kept: undefined,
 		before: o.before,
 		prev: o.remember.map(function (r) {
-			return withReadValue(context, r, (x) => x.init.getOrElse(UserText.constant("0")));
+			return withReadValue(context, r, (x) =>
+				loopItems(x.assignments).map(function () {
+					return x.first.isSome() ? x.first.get : undefined;
+				})
+			);
 		}),
 		counter: o.counter,
 		stop: false
@@ -1943,9 +2014,10 @@ export function loop(
 }
 
 /**
- * RunLoop(L, scope, body): the iterations of the loop L, the one runner of the four forms of \foreach, which differ
+ * RunLoop(L, scope, body): the iterations of the loop L, the one runner of the forms of \foreach, which differ
  * only in scope(k, run), what wraps the k-th iteration run (a group, an iteration of a path, a child), and in the
- * body: each iteration is LoopStep, the body and LoopEnd; \breakforeach ends the loop after the body of its iteration.
+ * body: each iteration is LoopStep, the body and LoopEnd, a body of control that opens no level of the evaluation;
+ * \breakforeach ends the loop after the body of its iteration.
  */
 /** @spec RunLoop */
 export function runLoop(
@@ -1972,8 +2044,9 @@ export function runLoop(
 /**
  * LoopStep(L, value): the start of an iteration of the loop L, in the group of the iteration, before the body: the
  * variables get the value (Assign), the loop is the innermost one (Λ.loop), the macros of remember get the values of
- * the iteration before (\pgffor@remember@code, pgffor.code.tex 553-567, 702-753), then the codes of count and evaluate
- * run in their order (\pgffor@assign@before@code).
+ * the iteration before where they have one (\pgffor@remember@code, pgffor.code.tex 553-567, 693-753), the macros of
+ * evaluate once and assign once get the values of their first iteration (\pgffor@assign@once@code, 218-222, 664-680),
+ * then the codes of count, evaluate and assign run in their order (\pgffor@assign@before@code, 223-227).
  */
 /** @spec LoopStep */
 function loopStep(context: DrawingContext, L: LoopRecord, value: UserText): void {
@@ -1981,8 +2054,30 @@ function loopStep(context: DrawingContext, L: LoopRecord, value: UserText): void
 	assign(context, List.fromArray(L.vars), value);
 	context.env.loop = L;
 	L.remember.forEach(function (r, i) {
-		withReadValue(context, r, (x) => setLoopVariable(context, x.m, L.prev[i]));
+		withReadValue(context, r, (x) =>
+			loopItems(x.assignments).forEach(function (a, j) {
+				var t = L.prev[i][j];
+				if (t !== undefined) {
+					/** @branch LoopStep[if t ≠ ⊥] */
+					setLoopVariable(context, a.target.text, t);
+				}
+			})
+		);
 	});
+	if (L.kept === undefined) {
+		/** @branch LoopStep[if L.kept = ⊥] */
+		// (the first iteration: the codes of once run, after the variables are set)
+		L.kept = L.once.flatMap(function (a) {
+			return loopAssignment(context, a, true);
+		});
+	} else {
+		/** @branch LoopStep[else of if L.kept = ⊥] */
+		// (a later iteration: the values of the first one, each a value, not computed again: section 38,
+		// issue-evaluate-once and issue-assign-once)
+		L.kept.forEach(function (k) {
+			setLoopValue(context, k);
+		});
+	}
 	L.before.forEach(function (b) {
 		switch (b.kind) {
 			case "count":
@@ -1992,22 +2087,9 @@ function loopStep(context: DrawingContext, L: LoopRecord, value: UserText): void
 				withReadValue(context, b.code, (x) => setLoopCount(context, x, L.counter[b.counter]));
 				break;
 			case "evaluate":
-				/** @branch LoopStep[case b.kind: "evaluate"] */
-				// (\pgfmathparse{e}\let\y=\pgfmathresult, pgffor.code.tex 670; without using, the expression is the variable,
-				// whose value is expanded, \pgfmathparse{\x}, 682-683; a written value of e is read here, after the variables
-				// of the iteration are set)
-				withReadValue(context, b.code, (x) =>
-					setLoopEvaluate(
-						context,
-						x,
-						Read.pgfEval(
-							context,
-							x.expr.isSome()
-								? /** @branch LoopStep[if x.e ≠ ⊥] */ x.expr.get
-								: /** @branch LoopStep[else of if x.e ≠ ⊥] */ Read.textExpr(context, expandTokens(context, x.v))
-						)
-					)
-				);
+			case "assign":
+				/** @branch LoopStep[case b.kind: "evaluate" | "assign"] */
+				loopAssignment(context, b, false);
 				break;
 			default:
 				throw unknownKind(b);
@@ -2016,14 +2098,121 @@ function loopStep(context: DrawingContext, L: LoopRecord, value: UserText): void
 }
 
 /**
- * LoopEnd(L): the end of an iteration, in its group, after the body: the values of the variables of remember at its
- * end, expanded (TikZ keeps them by \edef, pgffor.code.tex 744), for the next iteration.
+ * LoopAssignment(a, once): the assignments of the value of a key of evaluate or assign (once: of evaluate once or assign
+ * once), in their order, each macro set before the next assignment is read (pgffor.code.tex 646-680): the value of its
+ * expression for evaluate (\pgfmathparse{e}\let\c=\pgfmathresult, 664-672), its tokens as written for assign
+ * (AssignMacro; section 36, LoopAssignment), expanded for assign once, whose text later iterations get; without a value, the value of the
+ * variable that it names (\x; is \x=\x, \x as \y is \y=\x: 655-658, 682-690), expanded (\pgfmathparse{\x} for
+ * evaluate; for assign the text that the variable has, not the definition \def\x{\x}, which does not end). A written
+ * value of an expression is read here, after the variables of the iteration are set. The assignments made, which
+ * later iterations get for the codes of once.
+ */
+/** @spec LoopAssignment */
+function loopAssignment(context: DrawingContext, a: LoopAssignmentCode, once: boolean): KeptAssignment[] {
+	/** @branch LoopAssignment[run] */
+	var made: KeptAssignment[] = [];
+	var put = function (k: KeptAssignment): void {
+		setLoopValue(context, k);
+		made.push(k);
+	};
+	switch (a.kind) {
+		case "evaluate":
+			/** @branch LoopAssignment[case a.kind: "evaluate"] */
+			withReadValue(context, a.code, (x) =>
+				loopItems(x).forEach(function (i) {
+					put({
+						name: i.target.text,
+						value: {
+							kind: "pgfmath",
+							r: Read.pgfEval(
+								context,
+								i.rhs.isSome()
+									? /** @branch LoopAssignment[if i.rhs ≠ ⊥] */ i.rhs.get
+									: /** @branch LoopAssignment[else of if i.rhs ≠ ⊥] */ Read.textExpr(
+											context,
+											expandTokens(context, AST.writtenTextOf(i.source))
+										)
+							)
+						}
+					});
+				})
+			);
+			break;
+		case "assign":
+			/** @branch LoopAssignment[case a.kind: "assign"] */
+			withReadValue(context, a.code, (x) =>
+				loopItems(x).forEach(function (i) {
+					if (i.rhs.isSome() && !once) {
+						/** @branch LoopAssignment[if i.rhs ≠ ⊥ and not once] */
+						Keys.assignMacro(context, i.target.text, keyText(i.rhs.get.span), "as written");
+					} else {
+						/** @branch LoopAssignment[else of if i.rhs ≠ ⊥ and not once] */
+						put({
+							name: i.target.text,
+							value: {
+								kind: "text",
+								t: expandTokens(
+									context,
+									i.rhs.isSome()
+										? /** @branch LoopAssignment[if i.rhs ≠ ⊥ #2] */ i.rhs.get.text
+										: /** @branch LoopAssignment[else of if i.rhs ≠ ⊥ #2] */ AST.writtenTextOf(i.source)
+								)
+							}
+						});
+					}
+				})
+			);
+			break;
+		default:
+			throw unknownKind(a);
+	}
+	return made;
+}
+
+/**
+ * LoopItems(x): the assignments of x that are not empty, in their order (an empty one does nothing: pgffor.code.tex
+ * 652, 708); the one list that LoopAssignment, LoopStart, LoopStep and LoopEnd read, so that the values of remember
+ * keep their indexes. It neither expands nor evaluates.
+ */
+/** @spec LoopItems */
+function loopItems<T extends AST.Value>(x: AST.LoopAssignments<T>): AST.LoopAssignment<T>[] {
+	var out: AST.LoopAssignment<T>[] = [];
+	x.items.foreach(function (o) {
+		o.foreach(function (a) {
+			out.push(a);
+		});
+	});
+	return out;
+}
+
+/** An assignment of \foreach set again (LoopAssignment, and the codes of once in a later iteration: LoopStep). */
+function setLoopValue(context: DrawingContext, k: KeptAssignment): void {
+	switch (k.value.kind) {
+		case "pgfmath":
+			setLoopEvaluate(context, k.name, k.value.r);
+			break;
+		case "text":
+			setLoopVariable(context, k.name, k.value.t);
+			break;
+		default:
+			throw unknownKind(k.value);
+	}
+}
+
+/**
+ * LoopEnd(L): the end of an iteration, in its group, after the body: the values of the assignments of remember at its
+ * end, each its value (or the variable that it names) expanded and not evaluated (TikZ keeps them by \edef and
+ * \expandafter\def and \xdef, pgffor.code.tex 541-551, 716-747), for the next iteration.
  */
 /** @spec LoopEnd */
 function loopEnd(context: DrawingContext, L: LoopRecord): void {
 	/** @branch LoopEnd[run] */
 	L.prev = L.remember.map(function (r) {
-		return withReadValue(context, r, (x) => expandTokens(context, x.v));
+		return withReadValue(context, r, (x) =>
+			loopItems(x.assignments).map(function (a) {
+				return expandTokens(context, a.rhs.isSome() ? a.rhs.get.text : AST.writtenTextOf(a.source));
+			})
+		);
 	});
 }
 
@@ -2031,7 +2220,7 @@ function loopEnd(context: DrawingContext, L: LoopRecord): void {
 // is read as <fe-items>, ... too, as Values reads it; the row .list of the table of the handlers, section 22)
 Keys.defineHandler("list", function (context, P, V) {
 	var items = isMissing(V) ? List.empty : Code.read(TikzParser.feItems, V.span);
-	foreachTexts(context, items).forEach(function (i) {
+	foreachValues(context, items).forEach(function (i) {
 		Keys.applyKey(context, P, itemValue(keyText(lexTeX(i).span())));
 	});
 });

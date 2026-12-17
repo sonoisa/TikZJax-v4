@@ -20,21 +20,52 @@
  *    tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymindmap.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarytrees.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypetri.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarytopaths.code.tex
  *    tex/generic/pgf/basiclayer/pgfcoretransformations.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarysnakes.code.tex
  *    tex/generic/pgf/modules/pgfmoduledecorations.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarydecorations.text.code.tex
- *  Original work: Copyright (c) Till Tantau, Mark Wibrow and the PGF/TikZ authors,
- *    used under the LaTeX Project Public License 1.3c
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryspy.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryautomata.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryer.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryshadows.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryviews.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryquotes.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/graphs/tikzlibrarygraphs.code.tex
+ *    tex/generic/pgf/graphdrawing/tex/tikzlibrarygraphdrawing.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryrdf.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarybackgrounds.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymatrix.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryfolding.code.tex
+ *    tex/generic/pgf/libraries/pgflibrarypatterns.meta.code.tex
+ *    tex/generic/pgf/libraries/pgflibraryarrows.meta.code.tex
+ *    tex/generic/pgf/basiclayer/pgfcorearrows.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymath.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/datavisualization/tikzlibrarydatavisualization.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarycalendar.code.tex
+ *    tex/generic/pgf/math/pgfmathfloat.code.tex
+ *  Original work: Copyright (c) Till Tantau, Mark Wibrow, Jannis Pohlmann and the PGF/TikZ authors,
+ *    Copyright (c) Renée Ahrens, Olof Frahm, Jens Kluttig, Matthias Schulz and Stephan Schuster
+ *    (tikzlibrarygraphdrawing.code.tex), Copyright (c) Nico Van Cleemput (tikzlibraryfolding.code.tex), and
+ *    Copyright (c) Christian Feuersaenger (pgfmathfloat.code.tex), used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
  *  Changes: ported from TeX to TypeScript for MathJax; the order of the resolution of a key (pgfkeys), the
  *    argument of a key without a value (\pgfkeysnovalue), the handlers, the unknown keys of /tikz/ and
  *    /pgf/decoration/, the keys pattern and pattern color, the rotations of the unit vectors (rotate around x, y
- *    and z), shift only, the styles of the to paths, the styles of the segments and the triangles of the snakes, and
- *    the styles of the characters of text effects along path, written over the key lists read by TikzParser.
+ *    and z), shift only, the styles of the to paths, the styles of the segments and the triangles of the snakes, the
+ *    styles of the forks of the edges from the parent, the styles of the concepts of the sizes of a mindmap, the styles
+ *    of the places, the transitions and the tokens of petri nets, the styles of the characters of text effects
+ *    along path, the styles of spy and the sizes of the nodes of a spy scope, the styles of the states of automata
+ *    and of the nodes of entity-relationship diagrams, the styles of the shadows and of view, the meanings of
+ *    the quotes, the styles of subgraph nodes, the styles of RDF statements, picture backgrounds, matrices, folding
+ *    nets, arrow tips and the days of a calendar, the defaults of pattern parameters, the code of evaluate and tick
+ *    typesetter, the styles of the edges and of the nodes V of a graph, the items with > or < of the nodes of a
+ *    graph, the styles of the number format, and the use of the key list of sci generic for an exponent, written over
+ *    the key lists read by TikzParser.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -52,7 +83,6 @@ import {
 	error,
 	illegalState,
 	notRight,
-	recursionError,
 	reportKeyError,
 	reportMacroProblem,
 	unknownKind,
@@ -68,31 +98,32 @@ import type {Parser} from "../../fp/Parsers.js";
 import {TikzParser, ruleOf} from "../../input/tikz/TikzParser.js";
 import type {KeyName, KeyRows, KeyValueRow, KeyValueSpec} from "../../input/tikz/TikzParser.js";
 import {Degrees, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
-import type {CodeText, Constant, ExpansionText} from "../../util/tikz/TikzUtil.js";
+import type {CodeText, Constant} from "../../util/tikz/TikzUtil.js";
+import type {MeaningSource} from "./MeaningText.js";
 import {Geometry} from "../../util/tikz/Geometry.js";
 import type {Point} from "../../util/tikz/Geometry.js";
+import type {Decimal, ExponentForm} from "../../util/tikz/NumberFormat.js";
 import {Colors} from "../../util/tikz/Colors.js";
+import {colorFields} from "./GraphicWrites.js";
 import {Code, QuoteMeanings, fieldOf} from "./Env.js";
-import type {EnvField, KeyArg, KeyFamily} from "./Env.js";
+import type {EnvField, KeyArg, KeyFamily, PaintValue} from "./Env.js";
 import {
 	Made,
-	defineKeyValueText,
-	defineMathArgument,
 	expandTokens,
-	inUse,
 	madeText,
 	pgfmathText,
 	pgfmathValue,
 	readKeyValue,
-	readingScope,
 	captureKeyOperand,
+	currentNameText,
+	getKeyValue,
 	readRequired,
 	userMeaning
 } from "./Macros.js";
 import {Read, readAngle, withReadValue} from "./Read.js";
 import {Transforms} from "./Transforms.js";
 import {Modes} from "./Modes.js";
-import {KeyTable, codeArgument, itemValue, keyPart, keyText} from "./Repositories.js";
+import {KeyTable, PERIOD_SEPARATORS, codeArgument, itemValue, keyPart, keyText} from "./Repositories.js";
 import {shapeKeyDrawsWithoutValue} from "../../util/tikz/ShapeKeyDeclarations.js";
 import type {
 	CodePart,
@@ -101,8 +132,10 @@ import type {
 	KeyCode,
 	KeyRecord,
 	KeyText,
+	MadeArgument,
 	TextExtentSetting,
 	TextSizeValue,
+	ValueRequired,
 	WrittenCodePart
 } from "./Repositories.js";
 import type {DrawingContext} from "./DrawingContext.js";
@@ -181,7 +214,6 @@ const deferredKeys = [
 	"line cap",
 	"cap",
 	"line join",
-	"join",
 	"miter limit",
 	"dash pattern",
 	"dash phase",
@@ -196,10 +228,6 @@ const deferredKeys = [
 ].map(function (n) {
 	return "/tikz/" + n;
 });
-
-// the depth of the codes of keys nested in one another, beyond which they are a recursion without end (Nested: below
-// the depth where the stack of JavaScript overflows in the browsers; section 39, policy-macro-recursion)
-const MAX_CODE_DEPTH = 100;
 
 /**
  * Defines the effect of the built-in key of the name: the row of the key in the table of the values (TikzParser.keyValues())
@@ -326,9 +354,19 @@ function patternArgs<S extends string>(p: CodeText<S>): KeyArgs {
 	return {kind: "pattern", pattern: UserText.constant(p)};
 }
 
-/** The code of one part with one argument. */
-function codeOf(part: CodePart): KeyCode {
-	return {parts: [part], args: countArgs(1)};
+/** The style of the keys that TikZJax writes, as a part of a code. */
+function stylePart<S extends string>(keys: Constant<S>): WrittenCodePart<"style"> {
+	return writtenPart("style", new AST.Text<UserText>(constantSpan(keys)));
+}
+
+/** The code of the parts with one argument. */
+function codeOf(...parts: CodePart[]): KeyCode {
+	return {parts, args: countArgs(1)};
+}
+
+/** The procedure f of TikZJax as a part of a code or an item of a key list (Keys.native). */
+function native(name: string, f: (context: DrawingContext) => void): AST.Native {
+	return new AST.Native(name, f as (context: object) => void);
 }
 
 /** The record of P, or the empty record. */
@@ -363,14 +401,35 @@ function putRecord(context: DrawingContext, P: string, change: Partial<KeyRecord
 	context.env.K = context.env.K.set(P, Object.assign({}, recordOf(context, P), change));
 }
 
+/** The name of the key n under the path P (P/n): a key of a path that a handler defines, such as P/.unknown. */
+function childKey(P: string, n: string): string {
+	return P + "/" + n;
+}
+
+// the key of the unknown keys of /tikz, whose built-in code reads the colors, the arrows, the shapes, … (Arrows.ts):
+// its code cannot be replaced, only added to (SetCode; section 38, issue-tikz-unknown-replaced)
+const TIKZ_UNKNOWN = childKey("/tikz", ".unknown");
+
+/** The part of the code of the built-in key P of the row spec: its effect with the value of the key in use (Builtin). */
+function builtinPart(P: string, spec: KeyValueSpec): AST.Native {
+	return native(P, function (c) {
+		builtin(c, P, spec, Keys.currentValue(c));
+	});
+}
+
+/** A code of a key that a handler gives it: the key and its code (SetCode). */
+interface CodeDefinition {
+	readonly key: string;
+	readonly code: KeyCode;
+}
+
 /**
- * SetCode(P, code): the code of P is code, which replaces the code before it; each part of TeX code (a style, a code
- * of the user) is a definition of TeX with the parameters of its arguments, checked as one (\pgfkeysdef,
- * \pgfkeysdefargs: pgfkeys.code.tex 680-710).
+ * DefineCode(P, code): the code of P is code; each part of TeX code (a style, a code of the user) is a definition of
+ * TeX with the parameters of its arguments, checked as one (\pgfkeysdef, \pgfkeysdefargs: pgfkeys.code.tex 680-710).
  */
-/** @spec SetCode */
-function setCode(context: DrawingContext, P: string, code: KeyCode): void {
-	/** @branch SetCode[run] */
+/** @spec DefineCode */
+function defineCode(context: DrawingContext, P: string, code: KeyCode): void {
+	/** @branch DefineCode[run] */
 	code.parts.forEach(function (part) {
 		switch (part.kind) {
 			case "code":
@@ -390,17 +449,72 @@ function setCode(context: DrawingContext, P: string, code: KeyCode): void {
 }
 
 /**
- * AddCode(P, part): the part put after the code of P, with the arguments of the code (.append code and .append style
- * reuse P/.@args, pgfkeys.code.tex 815-853, 869); each part runs as its own statements (RunKey).
+ * SetCode(d…): the codes of the definitions d, each of which replaces the code of its key (DefineCode); a handler that
+ * defines more keys than one (.is choice) gives them together. The code of /tikz/.unknown is not replaced: the
+ * definitions are checked before any is made, a definition of that key is a name not usable in TikZJax (section 38,
+ * issue-tikz-unknown-replaced: TikZ would lose its reading of the colors, the arrows and the shapes).
+ */
+/** @spec SetCode */
+function setCode(context: DrawingContext, ...definitions: CodeDefinition[]): void {
+	/** @branch SetCode[run] */
+	for (const d of definitions) {
+		if (d.key === TIKZ_UNKNOWN) {
+			/** @branch SetCode[if d.key = /tikz/.unknown] */
+			throw reportMacroProblem(d.key, "not usable in TikZJax");
+		}
+	}
+	definitions.forEach(function (d) {
+		defineCode(context, d.key, d.code);
+	});
+}
+
+/**
+ * AddCode(P, before, after): the parts before put before the code of P and the parts after after it, with the
+ * arguments of the code (.add code and the handlers made of it reuse P/.@args, pgfkeys.code.tex 815-853, 867-869,
+ * 886-893, 951-953); each part runs as its own statements (RunKey; section 38, issue-separate-code-parts).
  */
 /** @spec AddCode */
-function addCode(context: DrawingContext, P: string, part: CodePart): void {
+function addCode(context: DrawingContext, P: string, before: CodePart[], after: CodePart[]): void {
 	/** @branch AddCode[run] */
 	var code = recordOf(context, P).code;
-	setCode(context, P, {
-		parts: Keys.currentCode(context, P).concat([part]),
+	defineCode(context, P, {
+		parts: [...before, ...currentCode(context, P), ...after],
 		args: code !== undefined ? code.args : countArgs(1)
 	});
+}
+
+/**
+ * The parts of the code of the key P that .append code adds to: its code; for a built-in key with a code (a key of
+ * the key table that does not keep the text of its value: its code is a procedure of TikZJax), its effect with the
+ * value of the key in use; for a key without a code (one with a value only, and a built-in key that keeps the text
+ * of its value, which PGF declares with .initial), the store of the argument of the code (\pgfkeyssetvalue{P}{##1}
+ * of the code \pgfkeys@temp##1\pgfeov, pgfkeys.code.tex 840-848, a procedure of TikZJax: \pgfkeyssetvalue is not
+ * usable in TikZJax), which a key used without a value does not change (ValueKey, section 22).
+ */
+/** @spec CurrentCode */
+function currentCode(context: DrawingContext, P: string): CodePart[] {
+	/** @branch CurrentCode[run] */
+	var r = context.env.K.get(P);
+	if (r !== undefined && r.code !== undefined) {
+		/** @branch CurrentCode[if Λ.K(P) にコード c がある] */
+		return r.code.parts;
+	}
+	var spec = TikzUtil.lookup(TikzParser.keyValues(), P);
+	if (spec !== undefined && !KeyTable.isBuiltinValue(P)) {
+		/** @branch CurrentCode[if P がコードを持つ組み込みのキー] */
+		return [builtinPart(P, spec)];
+	}
+	// (the code \pgfkeyssetvalue{P}{##1} stores the argument of the code: pgfkeys.code.tex 842; without a value it
+	// stores nothing and puts nothing, as the value \pgfkeysnovalue is no value: ValueKey is not used)
+	return [
+		Keys.native(P, function (c) {
+			const V = codeArgument(Keys.currentValue(c));
+			if (!isMissing(V)) {
+				/** @branch CurrentCode[if c.value ≠ Missing] */
+				storeKeyValue(c, P, V);
+			}
+		})
+	];
 }
 
 /** The value record shared by key consumers and the expansion of \\pgfkeysvalueof. */
@@ -408,6 +522,43 @@ function addCode(context: DrawingContext, P: string, part: CodePart): void {
 function storedKeyValue(context: DrawingContext, P: string): KeyText | Made {
 	/** @branch StoredKeyValue[run] */
 	return new NameTable("key", {get: (name) => context.env.K.get(name)?.value}).get(P);
+}
+
+/**
+ * StoredValueText(P): the text of the value of the key P (StoredKeyValue), with its source: a text that the user wrote
+ * with its range (its origin tells a value that .evaluated computed: SourceOrigin), or the text of a value that TikZJax
+ * computed (MadeText). The one procedure that makes a text of the value of a key, which \pgfkeysvalueof puts
+ * (KeyValueText), .get copies (GetKeyValue) and a key with a value only puts where it is used without a value
+ * (ValueKey).
+ */
+/** @spec StoredValueText */
+function storedValueText(context: DrawingContext, P: string): MeaningSource {
+	/** @branch StoredValueText[run] */
+	const v = storedKeyValue(context, P);
+	switch (v.kind) {
+		case "text":
+			/** @branch StoredValueText[case v: 文字] */
+			return {kind: "written", text: v.text, span: v.span};
+		case "made":
+			/** @branch StoredValueText[case v: ⟨e⟩] */
+			return {kind: "value", text: v.text};
+		default:
+			throw unknownKind(v);
+	}
+}
+
+/** The input of the text s of a value with its origin (SourceOrigin), which the output of a command reads (ValueKey). */
+function sourceInput(s: MeaningSource): AST.SourceSpan {
+	switch (s.kind) {
+		case "written":
+			return s.span ?? lexTeX(s.text).span();
+		case "value": {
+			const span = lexTeX(s.text).span();
+			return span.withText(s.text, span, "value");
+		}
+		default:
+			throw unknownKind(s);
+	}
 }
 
 type StoredKey = keyof typeof KeyTable.builtinValueKeys;
@@ -448,8 +599,8 @@ function storeKeyValue(context: DrawingContext, P: string, s: KeyText | Made): v
  * TryKey(P): the use of the key P if it is defined, else undefined: as pgfkeys, its code (the user's and TikZJax's in
  * Λ.K), a built-in key (whose value does not change what it does), a key with a value only, then a handler of its
  * path (\pgfkeys@case@one to \pgfkeys@case@three, pgfkeys.code.tex 422-456). A handler of a path of keys that the
- * user cannot change (the unknown keys and the errors), and a handler that TikZJax does not have, are names not
- * usable in TikZJax (Unusable, section 20).
+ * user cannot change (the errors), and a handler that TikZJax does not have, are names not usable in TikZJax
+ * (Unusable, section 20).
  */
 /** @spec TryKey */
 function tryKey(context: DrawingContext, P: string): KeyUse<UserKeyValue> | undefined {
@@ -506,7 +657,9 @@ function tryKey(context: DrawingContext, P: string): KeyUse<UserKeyValue> | unde
 
 /**
  * ValueKey(P, V): the key P without a code used with the value V (\pgfkeys@case@two@extern, pgfkeys.code.tex
- * 441-448): its value is stored; used without a value, it does nothing (TikZ runs the value as TeX code; section 38,
+ * 437-448): its value is stored; used without a value, TikZ puts its value as TeX code, which is a text on the page and
+ * in the text of a node: there the output of the command reads the text of the value (StoredValueText) with its origin
+ * (CommandOutput.text); in a picture, out of the texts of its nodes, it does nothing (section 38,
  * issue-valued-key-without-value).
  */
 /** @spec ValueKey */
@@ -514,6 +667,11 @@ function valueKey(context: DrawingContext, P: string, V: UserKeyValue): void {
 	/** @branch ValueKey[run] */
 	if (isMissing(V)) {
 		/** @branch ValueKey[if c.value = Missing] */
+		const output = context.output;
+		if (output?.kind === "command") {
+			/** @branch ValueKey[if Γ.output.kind = command] */
+			output.text(context, sourceInput(storedValueText(context, P)));
+		}
 		return;
 	}
 	storeKeyValue(context, P, V);
@@ -563,37 +721,164 @@ function builtin(context: DrawingContext, full: string, spec: KeyValueSpec, V: U
 	}
 }
 
+/** The definition of a style by TikZJax: the parts that replace the code of the key name, or that are added to it. */
+interface KeyDefinition {
+	operation: "replace" | "append";
+	name: string;
+	parts: CodePart[];
+}
+
+/** name/.style of the parts. */
+function replaceStyle(name: string, ...parts: CodePart[]): KeyDefinition {
+	return {operation: "replace", name, parts};
+}
+
+/** name/.append style of the parts. */
+function appendStyle(name: string, ...parts: CodePart[]): KeyDefinition {
+	return {operation: "append", name, parts};
+}
+
 /**
- * The styles that a built-in key defines (style) or extends (append style) when it is used, by the key: the directions
- * of the options of a quote (direction shorthands, which sets the codes of the directions to \pgfkeysalso of the
- * positions of the label and of the pin: tikzlibraryquotes.code.tex 65-87), the edges from the parent of grow cyclic
- * (edge from parent/.append style={reset cm}: tikzlibrarytrees.code.tex 63-66), and the children and the levels of
- * mindmap (tikzlibrarymindmap.code.tex 274-285). Keys.defineByTable makes them.
+ * The styles of the concepts of the four sizes of a mindmap, in the order root concept, level 1 concept to
+ * level 4 concept (tikzlibrarymindmap.code.tex 289-309, 313-332, 339-364, 371-396): standard has their initial
+ * definitions, and the other sizes replace them when small mindmap, large mindmap and huge mindmap are used
+ * (KEY_DEFINITIONS). The sibling angles are angles of TikZJax, read as degrees in any trig format (section 38,
+ * issue-trig-format-rad).
+ */
+const MINDMAP_SIZES = {
+	"standard": [
+		replaceStyle("/tikz/root concept", stylePart("minimum size=4cm, text width=3.5cm, font=\\large")),
+		replaceStyle(
+			"/tikz/level 1 concept",
+			stylePart("minimum size=2.25cm, level distance=5cm, text width=2cm, font=\\small"),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 2 concept",
+			stylePart("minimum size=1.75cm, level distance=2.9cm, text width=1.5cm, font=\\footnotesize"),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 3 concept",
+			stylePart("minimum size=1.15cm, text width=1cm, level distance=2.4cm, font=\\tiny"),
+			siblingAnglePart(30)
+		),
+		replaceStyle(
+			"/tikz/level 4 concept",
+			stylePart("minimum size=0.9cm, text width=0.7cm, level distance=1.85cm, font=\\tiny"),
+			siblingAnglePart(30)
+		)
+	],
+	"small": [
+		replaceStyle("/tikz/root concept", stylePart("minimum size=2.3cm, text width=2.1cm, font=\\footnotesize")),
+		replaceStyle(
+			"/tikz/level 1 concept",
+			stylePart("minimum size=1.5cm, level distance=2.8cm, text width=1.4cm, font=\\scriptsize"),
+			siblingAnglePart(75)
+		),
+		replaceStyle(
+			"/tikz/level 2 concept",
+			stylePart("minimum size=1.1cm, level distance=2.2cm, text width=1.1cm, font=\\tiny"),
+			siblingAnglePart(60)
+		),
+		replaceStyle("/tikz/level 3 concept", stylePart("level 2 concept"), siblingAnglePart(30), stylePart("font=\\tiny")),
+		replaceStyle("/tikz/level 4 concept", stylePart("level 3 concept"))
+	],
+	"large": [
+		replaceStyle("/tikz/root concept", stylePart("minimum size=5.6cm, text width=4.5cm, font=\\Large")),
+		replaceStyle(
+			"/tikz/level 1 concept",
+			stylePart("minimum size=3.2cm, level distance=7cm, text width=2.8cm, font="),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 2 concept",
+			stylePart("minimum size=2.45cm, level distance=4cm, text width=2.2cm, font=\\small"),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 3 concept",
+			stylePart("minimum size=1.63cm, text width=1.4cm, level distance=3.38cm, font=\\scriptsize"),
+			siblingAnglePart(30)
+		),
+		replaceStyle(
+			"/tikz/level 4 concept",
+			stylePart("minimum size=1.27cm, text width=1cm, level distance=2.60cm, font=\\tiny"),
+			siblingAnglePart(30)
+		)
+	],
+	"huge": [
+		replaceStyle("/tikz/root concept", stylePart("minimum size=8cm, text width=7cm, font=\\huge")),
+		replaceStyle(
+			"/tikz/level 1 concept",
+			stylePart("minimum size=4.5cm, level distance=10cm, text width=4cm, font=\\large"),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 2 concept",
+			stylePart("minimum size=3.5cm, level distance=5.8cm, text width=3cm, font="),
+			siblingAnglePart(60)
+		),
+		replaceStyle(
+			"/tikz/level 3 concept",
+			stylePart("minimum size=2.3cm, text width=2cm, level distance=4.8cm, font=\\footnotesize"),
+			siblingAnglePart(30)
+		),
+		replaceStyle(
+			"/tikz/level 4 concept",
+			stylePart("minimum size=1.7cm, text width=1.4cm, level distance=3.7cm, font=\\scriptsize"),
+			siblingAnglePart(30)
+		)
+	]
+} as const satisfies Record<string, readonly KeyDefinition[]>;
+
+/** The key sibling angle with the angle of x degrees of TikZJax, as a part of a style. */
+function siblingAnglePart(x: number): AST.Native {
+	return native("sibling angle", (c) => applyKey(c, "/tikz/sibling angle", Made.angle(x)));
+}
+
+/**
+ * The styles that a built-in key defines (replaceStyle) or extends (appendStyle) when it is used, by the key: the
+ * directions of the options of a quote (direction shorthands, which sets the codes of the directions to \pgfkeysalso of
+ * the positions of the label and of the pin: tikzlibraryquotes.code.tex 65-87), the edges from the parent of grow cyclic
+ * (edge from parent/.append style={reset cm}: tikzlibrarytrees.code.tex 63-66), the children and the levels of
+ * mindmap (tikzlibrarymindmap.code.tex 274-285), the concepts of the sizes of a mindmap (MINDMAP_SIZES), and the sizes
+ * of the nodes of the spies of spy scope (tikzlibraryspy.code.tex 41-43). Keys.defineByTable makes them.
  */
 const KEY_DEFINITIONS = {
 	"/tikz/direction shorthands": [
 		// (TikZ writes the angles of the directions, which TikZJax writes as the words of the same angles, so that they
 		// are the same in any trig format: the words of the label positions, tikz.code.tex 907-914)
-		["style", "/tikz/centered", "label position=center, pin position=center"],
-		["style", "/tikz/above", "label position=above, pin position=above"],
-		["style", "/tikz/below", "label position=below, pin position=below"],
-		["style", "/tikz/left", "label position=left, pin position=left"],
-		["style", "/tikz/right", "label position=right, pin position=right"],
-		["style", "/tikz/above left", "label position=above left, pin position=above left"],
-		["style", "/tikz/above right", "label position=above right, pin position=above right"],
-		["style", "/tikz/below left", "label position=below left, pin position=below left"],
-		["style", "/tikz/below right", "label position=below right, pin position=below right"]
+		replaceStyle("/tikz/centered", stylePart("label position=center, pin position=center")),
+		replaceStyle("/tikz/above", stylePart("label position=above, pin position=above")),
+		replaceStyle("/tikz/below", stylePart("label position=below, pin position=below")),
+		replaceStyle("/tikz/left", stylePart("label position=left, pin position=left")),
+		replaceStyle("/tikz/right", stylePart("label position=right, pin position=right")),
+		replaceStyle("/tikz/above left", stylePart("label position=above left, pin position=above left")),
+		replaceStyle("/tikz/above right", stylePart("label position=above right, pin position=above right")),
+		replaceStyle("/tikz/below left", stylePart("label position=below left, pin position=below left")),
+		replaceStyle("/tikz/below right", stylePart("label position=below right, pin position=below right"))
 	],
-	"/tikz/grow cyclic": [["append style", "/tikz/edge from parent", "reset cm"]],
+	"/tikz/grow cyclic": [appendStyle("/tikz/edge from parent", stylePart("reset cm"))],
 	// (the styles that mindmap extends: tikzlibrarymindmap.code.tex 274-285; its keys are a code: Mindmap.ts)
 	"/tikz/mindmap": [
-		["append style", "/tikz/every child", "bar setting"],
-		["append style", "/tikz/level 1", "level 1 concept"],
-		["append style", "/tikz/level 2", "level 2 concept"],
-		["append style", "/tikz/level 3", "level 3 concept"],
-		["append style", "/tikz/level 4", "level 4 concept"]
+		appendStyle("/tikz/every child", stylePart("bar setting")),
+		appendStyle("/tikz/level 1", stylePart("level 1 concept")),
+		appendStyle("/tikz/level 2", stylePart("level 2 concept")),
+		appendStyle("/tikz/level 3", stylePart("level 3 concept")),
+		appendStyle("/tikz/level 4", stylePart("level 4 concept"))
+	],
+	// (the concepts of the sizes of a mindmap; the other keys of the sizes: Mindmap.ts)
+	"/tikz/small mindmap": MINDMAP_SIZES.small,
+	"/tikz/large mindmap": MINDMAP_SIZES.large,
+	"/tikz/huge mindmap": MINDMAP_SIZES.huge,
+	// (the sizes of the nodes of the spies of a spy scope: tikzlibraryspy.code.tex 41-43; its other keys: Spy.ts)
+	"/tikz/spy scope": [
+		replaceStyle("/tikz/size", stylePart("minimum size={#1}")),
+		replaceStyle("/tikz/height", stylePart("minimum height={#1}")),
+		replaceStyle("/tikz/width", stylePart("minimum width={#1}"))
 	]
-} as const satisfies Record<string, readonly (readonly ["style" | "append style", string, string])[]>;
+} as const satisfies Record<string, readonly KeyDefinition[]>;
 
 /**
  * The keys whose values a procedure of TikZJax gives (Keys.storeTableValue): the built-in keys that keep the texts of
@@ -626,18 +911,21 @@ function substituteCode(code: AST.Text<UserText>, args: (KeyText | NoValue)[]): 
 }
 
 /**
- * CodeValue(V): the value V of a key where a code that the user gave reads it as TeX code (a style or a code of the
- * user, a handler, the code of .store in): omitted, the argument of the code (CodeArgument), or the text of a value that
- * TikZJax computed (Made). A built-in key receives the computed value; a code of the user that
+ * CodeValue(V): the value V of a key where a code of the state reads it as TeX code (a style or a code of the
+ * user, a handler, the code of .store in, the code of tick typesetter): omitted, the argument of the code
+ * (CodeArgument), or the text of a value that TikZJax computed (MadeArgument). A built-in key receives the computed
+ * value; a code of the user that
  * replaced the code of such a key takes the text of the value (MadeText), as TikZ applies these keys with .expanded,
  * the \edef of a macro of TikZ whose value is the computed value (/pgf/minimum size/.expanded=\tikz@lib@circle@size,
  * tikzlibrarythrough.code.tex 34; start radius/.expanded=\the\pgf@xa, tikzlibrarymindmap.code.tex 118; pgfkeys.code.tex
- * 1039), which gives that text. CodeValue expands no macro: it makes the text of the computed value (MadeText), as a
- * maker of a text. It is not exported: the application of a key (TryKey, RunKey, the codes of the handlers) is the one
- * place where the text of a computed value becomes a text that a code of the user reads.
+ * 1039), which gives that text. The key list of sci generic takes the texts of the exponent, of the flag of the sign
+ * and of the mantissa of a number (ExponentForm). CodeValue expands no macro: it makes the text of the computed value
+ * (MadeText), as a maker of a text. It is not exported: the application of a key (TryKey, RunKey, the codes of the
+ * handlers), CodeText and ExponentForm are the places where the text of a computed value becomes a text that such a
+ * code reads.
  */
 /** @spec CodeValue */
-function codeValue(V: UserKeyValue): KeyText | NoValue {
+function codeValue(V: KeyText | MadeArgument | NoValue): KeyText | NoValue {
 	/** @branch CodeValue[run] */
 	switch (V.kind) {
 		case "missing":
@@ -726,23 +1014,67 @@ function keyArguments(P: string, a: KeyArgs, V: KeyText | NoValue): (KeyText | N
  * runs and run there (Stmts of section 21; ReadValue, whose error where it stops is SyntaxError).
  */
 /** @spec RunUserStatements */
-export function runUserStatements(context: DrawingContext, code: AST.SourceSpan): void {
+export function runUserStatements(
+	context: DrawingContext,
+	code: AST.SourceSpan,
+	rule: () => Parser<List<AST.StmtType>> = TikzParser.stmts
+): void {
 	/** @branch RunUserStatements[run] */
-	context.statements(Code.stmts(code));
+	context.statements(Code.stmts(code, rule));
 }
 
 /**
- * AssignMacro(\m, V): the value V of a key of .store in made the definition of the macro \m without arguments
- * (\def\m{#1}: pgfkeys.code.tex 895); a value omitted is the empty macro.
+ * RunKeyBody(s): the code s of a key of the user with its arguments replaced (a part Code of RunKey: .code and its
+ * forms, /utils/exec), read by the rule of the code of a key, <key-body>, which reads the text that it typesets too, and
+ * run (RunUserStatements).
+ */
+/** @spec RunKeyBody */
+function runKeyBody(context: DrawingContext, code: AST.SourceSpan): void {
+	/** @branch RunKeyBody[run] */
+	runUserStatements(context, code, TikzParser.keyBody);
+}
+
+/**
+ * KeyCodeText(t): the text t that the code of the key in use typesets (AST.KeyProse): on the page and in the text of a
+ * node, where the output of the command is (Γ.output.kind = command), the output reads it where the command is, with
+ * the origin of its input (CommandOutput.text, ReadGroup of section 19); elsewhere (a picture, out of the texts of its
+ * nodes) it is the error of the key (section 38, issue-key-code-text-picture: TikZ drops the text). The one procedure
+ * that makes that error.
+ */
+/** @spec KeyCodeText */
+function keyCodeText(context: DrawingContext, t: AST.SourceSpan): void {
+	/** @branch KeyCodeText[run] */
+	const output = context.output;
+	if (output?.kind === "command") {
+		/** @branch KeyCodeText[if Γ.output.kind = command] */
+		output.text(context, t);
+		return;
+	}
+	throw reportKeyError("text not allowed", Keys.current(context).key);
+}
+
+/**
+ * AssignMacro makes V the body of the argumentless macro m.
+ * A missing value gives an empty body. With e = "expanded",
+ * the body is expanded before the definition is installed.
  */
 /** @spec AssignMacro */
-function assignMacro(context: DrawingContext, m: string, V: KeyText | NoValue): void {
+function assignMacro(context: DrawingContext, m: string, V: KeyText | NoValue, e: "as written" | "expanded"): void {
 	/** @branch AssignMacro[run] */
-	var b = isMissing(V)
-		? /** @branch AssignMacro[if V = Missing] */ UserText.constant("")
-		: /** @branch AssignMacro[else of if V = Missing] */ V.text;
-	TikzUtil.checkDefinition(m, "", b);
-	context.env.setMeaning(m, userMeaning("", handlerCode(V), undefined));
+	var code = isMissing(V)
+		? /** @branch AssignMacro[if V = Missing] */ new AST.Text<UserText>(constantSpan(""))
+		: /** @branch AssignMacro[else of if V = Missing] */ new AST.Text<UserText>(V.span);
+	if (e === "expanded") {
+		/** @branch AssignMacro[if e = expanded] */
+		code = expandedCode(context, code);
+	}
+	TikzUtil.checkDefinition(m, "", code.text);
+	context.env.setMeaning(m, userMeaning("", code, undefined));
+}
+
+/** Expand t at the caller's request and retain its source span. */
+function expandedCode(context: DrawingContext, t: AST.Text<UserText>): AST.Text<UserText> {
+	return new AST.Text<UserText>(t.span.withText(expandTokens(context, t.text, true)));
 }
 
 /**
@@ -803,41 +1135,237 @@ type UnknownKeys = (context: DrawingContext, n: string) => KeyUse<OrdinaryKeyVal
  */
 const unknownKeys: Record<string, UnknownKeys> = {};
 
+/** The built-in keys forwarded to other built-in keys (Keys.forwardTo), which their initial records forward. */
+const forwards: {readonly from: KeyName; readonly to: KeyName}[] = [];
+
+/**
+ * The forms of the arguments of the handlers that define a code (CodeDefiners): one argument, two (2 args), a count
+ * of arguments and the code (n args), a parameter text and the code (args).
+ */
+type DefinerForm = "one" | "2 args" | "n args" | "args";
+
+// the handlers that define a code, as pgfkeys has them (pgfkeys.code.tex 804-811, 857-864): the kind of the part, whether
+// the code is expanded where it is defined (.ecode, .estyle: \pgfkeysedef, \edef), and the form of the arguments
+const CODE_DEFINERS: readonly {
+	readonly name: string;
+	readonly kind: "code" | "style";
+	readonly expand: boolean;
+	readonly form: DefinerForm;
+}[] = [
+	{name: "code", kind: "code", expand: false, form: "one"},
+	{name: "code 2 args", kind: "code", expand: false, form: "2 args"},
+	{name: "code n args", kind: "code", expand: false, form: "n args"},
+	{name: "code args", kind: "code", expand: false, form: "args"},
+	{name: "ecode", kind: "code", expand: true, form: "one"},
+	{name: "ecode 2 args", kind: "code", expand: true, form: "2 args"},
+	{name: "ecode n args", kind: "code", expand: true, form: "n args"},
+	{name: "ecode args", kind: "code", expand: true, form: "args"},
+	{name: "style", kind: "style", expand: false, form: "one"},
+	{name: "style 2 args", kind: "style", expand: false, form: "2 args"},
+	{name: "style n args", kind: "style", expand: false, form: "n args"},
+	{name: "style args", kind: "style", expand: false, form: "args"},
+	{name: "estyle", kind: "style", expand: true, form: "one"},
+	{name: "estyle args", kind: "style", expand: true, form: "args"}
+];
+
 // the handlers, by their names (the last part of a key name after "/."; section 22 of the specification, Handler)
-/** CodeDefiners: the handlers that define the code of P (pgfkeys.code.tex 804-811, 857-861). */
+/**
+ * CodeDefiners: the handlers that define the code of P (SetCode), each made of the kind of its part, whether it expands
+ * the code where it is defined (ExpandTokens; a # stays a parameter), and the form of its arguments. A form with two
+ * arguments of the handler reads them as the arguments of \pgfkeysdefnargs{2} for a code and as those of .code 2 args
+ * for a style (pgfkeys.code.tex 808-811, 860-861, 863).
+ */
+/** @spec CodeDefiners */
 function codeDefiners(): Record<string, HandlerCode> {
+	/** @branch CodeDefiners[run] */
 	var defs: Record<string, HandlerCode> = {};
-	defs["code"] = function (context, P, V) {
-		setCode(context, P, codeOf(writtenPart("code", handlerCode(V))));
-	};
-	defs["code 2 args"] = function (context, P, V) {
-		setCode(context, P, {parts: [writtenPart("code", handlerCode(V))], args: TWO_ARGS});
-	};
-	defs["code n args"] = function (context, P, V) {
-		withArguments(P + "/.code n args", TWO_COUNT, V, function (a) {
-			setCode(context, P, {
-				parts: [writtenPart("code", a[1])],
-				args: countArgs(argumentCount(context, P + "/.code n args", a[0].text))
-			});
-		});
-	};
-	defs["code args"] = function (context, P, V) {
-		withArguments(P + "/.code args", TWO_COUNT, V, function (a) {
-			setCode(context, P, {parts: [writtenPart("code", a[1])], args: patternArgs(a[0].text)});
-		});
-	};
-	defs["style"] = function (context, P, V) {
-		setCode(context, P, codeOf(writtenPart("style", handlerCode(V))));
-	};
-	defs["style args"] = function (context, P, V) {
-		withArguments(P + "/.style args", TWO_ARGS, V, function (a) {
-			setCode(context, P, {
-				parts: [writtenPart("style", a[1])],
-				args: patternArgs(a[0].text)
-			});
-		});
-	};
+	for (const d of CODE_DEFINERS) {
+		const handler = (P: string) => handlerName(P, d.name);
+		const pair = d.kind === "code" ? TWO_COUNT : TWO_ARGS;
+		defs[d.name] = function (context, P, V) {
+			const part = function (t: AST.Text<UserText>): CodePart {
+				return writtenPart(d.kind, d.expand ? expandedCode(context, t) : t);
+			};
+			switch (d.form) {
+				case "one":
+					setCode(context, {key: P, code: codeOf(part(handlerCode(V)))});
+					break;
+				case "2 args":
+					setCode(context, {key: P, code: {parts: [part(handlerCode(V))], args: TWO_ARGS}});
+					break;
+				case "n args":
+					withArguments(handler(P), pair, V, function (a) {
+						setCode(context, {
+							key: P,
+							code: {parts: [part(a[1])], args: countArgs(argumentCount(context, handler(P), a[0].text))}
+						});
+					});
+					break;
+				case "args":
+					withArguments(handler(P), pair, V, function (a) {
+						setCode(context, {key: P, code: {parts: [part(a[1])], args: patternArgs(a[0].text)}});
+					});
+					break;
+				default:
+					throw unknownKind(d.form);
+			}
+		};
+	}
 	return defs;
+}
+
+/** The name of the handler h of the key P (P/.h), which its errors say. */
+function handlerName(P: string, h: string): string {
+	return childKey(P, "." + h);
+}
+
+// the default of a key that .value required gives (KeyRecord.default)
+const VALUE_REQUIRED: ValueRequired = {kind: "required"};
+
+/** The macro that the value V of the handler h names (.store in, .get: one control sequence, <macro-name>). */
+function macroOf(h: string, V: KeyText | NoValue): string {
+	const m = Code.tryRead(TikzParser.csName, handlerCode(V).span);
+	if (m === undefined) {
+		throw notRight(h, handlerText(V));
+	}
+	return m;
+}
+
+/** The code of .store in and .estore in: the value of the key in use made the macro m (AssignMacro). */
+function storeIn(m: string, e: "as written" | "expanded"): AST.Native {
+	return native("store in", function (c) {
+		assignMacro(c, m, codeValue(Keys.currentValue(c)), e);
+	});
+}
+
+/**
+ * ForbidValue: the check of .value forbidden before the code of the key in use: a value given to it (or its default)
+ * is the error of the key (pgfkeys.code.tex 886-893, 1126-1134), which stops it (section 38, issue-value-forbidden).
+ */
+/** @spec ForbidValue */
+function forbidValue(context: DrawingContext): void {
+	/** @branch ForbidValue[run] */
+	const {key, value} = Keys.current(context);
+	if (!isMissing(value)) {
+		/** @branch ForbidValue[if c.value ≠ Missing] */
+		throw reportKeyError("value forbidden", key);
+	}
+}
+
+/**
+ * AddKeyValue(P, b, a, s): the value of the key P made the text b, its value before (empty for none) and the text a
+ * joined, not expanded (\pgfkeysaddvalue, pgfkeys.code.tex 125-134: .add, .prefix, .append), at the range s of the
+ * value of the handler; the text of a computed value in it keeps its origin (SourceOrigin).
+ */
+/** @spec AddKeyValue */
+function addKeyValue(
+	context: DrawingContext,
+	P: string,
+	b: AST.Text<UserText>,
+	a: AST.Text<UserText>,
+	s: AST.SourceSpan
+): void {
+	/** @branch AddKeyValue[run] */
+	const old = recordOf(context, P).value;
+	const before = old === undefined || old.kind === "made" ? handlerCode(codeValue(old ?? NOVALUE)) : old;
+	const origin = old?.kind === "made" ? "value" : before.span.input.origin;
+	const text = TikzUtil.joinTeX(TikzUtil.joinTeX(b.text, before.text), a.text);
+	storeKeyValue(context, P, keyText(s.withText(text, s, origin)));
+}
+
+/**
+ * Choices: the choices of a key .is choice, as a table of names: the keys under it (TryKey), whose missing name is
+ * UnknownName of the kind choice (pgfkeys.code.tex 920-922, 1135-1143).
+ */
+function choices(context: DrawingContext): NameTable<KeyUse<UserKeyValue>> {
+	return new NameTable("choice", {
+		get: function (Q: string) {
+			return tryKey(context, Q);
+		}
+	});
+}
+
+/**
+ * Choose: the code of a key P/.is choice: its value read as a name (KeyName) is the choice, the key P/value, used
+ * without a value (with its default: pgfkeys.code.tex 917); P without a value and without a default requires one (TikZ
+ * uses the key P/: section 38, issue-choice-without-value).
+ */
+/** @spec Choose */
+function choose(context: DrawingContext): void {
+	/** @branch Choose[run] */
+	const P = Keys.current(context).key;
+	const v = codeValue(Keys.currentValue(context));
+	if (isMissing(v)) {
+		/** @branch Choose[if c.value = Missing] */
+		throw reportKeyError("value required", P);
+	}
+	const Q = childKey(P, Keys.keyName(context, v.span));
+	withDefault(context, Q, NOVALUE, choices(context).get(Q));
+}
+
+/** The code of P/.unknown of a key P/.is choice: an unknown key under P is a choice that P does not have (Choices). */
+function unknownChoice(context: DrawingContext): void {
+	choices(context).get(Keys.current(context).key)(Keys.currentValue(context));
+}
+
+/**
+ * Forward(n): the part after the code of a key that uses the key of the name n (KeyName, read where the key is used)
+ * with the same value as the argument of the code, under the root: the name and the relative names of its style are
+ * under / (\pgfkeys{#1={##1}}, pgfkeys.code.tex 951-953; .forward to, and the built-in keys that TikZJax forwards:
+ * Keys.forwardTo).
+ */
+/** @spec Forward */
+function forward(n: AST.SourceSpan): AST.Native {
+	/** @branch Forward[run] */
+	return native("forward to", function (c) {
+		const V = itemValue(codeValue(Keys.currentValue(c)));
+		Keys.underPath(c, "/", function () {
+			Keys.applyKey(c, Keys.keyName(c, n), V);
+		});
+	});
+}
+
+/**
+ * SearchAlso(c, L): the use c of the code of P/.unknown of .search also, with the paths L as .search also read them
+ * (<search-paths>): an unknown key n written with a relative name is tried under the paths in order (TryWithDefault),
+ * and used under the last (ApplyKey), each under its path (UnderPath, \pgfqkeys), with the value as the value of an
+ * item (ItemValue); a path is read (KeyPart, KeyName) only when it is tried, and an empty one is no path. One written
+ * with its full path, or with no path, is that of /handlers/.unknown (pgfkeys.code.tex 969-1031).
+ */
+/** @spec SearchAlso */
+function searchAlso(c: DrawingContext, paths: Readable<AST.Items<AST.Text<UserText>>>): void {
+	/** @branch SearchAlso[run] */
+	const {key: P, written, value} = Keys.current(c);
+	const unknown = () => new NameTable("key", {get: (Q: string) => handlersUnknown(c, Q)}).get(P)(value);
+	if (written.charAt(0) === "/") {
+		/** @branch SearchAlso[if n が / で始まる] */
+		unknown();
+		return;
+	}
+	withReadValue(c, paths, function (xs) {
+		const entries = xs.items
+			.toArray()
+			.map((t) => keyPart(t.span))
+			.filter((s) => s.text !== "");
+		if (entries.length === 0) {
+			/** @branch SearchAlso[if k = 0] */
+			unknown();
+			return;
+		}
+		const V = itemValue(codeValue(value));
+		for (const [i, entry] of entries.entries()) {
+			const Q = Keys.keyName(c, entry);
+			if (i + 1 === entries.length) {
+				/** @branch SearchAlso[if i = k] */
+				Keys.underPath(c, Q + "/", () => Keys.applyKey(c, written, V, written));
+				return;
+			}
+			if (Keys.underPath(c, Q + "/", () => tryWithDefault(c, childKey(Q, written), V))) {
+				/** @branch SearchAlso[if UnderPath(Q/, TryWithDefault(Q/n, V))] */
+				return;
+			}
+		}
+	});
 }
 
 // (the style that /handlers/.pic defines, the code its argument: \pgf@temp/.style={code={#1}}, tikz.code.tex 4884-4889)
@@ -863,46 +1391,84 @@ function animations(): AnimationItems {
 
 const handlers: Record<string, HandlerCode> = {
 	...codeDefiners(),
-	"append style": function (context, P, V) {
-		addCode(context, P, writtenPart("style", handlerCode(V)));
+	// (the handlers that add parts before and after the code: .add code and the handlers made of it, pgfkeys.code.tex
+	// 815-853, 867-869)
+	"add code": function (context, P, V) {
+		withArguments(handlerName(P, "add code"), TWO_ARGS, V, function (a) {
+			addCode(context, P, [writtenPart("code", a[0])], [writtenPart("code", a[1])]);
+		});
+	},
+	"prefix code": function (context, P, V) {
+		addCode(context, P, [writtenPart("code", handlerCode(V))], []);
 	},
 	"append code": function (context, P, V) {
-		addCode(context, P, writtenPart("code", handlerCode(V)));
+		addCode(context, P, [], [writtenPart("code", handlerCode(V))]);
 	},
-	"style 2 args": function (context, P, V) {
-		setCode(context, P, {parts: [writtenPart("style", handlerCode(V))], args: TWO_ARGS});
-	},
-	"style n args": function (context, P, V) {
-		withArguments(P + "/.style n args", TWO_ARGS, V, function (a) {
-			setCode(context, P, {
-				parts: [writtenPart("style", a[1])],
-				args: countArgs(argumentCount(context, P + "/.style n args", a[0].text))
-			});
+	"add style": function (context, P, V) {
+		withArguments(handlerName(P, "add style"), TWO_ARGS, V, function (a) {
+			addCode(context, P, [writtenPart("style", a[0])], [writtenPart("style", a[1])]);
 		});
+	},
+	"prefix style": function (context, P, V) {
+		addCode(context, P, [writtenPart("style", handlerCode(V))], []);
+	},
+	"append style": function (context, P, V) {
+		addCode(context, P, [], [writtenPart("style", handlerCode(V))]);
 	},
 	"default": function (context, P, V) {
 		// (P/.default without a value makes the default \pgfkeysnovalue, which is none: pgfkeys.code.tex 884)
 		putRecord(context, P, {default: V});
 	},
+	"value required": function (context, P) {
+		// (the default \pgfkeysvaluerequired, pgfkeys.code.tex 885: WithDefault and Required read it)
+		putRecord(context, P, {default: VALUE_REQUIRED});
+	},
+	"value forbidden": function (context, P) {
+		// (a check before the code, pgfkeys.code.tex 886-893; the error stops the key: section 38,
+		// issue-value-forbidden)
+		addCode(context, P, [native("value forbidden", forbidValue)], []);
+	},
 	"initial": function (context, P, V) {
 		storeKeyValue(context, P, handlerCode(V));
 	},
+	// (the handlers of the value of a key: pgfkeys.code.tex 875-878)
+	"add": function (context, P, V) {
+		withArguments(handlerName(P, "add"), TWO_ARGS, V, function (a) {
+			addKeyValue(context, P, a[0], a[1], handlerCode(V).span);
+		});
+	},
+	"prefix": function (context, P, V) {
+		addKeyValue(context, P, handlerCode(V), handlerCode(NOVALUE), handlerCode(V).span);
+	},
+	"append": function (context, P, V) {
+		addKeyValue(context, P, handlerCode(NOVALUE), handlerCode(V), handlerCode(V).span);
+	},
+	"get": function (context, P, V) {
+		getKeyValue(context.env, macroOf(handlerName(P, "get"), V), storedValueText(context, P));
+	},
 	"store in": function (context, P, V) {
-		// (the code \def\m{#1}, pgfkeys.code.tex 895: the macro is one control sequence, <macro-name>)
-		var m = Code.tryRead(TikzParser.csName, handlerCode(V).span);
-		if (m === undefined) {
-			throw notRight(P + "/.store in", handlerText(V));
-		}
-		var macro = m;
+		setCode(context, {key: P, code: codeOf(storeIn(macroOf(handlerName(P, "store in"), V), "as written"))});
+	},
+	"estore in": function (context, P, V) {
+		setCode(context, {key: P, code: codeOf(storeIn(macroOf(handlerName(P, "estore in"), V), "expanded"))});
+	},
+	"is choice": function (context, P) {
+		// (the code of P uses the key of the choice under P, and the code of P/.unknown is the error of a choice that is
+		// not one: pgfkeys.code.tex 915-924)
 		setCode(
 			context,
-			P,
-			codeOf(
-				Keys.native("store in", function (c) {
-					assignMacro(c, macro, codeValue(Keys.currentValue(c)));
-				})
-			)
+			{key: P, code: codeOf(native("is choice", choose))},
+			{key: childKey(P, ".unknown"), code: codeOf(native("is choice", unknownChoice))}
 		);
+	},
+	"forward to": function (context, P, V) {
+		// (the use of the other key after the code, pgfkeys.code.tex 951-953)
+		addCode(context, P, [], [forward(handlerCode(V).span)]);
+	},
+	"search also": function (context, P, V) {
+		// (the code of P/.unknown that tries the paths, read where it is used, pgfkeys.code.tex 969-1031)
+		const paths = readKeyValue(handlerName(P, "search also"), TikzParser.searchPaths, handlerCode(V).span);
+		setCode(context, {key: childKey(P, ".unknown"), code: codeOf(native("search also", (c) => searchAlso(c, paths)))});
 	},
 	"expanded": function (context, P, V) {
 		// (P with the value expanded by \edef, given again in braces as the value of an item of a key list: the body
@@ -913,10 +1479,12 @@ const handlers: Record<string, HandlerCode> = {
 	},
 	"evaluated": function (context, P, V) {
 		// (P with the text of \pgfmathresult of the value read as an expression, as the value of an item of a key list,
-		// \pgfmathparse{#1} then \pgfkeysalso{P={\pgfmathresult}}: pgfkeys.code.tex 1041, 1051)
+		// \pgfmathparse{#1} then \pgfkeysalso{P={\pgfmathresult}}: pgfkeys.code.tex 1041, 1051); the text is that of a
+		// computed value at the range of the expression (SourceOrigin), which ItemValue, CodeArgument and the value that
+		// .initial stores keep: where it is typeset, its elements have no data-latex (section 39, policy-data-latex)
 		var span = handlerCode(V).span;
 		var r = Read.pgfEval(context, readKeyValue(P + "/.evaluated", TikzParser.xFull, span));
-		Keys.applyKey(context, P, itemValue(keyText(span.withText(pgfmathText(r, "")))));
+		Keys.applyKey(context, P, itemValue(keyText(span.withText(pgfmathText(r, ""), span, "value"))));
 	},
 	"cd": function (context, P) {
 		context.env.cd(P + "/");
@@ -1025,7 +1593,7 @@ function withDefault(
 		/** @branch WithDefault[if V = Missing] */
 		v = Keys.defaultOf(context, P);
 	}
-	if (isMissing(v) && Keys.required(P)) {
+	if (isMissing(v) && Keys.required(context, P)) {
 		/** @branch WithDefault[if V = Missing and Required(P)] */
 		throw reportKeyError("value required", P);
 	}
@@ -1054,31 +1622,72 @@ function keyEffect(context: DrawingContext, full: string, V: UserKeyValue): void
 }
 
 /**
- * HandleUnknownKey(P): the use of an unknown key P (\pgfkeys@unknown, pgfkeys.code.tex 526-535): that of the
- * procedure of TikZJax for the unknown keys of its path (the table of the paths of section 22, which DefineUnknown
- * fills; the path is the part of P before its last "/" outside braces), else undefined (the key is not in the table
- * of the keys, KeyUses). The user cannot change them (the keys .unknown are not usable in TikZJax: TryKey). Each
- * procedure is a code (TikZ's .unknown/.code), and gets the value as the argument of its code (CodeArgument), as a
- * built-in key does (Builtin).
+ * HandleUnknownKey(P): the use of an unknown key P (\pgfkeys@unknown, pgfkeys.code.tex 526-535): the code of the key
+ * .unknown of its path, the part of P before its last "/" outside braces (Q/.unknown, as it is now: the user's, or
+ * the built-in one, a procedure of TikZJax that DefineUnknown registers: Keys.embeddedKeyRecords; the paths above are
+ * not searched), else that of /handlers/.unknown; else undefined (the key is not in the table of the keys, KeyUses).
  */
 /** @spec HandleUnknownKey */
 function handleUnknownKey(context: DrawingContext, P: string): KeyUse<UserKeyValue> | undefined {
 	/** @branch HandleUnknownKey[run] */
-	var i = TikzUtil.lastOutsideBraces(P, "/");
-	var path = P.substring(0, i),
-		n = P.substring(i + 1);
-	var f = TikzUtil.lookup(unknownKeys, path);
-	if (f !== undefined) {
-		/** @branch HandleUnknownKey[if f ≠ ⊥] */
-		const use = f(context, n);
-		return use && ((value) => receiveKeyValue(codeArgument(value), use));
+	var path = P.substring(0, TikzUtil.lastOutsideBraces(P, "/"));
+	var code = context.env.K.get(childKey(path, ".unknown"))?.code;
+	if (code !== undefined) {
+		/** @branch HandleUnknownKey[if Λ.K(Q/.unknown) にコード c がある] */
+		return unknownKeyUse(context, P, code);
+	}
+	return handlersUnknown(context, P);
+}
+
+/**
+ * HandlersUnknown(P): the use of the unknown key P by the code of /handlers/.unknown, else undefined
+ * (HandleUnknownKey, SearchAlso).
+ */
+/** @spec HandlersUnknown */
+function handlersUnknown(context: DrawingContext, P: string): KeyUse<UserKeyValue> | undefined {
+	/** @branch HandlersUnknown[run] */
+	var code = context.env.K.get(childKey("/handlers", ".unknown"))?.code;
+	if (code !== undefined) {
+		/** @branch HandlersUnknown[if Λ.K(/handlers/.unknown) にコード c がある] */
+		return unknownKeyUse(context, P, code);
 	}
 	return undefined;
 }
 
 /**
+ * UnknownKeyUse(P, c): the use of the unknown key P by the code c of a key .unknown: the code run as that of P (RunKey)
+ * while Λ.unknownKeyName is the name of P (\pgfkeyscurrentname: CurrentNameText of the key in use).
+ */
+/** @spec UnknownKeyUse */
+function unknownKeyUse(context: DrawingContext, P: string, code: KeyCode): KeyUse<UserKeyValue> {
+	/** @branch UnknownKeyUse[run] */
+	return function (V) {
+		context.env.bind({unknownKeyName: currentNameText(context.env)}, function () {
+			runKey(context, P, V, code);
+		});
+	};
+}
+
+/**
+ * UnknownPart(f): the part of the built-in code of the key .unknown of a path: the procedure f of TikZJax for its
+ * unknown keys, used with the value of the key in use as the argument of a code (CodeArgument), as a built-in key does
+ * (Builtin); a name that f does not take is an unknown key.
+ */
+/** @spec UnknownPart */
+function unknownPart(f: UnknownKeys): AST.Native {
+	/** @branch UnknownPart[run] */
+	return native(".unknown", function (c) {
+		const {key: P, value} = Keys.current(c);
+		// (the name of the key under its path: the part of P after its last "/" outside braces, \pgfkeys@split@path)
+		const n = P.substring(TikzUtil.lastOutsideBraces(P, "/") + 1);
+		const use = new NameTable("key", {get: () => f(c, n)}).get(P);
+		receiveKeyValue(codeArgument(value), use);
+	});
+}
+
+/**
  * RunKey(P, V, code): the parts of the code of the key P, in order, used with the value V (TeX code or NOVALUE), as
- * a code nested in the codes that run (Nested): a procedure of TikZJax, a style (its keys, StyleKeys, under the
+ * a level of the evaluation (Nested of section 17): a procedure of TikZJax, a style (its keys, StyleKeys, under the
  * current Λ.path: \pgfkeysalso, pgfkeys.code.tex 858), a code of the user with its arguments (an argument omitted is
  * empty), each part its own statements (RunUserStatements; section 38, issue-separate-code-parts).
  */
@@ -1089,7 +1698,7 @@ function runKey(context: DrawingContext, P: string, V: UserKeyValue, code: KeyCo
 	var args = function (): (KeyText | NoValue)[] {
 		return keyArguments(P, code.args, codeValue(V));
 	};
-	Keys.nested(context, function () {
+	context.evaluation.nested(function () {
 		code.parts.forEach(function (part) {
 			switch (part.kind) {
 				case "native":
@@ -1103,7 +1712,7 @@ function runKey(context: DrawingContext, P: string, V: UserKeyValue, code: KeyCo
 				case "code":
 					/** @branch RunKey[case x: Code⟨s, a⟩] */
 					// (a style that defines a style writes ##1 for the #1 of the inner style: MacroBody)
-					runUserStatements(context, substituteCode(part.written, args()).span);
+					runKeyBody(context, substituteCode(part.written, args()).span);
 					break;
 				default:
 					throw unknownKind(part);
@@ -1119,6 +1728,58 @@ const keyCallRule: () => Parser<AST.WholeMacro<AST.KeyList>> = ruleOf(
 	TikzParser.keyCall<AST.KeyList>,
 	Code.keylistRule
 );
+
+/**
+ * QuoteAs(m, q): the keys of the meaning m of a quote q, with #1 its text and #2 its options, the swap and the keys
+ * after the text, used as keys (\tikz@quotes@as{text}{',options} and \pgfkeysalso, tikzlibraryquotes.code.tex 14-36).
+ */
+/** @spec QuoteAs */
+function quoteAs(context: DrawingContext, m: UserText, q: AST.Quote): void {
+	/** @branch QuoteAs[run] */
+	// (the options after the text as <quote-rest> reads them: options that start with a group are its content, and
+	// what follows the group is dropped, \tikz@quote@@parser@group#1#2#3\pgf@stop, tikzlibraryquotes.code.tex 14-24)
+	const R = q.rest.getOrElse(UserText.constant(""));
+	// (the options as written w: the swap ' and the keys after the text, \tikz@quote@@parser@apo@normal, 31-34)
+	const w = q.swap.isSome()
+		? /** @branch QuoteAs[if q.swap ≠ ⊥] */ TikzUtil.macroBody("',#1", [R])
+		: /** @branch QuoteAs[else of if q.swap ≠ ⊥] */ R;
+	// (as the codes of the other keys, a level of the evaluation: Nested)
+	context.evaluation.nested(function () {
+		Keys.applyKeyList(
+			context,
+			// (the keys made from the quote, its text kept as their source: SourceSpan.withText)
+			Code.read(Code.keylistRule, q.text.span.withText(TikzUtil.macroBody(m, [q.text.writtenText(), w])))
+		);
+	});
+}
+
+/** The meaning of a quote after the > or the < of an item (EdgeEnd): a node of the edges at that end. */
+function edgeEndQuote(side: AST.EdgeEndItem["side"]): UserText {
+	switch (side) {
+		case "source":
+			return UserText.constant("/tikz/graphs/source edge node={node [every edge quotes,#2]{#1}}");
+		case "target":
+			return UserText.constant("/tikz/graphs/target edge node={node [every edge quotes,#2]{#1}}");
+	}
+}
+
+/**
+ * EdgeEnd(side, rest): what a node of a graph gives to the edges that end (the side target, >) or begin (the side
+ * source, <) at it: a node of the edges for a quote, which is the meaning of this quote only, and else options of the
+ * edges, the text after the character as it is written (\tikz@lg@parse@quote and \tikz@lg@parse@noquote,
+ * tikzlibrarygraphs.code.tex 1229-1236).
+ */
+/** @spec EdgeEnd */
+function edgeEnd(context: DrawingContext, {side, rest}: AST.EdgeEndItem): void {
+	/** @branch EdgeEnd[run] */
+	if (rest.kind === "quote") {
+		/** @branch EdgeEnd[if rest が <quote-item>] */
+		quoteAs(context, edgeEndQuote(side), rest);
+	} else {
+		/** @branch EdgeEnd[else of if rest が <quote-item>] */
+		Keys.passOn(context, rest, ["/tikz/graphs/" + side + " edge style"]);
+	}
+}
 
 const applications: {applyKey: KeyApplication; tryWithDefault: KeyApplication<boolean>; keyEffect: KeyApplication} = {
 	applyKey,
@@ -1143,6 +1804,12 @@ const KEY_ALIASES: readonly {name: RegExp; as: string}[] = [
 	}
 ];
 
+/** The color of the graphic state that draw= and fill= set (SetPaint): the stroke and the fill. */
+const PAINT_FIELDS: {readonly draw: EnvField<"stroke">; readonly fill: EnvField<"fillc">} = {
+	draw: "stroke",
+	fill: "fillc"
+};
+
 export const Keys = {
 	// the effects of the built-in keys, by their full names
 	table: publicEffects,
@@ -1150,22 +1817,16 @@ export const Keys = {
 	define: defineKey,
 	defineOperand: defineOperandKey,
 	readStoredKey,
+	assignMacro,
+	keyCodeText,
 
 	/**
 	 * The built-in key from forwarded to the built-in key to after its own effect, with the same value, as pgfkeys'
-	 * .forward to adds the use of the other key to the code of a key (pgfkeys.code.tex 951-953). Both are defined first.
+	 * .forward to adds the use of the other key to the code of a key (pgfkeys.code.tex 951-953): its initial record
+	 * (Keys.embeddedKeyRecords) has the part Forward after its effect.
 	 */
 	forwardTo: function (from: KeyName, to: KeyName): void {
-		const own = effects[from],
-			other = effects[to];
-		if (own === undefined || other === undefined)
-			throw illegalState("a key forwards to another before both are defined");
-		effects[from] = {
-			use: function (context, P, V) {
-				own.use(context, P, V);
-				other.use(context, P, V);
-			}
-		};
+		forwards.push({from, to});
 	},
 
 	// the TeX code of the value of a handler or of a key that reads its value as code ("" when omitted)
@@ -1217,11 +1878,13 @@ export const Keys = {
 		Keys.keys(context, l, base);
 	},
 
-	/** UnderPath(base, f): f with the default path base, which is restored after it (\pgfqkeys{base}{…}). */
+	/**
+	 * UnderPath(base, f): f with the default path base, which is restored after it (\pgfqkeys{base}{…}); what f gives.
+	 */
 	/** @spec UnderPath */
-	underPath: function (context: DrawingContext, base: string, f: () => void): void {
+	underPath: function <T>(context: DrawingContext, base: string, f: () => T): T {
 		/** @branch UnderPath[run] */
-		context.env.bind({path: base}, f);
+		return context.env.bind({path: base}, f);
 	},
 
 	/**
@@ -1236,11 +1899,22 @@ export const Keys = {
 			if (!o.isSome()) {
 				return;
 			}
-			var item = o.get;
+			// (an item that begins with > or < is what a node of a graph gives to its edges in the options of such a node
+			// only, before any reading of its name: \pgfkeys@first@char, pgfkeys.code.tex 374-388,
+			// tikzlibrarygraphs.code.tex 1054, 1223-1236)
+			var written = o.get;
+			var item =
+				written.kind === "edge end" && context.env.optContext !== "graph node"
+					? /** @branch ApplyKeyList[if o が AST.EdgeEndItem and Λ.optContext ≠ graph node] */ written.plain
+					: /** @branch ApplyKeyList[else of if o が AST.EdgeEndItem and Λ.optContext ≠ graph node] */ written;
 			switch (item.kind) {
 				case "quote":
 					/** @branch ApplyKeyList[case item: q: <quote-item>] */
 					Keys.quote(context, item);
+					break;
+				case "edge end":
+					/** @branch ApplyKeyList[case item: AST.EdgeEndItem(side, rest, plain)] */
+					edgeEnd(context, item);
 					break;
 				case "native":
 					/** @branch ApplyKeyList[case item: AST.Native(n, f)] */
@@ -1321,14 +1995,14 @@ export const Keys = {
 	 * Unknown key, where TikZ puts \relax (pgfkeys.code.tex 194; section 38, issue-key-without-value).
 	 */
 	/** @spec KeyValueText */
-	keyValueText: function (context: DrawingContext, a: UserText): ExpansionText {
-		// (a key whose name names itself is a recursion without end: the error of MathJax, as TeX stops, TeX capacity
-		// exceeded)
+	keyValueText: function (context: DrawingContext, a: UserText): MeaningSource {
+		// (the name read as a level of the evaluation: a key whose name names itself stops by the depth, Nested, as TeX
+		// stops, TeX capacity exceeded)
 		/** @branch KeyValueText[run] */
-		var k = inUse(context, "key name", a, function () {
+		var k = context.evaluation.nested(function () {
 			return Keys.keyName(context, lexTeX(a).span());
 		});
-		return madeText(storedKeyValue(context, k));
+		return storedValueText(context, k);
 	},
 
 	/**
@@ -1349,8 +2023,8 @@ export const Keys = {
 
 	/**
 	 * DefaultOf(P): the default of the key P (P/.@def): the one that .default gave it (Missing for a
-	 * .default without a value), else that of the built-in key in TikZ, in the key table (\tikzoption{k}[d],
-	 * k/.default=d: tikz.code.tex 80-85); Missing (NOVALUE) for none.
+	 * .default without a value, and for a value required: .value required), else that of the built-in key in TikZ, in
+	 * the key table (\tikzoption{k}[d], k/.default=d: tikz.code.tex 80-85); Missing (NOVALUE) for none.
 	 */
 	/** @spec DefaultOf */
 	defaultOf: function (context: DrawingContext, P: string): UserKeyValue {
@@ -1358,7 +2032,9 @@ export const Keys = {
 		var d = recordOf(context, P).default;
 		if (d !== undefined) {
 			/** @branch DefaultOf[if Λ.K(P).default ≠ ⊥] */
-			return d;
+			return d.kind === "required"
+				? /** @branch DefaultOf[if Λ.K(P).default = ValueRequired] */ NOVALUE
+				: /** @branch DefaultOf[else of if Λ.K(P).default = ValueRequired] */ d;
 		}
 		var spec = TikzUtil.lookup(TikzParser.keyValues(), P);
 		var t = spec === undefined ? undefined : rowDefault(spec);
@@ -1370,10 +2046,19 @@ export const Keys = {
 		return NOVALUE;
 	},
 
-	/** Required(P): whether P is a key of a row =! R of the key table of section 13, which requires a value. */
+	/**
+	 * Required(P): whether the key P requires a value: the default of its record decides (.value required, or another
+	 * default given to it: \pgfkeysvaluerequired is a value of P/.@def, pgfkeys.code.tex 885, 1108), else whether it
+	 * is a key of a row =! R of the key table of section 13.
+	 */
 	/** @spec Required */
-	required: function (P: string): boolean {
+	required: function (context: DrawingContext, P: string): boolean {
 		/** @branch Required[run] */
+		var d = recordOf(context, P).default;
+		if (d !== undefined) {
+			/** @branch Required[if Λ.K(P).default ≠ ⊥] */
+			return d.kind === "required";
+		}
 		var spec = TikzUtil.lookup(TikzParser.keyValues(), P);
 		return spec !== undefined && spec.form === "value required";
 	},
@@ -1447,6 +2132,40 @@ export const Keys = {
 		return substituteCode(part.written, keyArguments(P, code.args, codeValue(V)));
 	},
 
+	/**
+	 * ExponentForm(m, places, e): how the part of the exponent e of a number is written, after its mantissa m, rounded,
+	 * with the zeros up to the places digits after the period. The key list of sci generic (in the state, as written) is
+	 * used here, with #1, #2 and #3 replaced by the texts of the exponent, of the flag of the sign (0 for 0, 1 for a
+	 * positive number, 2 for a negative one) and of the mantissa without its sign (CodeValue), in a group: the texts of
+	 * its two keys after it are the form. The order of the steps is that of \pgfmathfloatrounddisplaystyle@generic,
+	 * pgfmathfloat.code.tex 930-942 (ported). It takes numbers only, and reads the key list
+	 * from the state, so that no other module gives a code of its own the text of a computed value.
+	 */
+	/** @spec ExponentForm */
+	exponentForm: function (context: DrawingContext, m: Decimal, places: number, e: number): ExponentForm {
+		/** @branch ExponentForm[run] */
+		const style = context.env.numberFormat.exponentStyle;
+		switch (style.kind) {
+			case "generic":
+				/** @branch ExponentForm[case Λ.numberFormat.exponentStyle: generic⟨s⟩] */
+				return context.group(function () {
+					const flag = m.digits.length === 0 ? 0 : m.negative ? 2 : 1;
+					const values = [Made.number(e), Made.number(flag), Made.decimal({...m, negative: false}, places)];
+					Keys.keys(context, Keys.styleKeys(style.keys, values.map(codeValue)), "/pgf/number format/sci generic/");
+					const text = (P: "/pgf/number format/sci generic/mantissa sep" | "/pgf/number format/sci generic/exponent") =>
+						withReadValue(context, readStoredKey(context, P), (t) => t.writtenText());
+					return {
+						kind: "generic",
+						separator: text("/pgf/number format/sci generic/mantissa sep"),
+						text: text("/pgf/number format/sci generic/exponent")
+					};
+				});
+			default:
+				/** @branch ExponentForm[case Λ.numberFormat.exponentStyle: ほか] */
+				return style;
+		}
+	},
+
 	/** The value of the key in use, NOVALUE for none. */
 	currentValue: function (context: DrawingContext): UserKeyValue {
 		return Keys.current(context).value;
@@ -1454,8 +2173,9 @@ export const Keys = {
 
 	/**
 	 * The value of the key in use where a code of TikZJax reads it as TeX code (pics/angle), as the argument of the code
-	 * (CodeArgument), empty for none: a range of the input. TikZJax gives a computed value only to the built-in keys and
-	 * to the codes that the user gave in their place (CodeValue), never to such a code.
+	 * (CodeArgument), empty for none: a range of the input. TikZJax gives a computed value only to the built-in keys, to
+	 * the codes that the user gave in their place, to the code of tick typesetter and to the key list of sci generic
+	 * (CodeValue), never to such a code.
 	 */
 	currentText: function (context: DrawingContext): AST.SourceSpan {
 		var V = Keys.current(context).value;
@@ -1511,36 +2231,16 @@ export const Keys = {
 		var omitted = read(code)
 			.items.toArray()
 			.map(function (o) {
-				return o.isSome() ? o.get.omittedParameter(missing) : undefined;
+				return o.isSome() ? o.get.withoutValue(missing, texts) : undefined;
 			});
 		return new AST.KeyList(
 			List.fromArray(
 				l.items.toArray().map(function (o, i) {
-					var name = omitted[i];
-					return name !== undefined
-						? new Option.Some<AST.KeyItemType>(
-								new AST.KeyItem(name.withText(TikzUtil.macroBody(AST.writtenTextOf({span: name}), texts)), Option.empty)
-							)
-						: o;
+					var item = omitted[i];
+					return item !== undefined ? new Option.Some<AST.KeyItemType>(item) : o;
 				})
 			)
 		);
-	},
-
-	/**
-	 * Nested(e): e, as a code nested in the codes that run (the code of a key, a macro statement); the codes nested
-	 * are counted, not their names: a key may use itself with other values, as a choice does, and a macro statement
-	 * may come again after its value (section 39, policy-macro-recursion).
-	 */
-	/** @spec Nested */
-	nested: function (context: DrawingContext, e: () => void): void {
-		/** @branch Nested[run] */
-		var depth = context.env.codeDepth;
-		if (depth >= MAX_CODE_DEPTH) {
-			/** @branch Nested[if Λ.codeDepth ≥ 100] */
-			throw recursionError();
-		}
-		context.env.bind({codeDepth: depth + 1}, e);
 	},
 
 	/**
@@ -1585,67 +2285,50 @@ export const Keys = {
 		);
 	},
 
+	/**
+	 * The effect of line join with the join v (a word of its row, read when the options are used): the code of the
+	 * graphic state that the options collect (\tikz@addoption, tikz.code.tex 106). The key join with such a word has
+	 * the same effect (Key join of the library chains).
+	 */
+	lineJoin: function (context: DrawingContext, v: Readable<AST.Text>): void {
+		context.env.addOption(function () {
+			context.env.setGraphic({join: Read.name(context, v)});
+		});
+	},
+
 	/** P/.code of the procedure f of TikZJax (Native), which replaces the code of P. */
 	setNativeCode: function (context: DrawingContext, P: string, f: (context: DrawingContext) => void): void {
-		setCode(context, P, codeOf(Keys.native(P, f)));
+		setCode(context, {key: P, code: codeOf(Keys.native(P, f))});
 	},
 
 	/**
 	 * Native(name, f): the procedure f of TikZJax as a part of a code or an item of a key list (AST.Native); it has no
 	 * name that the input can use.
 	 */
-	native: function (name: string, f: (context: DrawingContext) => void): AST.Native {
-		return new AST.Native(name, f as (context: object) => void);
-	},
+	native,
 
 	/**
 	 * The key list of one item that applies the value keys, read where the item is used (ApplyKeyList): a value kept as
-	 * it was given, or one that ReadOperand read, used in the scope of its own macros.
+	 * it was given, or one that ReadOperand read first; no value applies no key.
 	 */
-	kept: function (name: string, keys: Readable<AST.KeyList>): AST.KeyList {
+	/** @spec Kept */
+	kept: function (name: string, keys: Readable<AST.KeyList | AST.Missing>): AST.KeyList {
+		/** @branch Kept[run] */
 		var item = Keys.native(name, function (c) {
-			withReadValue(c, keys, (l) => Keys.applyKeyList(c, l));
+			withReadValue(c, keys, (l) => {
+				if (!isMissing(l)) {
+					/** @branch Kept[if x が省いた値でない] */
+					Keys.applyKeyList(c, l);
+				}
+			});
 		});
 		return new AST.KeyList(List.fromArray<Option<AST.KeyItemType>>([new Option.Some(item)]));
 	},
 
 	/**
-	 * The parts of the code of the key P that .append code adds to: its code; for a built-in key with a code (a key of
-	 * the key table that does not keep the text of its value: its code is a procedure of TikZJax), its effect with the
-	 * value of the key in use; for a key without a code (one with a value only, and a built-in key that keeps the text
-	 * of its value, which PGF declares with .initial), the store of the argument of the code (\pgfkeyssetvalue{P}{##1}
-	 * of the code \pgfkeys@temp##1\pgfeov, pgfkeys.code.tex 840-848, a procedure of TikZJax: \pgfkeyssetvalue is not
-	 * usable in TikZJax), which a key used without a value does not change (ValueKey, section 22).
-	 */
-	/** @spec CurrentCode */
-	currentCode: function (context: DrawingContext, P: string): CodePart[] {
-		/** @branch CurrentCode[run] */
-		var r = context.env.K.get(P);
-		if (r !== undefined && r.code !== undefined) {
-			/** @branch CurrentCode[if Λ.K(P) にコード c がある] */
-			return r.code.parts;
-		}
-		var spec = TikzUtil.lookup(TikzParser.keyValues(), P);
-		if (spec !== undefined && !KeyTable.isBuiltinValue(P)) {
-			/** @branch CurrentCode[if P がコードを持つ組み込みのキー] */
-			return [
-				Keys.native(P, function (c) {
-					builtin(c, P, spec!, Keys.currentValue(c));
-				})
-			];
-		}
-		// (the code \pgfkeyssetvalue{P}{##1} stores the argument of the code: pgfkeys.code.tex 842)
-		return [
-			Keys.native(P, function (c) {
-				valueKey(c, P, codeArgument(Keys.currentValue(c)));
-			})
-		];
-	},
-
-	/**
 	 * Quote(q): the item of the quotes library ("text" options): the keys of the meaning of the quotes of the place (a
 	 * node, a to or an edge, a pic), with #1 its text and #2 its options, the swap and the keys after the text, used as
-	 * keys (\tikz@quotes@as{text}{',options} and \pgfkeysalso, tikzlibraryquotes.code.tex 14-36): the meaning that
+	 * keys (QuoteAs; \tikz@quotes@as{text}{',options} and \pgfkeysalso, tikzlibraryquotes.code.tex 14-36): the meaning that
 	 * TikZ gives and the one that the user writes take that one path, so the key of the meaning (label, pin, edge
 	 * node, pic text) runs with what the user added to it; the keys are relative to Λ.path, as \pgfkeysalso.
 	 */
@@ -1653,23 +2336,18 @@ export const Keys = {
 	quote: function (context: DrawingContext, q: AST.Quote): void {
 		/** @branch Quote[run] */
 		var env = context.env;
-		// (the options after the text as <quote-rest> reads them: options that start with a group are its content, and
-		// what follows the group is dropped, \tikz@quote@@parser@group#1#2#3\pgf@stop, tikzlibraryquotes.code.tex 14-24)
-		var R = q.rest.getOrElse(UserText.constant(""));
-		// (the options as written w: the swap ' and the keys after the text, \tikz@quote@@parser@apo@normal, 31-34)
-		var w = q.swap.isSome()
-			? /** @branch Quote[if q.swap ≠ ⊥] */ TikzUtil.macroBody("',#1", [R])
-			: /** @branch Quote[else of if q.swap ≠ ⊥] */ R;
 		// (the meaning of the quotes now: section 38, issue-quotes-mean-in-options)
 		var m: UserText;
 		switch (env.optContext) {
 			case "node":
-				/** @branch Quote[case Λ.optContext: node] */
+			case "graph node":
+				/** @branch Quote[case Λ.optContext: node | graph node] */
 				m = env.nodeQuotes;
 				break;
 			case "to":
 			case "edge":
-				/** @branch Quote[case Λ.optContext: to | edge] */
+			case "graph edge":
+				/** @branch Quote[case Λ.optContext: to | edge | graph edge] */
 				m = env.edgeQuotes;
 				break;
 			case "pic":
@@ -1685,14 +2363,7 @@ export const Keys = {
 				/** @branch Quote[case Λ.optContext: それ以外] */
 				throw error("a quoted key can be written only in the options of a node, to, edge or pic");
 		}
-		// (as the codes of the other keys, stopped by the depth of the nesting: Nested)
-		Keys.nested(context, function () {
-			Keys.applyKeyList(
-				context,
-				// (the keys made from the quote, its text kept as their source: SourceSpan.withText)
-				Code.read(Code.keylistRule, q.text.span.withText(TikzUtil.macroBody(m, [q.text.writtenText(), w])))
-			);
-		});
+		quoteAs(context, m, q);
 	},
 
 	/**
@@ -1705,9 +2376,32 @@ export const Keys = {
 		/** @branch SetColor[run] */
 		var env = context.env;
 		env.textc = v;
+		// (the colors that copy shadow gives to its shadow: section 38, issue-copy-shadow-color)
+		env.paintValues = {fill: v, draw: v};
 		env.addOption(function () {
 			var c = Read.color(context, v);
-			context.env.setGraphic({cur: c, stroke: c, fillc: c});
+			context.env.setGraphic(colorFields(c));
+		});
+	},
+
+	/**
+	 * SetPaint(m, v): draw=v (m draw) and fill=v (m fill), tikz.code.tex 503-530: a way of using the path (ModeOfValue).
+	 * A color is the color of the mode in Λ.paintValues (\def\tikz@strokecolor, \def\tikz@fillcolor), which copy shadow
+	 * reads, and makes the key one of the options of the path, whose use makes it the stroke (the fill) then
+	 * (\pgfsetstrokecolor, \pgfsetfillcolor: . in v is the current color then).
+	 */
+	/** @spec SetPaint */
+	setPaint: function (context: DrawingContext, mode: "draw" | "fill", v: PaintValue): void {
+		/** @branch SetPaint[run] */
+		var colorField = fieldOf(PAINT_FIELDS[mode]);
+		Modes.modeOfValue(context, mode, v, function () {
+			var env = context.env;
+			env.paintValues = mode === "fill" ? {fill: v, draw: env.paintValues.draw} : {fill: env.paintValues.fill, draw: v};
+			env.pathOptions = true;
+			env.addOption(function () {
+				var color = Read.paint(context, v);
+				if (color !== undefined) context.env.setGraphic({[colorField]: color});
+			});
 		});
 	},
 
@@ -1756,6 +2450,19 @@ export const Keys = {
 		"ultra nearly opaque": "opacity=0.95",
 		"opaque": "opacity=1",
 		"fading angle": "fading transform={rotate={#1}}",
+		// the styles of the number format (pgfmathfloat.code.tex 993-994, 1013, 1028, 1034-1037, 1040, 1065-1080)
+		"/pgf/number format/zerofill": "/pgf/number format/fixed zerofill={#1}, /pgf/number format/sci zerofill={#1}",
+		"/pgf/number format/print sign": "/pgf/number format/showpos={#1}",
+		"/pgf/number format/dec sep": "/pgf/number format/set decimal separator={#1}",
+		"/pgf/number format/1000 sep": "/pgf/number format/set thousands separator={#1}",
+		// (a key with a value only takes two levels of braces off: KeyPart)
+		"/pgf/number format/use period": `/pgf/number format/set decimal separator={{${PERIOD_SEPARATORS.decimal}}}, /pgf/number format/set thousands separator={{${PERIOD_SEPARATORS.thousands}}}`,
+		"/pgf/number format/use comma":
+			"/pgf/number format/set decimal separator={{{,}}}, /pgf/number format/set thousands separator={.}",
+		"/pgf/number format/every relative": "/pgf/number format/std",
+		"/pgf/number format/relative style": "/pgf/number format/every relative/.append style={#1}",
+		"/pgf/number format/verbatim":
+			"/pgf/number format/sci generic={mantissa sep=,exponent={e##1}}, /pgf/number format/1000 sep=, /pgf/number format/skip 0.=false, /pgf/number format/print sign=false, /pgf/number format/dec sep=., /pgf/number format/assume math mode, /pgf/number format/@dec sep mark=, /pgf/number format/@sci exponent mark=",
 		// (the defaults of the parameters of the patterns of patterns.meta, used under /pgf/pattern keys/ where the
 		// pattern is used: pgflibrarypatterns.meta.code.tex 306-312, 348-354, 392-398, 435-442)
 		"/pgf/patterns/Lines/defaults":
@@ -1817,13 +2524,13 @@ export const Keys = {
 		// loops (tikzlibrarytopaths.code.tex 370; loop right and the like, whose angles are TikZJax's, are codes:
 		// Connections.ts)
 		"every loop": "->, shorten >=1pt",
-		// the RDF engine (tikzlibraryrdf.code.tex 32, 94-102)
+		// the RDF engine (tikzlibraryrdf.code.tex 32, 93, 97-99)
 		"/tikz/rdf engine/every statement": "",
 		"/tikz/rdf engine/statements/has type": "predicate=rdf:type,object={#1}",
 		"/tikz/rdf engine/statements/is a bag": "has type=rdf:Bag, is a container",
 		"/tikz/rdf engine/statements/is a sequence": "has type=rdf:Seq, is a container",
 		"/tikz/rdf engine/statements/is an alternative": "has type=rdf:Alt, is a container",
-		// the style of the subgraph nodes (tikzlibrarygraphdrawing.code.tex 251-252)
+		// the style of the subgraph nodes (tikzlibrarygraphdrawing.code.tex 255-256)
 		"subgraph nodes": "/tikz/every subgraph node/.style={#1}",
 		"/tikz/graphs/subgraph nodes": "/tikz/every subgraph node/.style={#1}",
 		"every on background layer": "",
@@ -1860,6 +2567,15 @@ export const Keys = {
 		"edge from parent": "draw",
 		"every child": "",
 		"every child node": "",
+		// trees (tikzlibrarytrees.code.tex 95-105)
+		"edge from parent fork down":
+			"edge from parent path={(\\tikzparentnode\\tikzparentanchor) -- +(0pt,-.5\\tikzleveldistance) -| (\\tikzchildnode\\tikzchildanchor)}",
+		"edge from parent fork up":
+			"edge from parent path={(\\tikzparentnode\\tikzparentanchor) -- +(0pt,.5\\tikzleveldistance) -| (\\tikzchildnode\\tikzchildanchor)}",
+		"edge from parent fork left":
+			"edge from parent path={(\\tikzparentnode\\tikzparentanchor) -- +(-.5\\tikzleveldistance,0pt) |- (\\tikzchildnode\\tikzchildanchor)}",
+		"edge from parent fork right":
+			"edge from parent path={(\\tikzparentnode\\tikzparentanchor) -- +(.5\\tikzleveldistance,0pt) |- (\\tikzchildnode\\tikzchildanchor)}",
 		// petri
 		"place": "circle, draw, inner sep=0pt, minimum size=5ex, every place",
 		"transition": "rectangle, draw, inner sep=0pt, minimum size=4mm, every transition",
@@ -1870,31 +2586,79 @@ export const Keys = {
 		"every place": "",
 		"every transition": "",
 		"every token": "",
-		// mindmap (mindmap and level 1 concept to level 4 concept, whose angles are TikZJax's, are codes: Mindmap.ts)
-		"root concept": "concept, minimum size=4cm, text width=3.5cm, font=\\large",
+		// mindmap (concept, mindmap and the other sizes are codes: Mindmap.ts; root concept and level 1 concept to
+		// level 4 concept: MINDMAP_SIZES)
+		"extra concept": "concept color=black!50, level 2 concept, concept, every extra concept",
+		"every extra concept": "",
+		"concept connection": "line width=1mm, shorten <=2mm, shorten >=2mm, cap=round, draw=black!50",
 		"annotation":
 			"shape=rectangle, minimum size=0pt, text width=3.5cm, outer sep=1.5mm, inner sep=1mm, text badly ragged, rounded corners, font=\\tiny, every annotation",
 		"bar setting": "edge from parent path={(\\tikzparentnode) to[circle connection bar] (\\tikzchildnode)}",
+		// chains: every join is an empty style that the library defines and uses without /.try (tikzlibrarychains.code.tex
+		// 189, 192, 194); every on chain and every chain in are not defined, but used with /.try (153, 198)
+		"every join": "",
+		// automata (tikzlibraryautomata.code.tex 16-19, 34-35, 49, 51, 86-101): initial by arrow and accepting by arrow
+		// are codes (Automata.ts)
+		"every state": "",
+		"state without output": "circle, draw, minimum size=2.5em, every state",
+		"state with output": "circle split, draw, minimum size=2.5em, every state",
+		"state": "state without output",
+		"every accepting by arrow": "",
+		"accepting by double": "double, outer sep=.5\\pgflinewidth+.3pt",
+		"every initial by arrow": "",
+		"initial by diamond": "shape=diamond",
+		"initial above": "initial by arrow, initial where=above",
+		"initial below": "initial by arrow, initial where=below",
+		"initial left": "initial by arrow, initial where=left",
+		"initial right": "initial by arrow, initial where=right",
+		"accepting above": "accepting by arrow, accepting where=above",
+		"accepting below": "accepting by arrow, accepting where=below",
+		"accepting left": "accepting by arrow, accepting where=left",
+		"accepting right": "accepting by arrow, accepting where=right",
+		"accepting": "accepting by double",
+		"initial": "initial by arrow",
+		// er (tikzlibraryer.code.tex 16-35)
+		"every entity": "",
+		"entity": "rectangle, draw, minimum height=2\\baselineskip, minimum width=4\\baselineskip, every entity",
+		"every relationship": "",
+		"relationship": "diamond, draw, minimum size=1.5\\baselineskip, inner sep=1pt, every relationship",
+		"every attribute": "",
+		"attribute": "minimum size=1.5\\baselineskip, ellipse, draw, every attribute",
+		"key attribute": "font=\\itshape, attribute",
 		"every concept": "",
 		"every mindmap": "",
 		"every annotation": "",
 		"every circle connection bar": "",
-		// calendar
+		// calendar (tikzlibrarycalendar.code.tex 76)
 		"every day": "anchor=base east",
 		// the shorthand of swap (tikz.code.tex 1110), round and sharp of the tips (pgflibraryarrows.meta.code.tex 77-78),
 		// and circular drop shadow (tikzlibraryshadows.code.tex 61-71)
 		"'": "swap",
 		"/pgf/arrow keys/round": "line cap=round, line join=round",
 		"/pgf/arrow keys/sharp": "line cap=butt, line join=miter",
-		// (left, right and open of the tips: pgfcorearrows.code.tex 507-508, 521)
+		// (left, right and open of the tips: pgfcorearrows.code.tex 506-507, 521)
 		"/pgf/arrow keys/left": "harpoon",
 		"/pgf/arrow keys/right": "harpoon, swap",
 		"/pgf/arrow keys/open": "fill=none",
-		// (the shadows: tikzlibraryshadows.code.tex 22-30, 61-71)
-		"general shadow":
-			"preaction={#1, transform canvas={scale around={\\pgfkeysvalueof{/tikz/shadow scale}}:(current path bounding box.center), shift={({\\pgfkeysvalueof{/tikz/shadow xshift}},{\\pgfkeysvalueof{/tikz/shadow yshift}})}}}",
+		// (the shadows: tikzlibraryshadows.code.tex 42-54, 61-71, 81-93; general shadow, copy shadow and double copy
+		// shadow are codes: Shadows.ts)
+		"drop shadow":
+			"general shadow={shadow scale=1, shadow xshift=.5ex, shadow yshift=-.5ex, opacity=.5, fill=black!50, every shadow, #1}",
 		"circular drop shadow":
 			"general shadow={shadow scale=1.1, shadow xshift=.3ex, shadow yshift=-.3ex, fill=black!50, path fading={circle with fuzzy edge 15 percent}, every shadow, #1}",
+		"circular glow":
+			"general shadow={shadow scale=1.25, shadow xshift=0pt, shadow yshift=0pt, fill=black!50, path fading={circle with fuzzy edge 15 percent}, every shadow, #1}",
+		// (views: tikzlibraryviews.code.tex 15; meet and slice are codes: Views.ts)
+		"view": "meet={#1}",
+		// (spy: tikzlibraryspy.code.tex 14-34, 61; spy scope, lens and spy connection path are codes: Spy.ts)
+		"spy using outlines":
+			"spy scope={every spy on node/.style={very thin,draw}, every spy in node/.style={thick,draw}, #1}",
+		"spy using overlays":
+			"spy scope={every spy on node/.style={fill,fill opacity=0.2,text opacity=1}, every spy in node/.style={fill,fill opacity=0.2,text opacity=1}, #1}",
+		"connect spies": "spy connection path={\\draw[thin] (tikzspyonnode) -- (tikzspyinnode);}",
+		"magnification": "lens={scale={#1}}",
+		"every spy on node": "",
+		"every spy in node": "",
 		// (the keys of the snakes for the decorations, pgfmoduledecorations.code.tex 2182-2187, and the triangles of the
 		// snakes, tikzlibrarysnakes.code.tex 71-73)
 		"/pgf/segment amplitude": "/pgf/decoration={amplitude={#1},shape height={2*(#1)}}",
@@ -1919,11 +2683,38 @@ export const Keys = {
 		"edge label": "/tikz/edge node={node[auto]{#1}}",
 		"edge label'": "/tikz/edge node={node[auto, swap]{#1}}",
 		"/tikz/graphs/edge label": "/tikz/graphs/edge node={node[auto]{#1}}",
-		"/tikz/graphs/edge label'": "/tikz/graphs/edge node={node[auto, swap]{#1}}"
+		"/tikz/graphs/edge label'": "/tikz/graphs/edge node={node[auto, swap]{#1}}",
+		// (the graphs: tikzlibrarygraphs.code.tex 58-62, 165-178, 1239-1241, 1272-1274, 2394, 2401, 2403-2404)
+		"/tikz/graphs/--": "/tikz/graphs/default edge kind=--",
+		"/tikz/graphs/->": "/tikz/graphs/default edge kind=->",
+		"/tikz/graphs/<-": "/tikz/graphs/default edge kind=<-",
+		"/tikz/graphs/<->": "/tikz/graphs/default edge kind=<->",
+		"/tikz/graphs/-!-": "/tikz/graphs/default edge kind=-!-",
+		"/tikz/graphs/edge": "/tikz/graphs/edges={#1}",
+		"/tikz/graphs/edge quotes": "/tikz/every edge quotes/.style={#1}",
+		"/tikz/graphs/edge quotes center": "/tikz/graphs/edge quotes={anchor=center}",
+		"/tikz/graphs/edge quotes mid": "/tikz/graphs/edge quotes={anchor=mid}",
+		"/tikz/graphs/clear >": "/tikz/graphs/target edge clear",
+		"/tikz/graphs/clear <": "/tikz/graphs/source edge clear",
+		"/tikz/graphs/n": "/tikz/graphs/V={1,...,#1}, /tikz/graphs/name shore V/.style={/tikz/graphs/name=V}",
+		"/tikz/graphs/m": "/tikz/graphs/W={1,...,#1}, /tikz/graphs/name shore W/.style={/tikz/graphs/name=W}",
+		"/tikz/graphs/name shore V": "",
+		"/tikz/graphs/name shore W": "",
+		// the style of the moves of the turtle (tikzlibraryturtle.code.tex 22)
+		"/tikz/turtle/how": "",
+		// the styles of the nets of paper (tikzlibraryfolding.code.tex 310-312)
+		"every fold": "help lines",
+		"every cut": "",
+		"every ear": ""
 	} as const satisfies Record<string, string>,
 
-	// the defaults of the built-in styles and codes that have one in TikZ (k/.default: tikzlibraryangles.code.tex 27)
-	embeddedDefaults: {"/tikz/pics/angle": "A--B--C"} as const satisfies Record<string, string>,
+	// the defaults of the built-in styles and codes that have one in TikZ (k/.default: tikzlibraryangles.code.tex 27,
+	// pgfmathfloat.code.tex 1014, 1041)
+	embeddedDefaults: {
+		"/tikz/pics/angle": "A--B--C",
+		"/pgf/number format/zerofill": "true",
+		"/pgf/number format/print sign": "true"
+	} as const satisfies Record<string, string>,
 
 	/**
 	 * The definitions of the built-in key K (KEY_DEFINITIONS), made when K is used (or when its scope starts, for an
@@ -1934,10 +2725,10 @@ export const Keys = {
 	 */
 	defineByTable: function (context: DrawingContext, K: keyof typeof KEY_DEFINITIONS): void {
 		KEY_DEFINITIONS[K].forEach(function (d) {
-			if (d[0] === "style") {
-				setCode(context, d[1], codeOf(writtenPart("style", new AST.Text<UserText>(constantSpan(d[2])))));
+			if (d.operation === "replace") {
+				setCode(context, {key: d.name, code: codeOf(...d.parts)});
 			} else {
-				addCode(context, d[1], writtenPart("style", new AST.Text<UserText>(constantSpan(d[2]))));
+				addCode(context, d.name, [], d.parts);
 			}
 		});
 	},
@@ -1946,8 +2737,11 @@ export const Keys = {
 	// (/utils/exec/.code={#1}: pgfkeys.code.tex 1103), or a procedure of TikZJax that a library adds (pics/angle)
 	// (/tikz/data visualization/tick typesetter/.code=\pgfmathprintnumber{#1}: tikzlibrarydatavisualization.code.tex
 	// 1164, whose code TickText reads as the text of a tick: CodeText)
+	// (/tikz/evaluate/.code=\tikzmath{#1}: tikzlibrarymath.code.tex 727, the statements of \tikzmath where the key is
+	// used)
 	embeddedCodes: {
 		"/utils/exec": writtenPart("code", new AST.Text<UserText>(constantSpan("#1"))),
+		"/tikz/evaluate": writtenPart("code", new AST.Text<UserText>(constantSpan("\\tikzmath{#1}"))),
 		"/tikz/data visualization/tick typesetter": writtenPart(
 			"code",
 			new AST.Text<UserText>(constantSpan("\\pgfmathprintnumber{#1}"))
@@ -1967,10 +2761,13 @@ export const Keys = {
 		for (const [name, style] of Object.entries(Keys.embeddedStyles)) {
 			var full = name.charAt(0) === "/" ? name : "/tikz/" + name;
 			map[full] = {
-				code: codeOf(writtenPart("style", new AST.Text<UserText>(constantSpan(style)))),
+				code: codeOf(stylePart(style)),
 				value: undefined,
 				default: defaultOf(full)
 			};
+		}
+		for (const d of MINDMAP_SIZES.standard) {
+			map[d.name] = {code: codeOf(...d.parts), value: undefined, default: undefined};
 		}
 		for (const [P, code] of Object.entries(Keys.embeddedCodes)) {
 			map[P] = {code: codeOf(code), value: undefined, default: defaultOf(P)};
@@ -1979,17 +2776,25 @@ export const Keys = {
 		for (const [key, value] of Object.entries(KeyTable.builtinValueKeys)) {
 			map[key] = {code: undefined, value: keyText(constantSpan(value)), default: undefined};
 		}
+		// (the keys .unknown of the paths whose unknown keys a procedure of TikZJax reads: DefineUnknown)
+		for (const [path, f] of Object.entries(unknownKeys)) {
+			map[childKey(path, ".unknown")] = {code: codeOf(unknownPart(f)), value: undefined, default: undefined};
+		}
+		// (the built-in keys forwarded to others: their effects, then Forward)
+		for (const {from, to} of forwards) {
+			const spec = TikzUtil.lookup(TikzParser.keyValues(), from);
+			if (spec === undefined) {
+				throw illegalState("the key " + from + " is forwarded but is no built-in key");
+			}
+			map[from] = {
+				code: codeOf(builtinPart(from, spec), forward(lexTeX(to).span())),
+				value: undefined,
+				default: undefined
+			};
+		}
 		return map;
 	}
 };
-
-// (the meaning of \pgfkeysvalueof reads the keys: section 20, the table of the built-in meanings)
-defineKeyValueText(Keys.keyValueText);
-// (the meaning of \pgfmathprintnumber reads its argument as \pgfmathparse does: <math-arg>, with its macros a written
-// value read where it is used, section 20, the table of the built-in meanings)
-defineMathArgument(function (context, a) {
-	return withReadValue(context, Code.read(TikzParser.mathArg, lexTeX(a).span()), (e) => e.value(context)).v;
-});
 
 // The width keeps its AST. Read.textSize reads it at TextBox Size (section 28).
 Keys.define("/tikz/text width", function (context, value) {
@@ -2123,22 +2928,12 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 	});
 
 	// -- the ways to use the path, and the drawing attributes
-	// (a color makes the key one of the options of the path, \pgfsetstrokecolor and \pgfsetfillcolor: it is read and made
-	// a color when they are used)
-	var useKey = function (mode: string, name: EnvField<"stroke" | "fillc">): KeyEffectOf<"/tikz/draw" | "/tikz/fill"> {
-		var colorField = fieldOf(name);
-		return function (c, v) {
-			Modes.modeOfValue(c, mode, v, function () {
-				c.env.pathOptions = true;
-				c.env.addOption(function () {
-					var color = Read.paint(c, v);
-					if (color !== undefined) c.env.setGraphic({[colorField]: color});
-				});
-			});
-		};
-	};
-	Keys.define("/tikz/draw", useKey("draw", "stroke"));
-	Keys.define("/tikz/fill", useKey("fill", "fillc"));
+	Keys.define("/tikz/draw", function (c, v) {
+		Keys.setPaint(c, "draw", v);
+	});
+	Keys.define("/tikz/fill", function (c, v) {
+		Keys.setPaint(c, "fill", v);
+	});
 	// (the double line: a mode, the color of its inner line now, and every double; tikz.code.tex 191-233)
 	var double = function (c: DrawingContext): void {
 		Modes.addMode(c, "double");
@@ -2196,7 +2991,8 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 	});
 	// (the options of the graphic state: each adds its code to the options (\tikz@addoption, tikz.code.tex 105-109,
 	// 189, 240-248, 253), which reads its value when the options are used)
-	// (cap and join are keys of the same codes as line cap and line join, tikz.code.tex 105-108)
+	// (cap is a key of the same code as line cap, tikz.code.tex 105-108; join is the key of the library chains, which is
+	// line join for a word of the joins of lines: eval/lib/Chains.ts)
 	(["line cap", "cap"] as const).forEach(function (n) {
 		Keys.define(`/tikz/${n}`, function (c, v) {
 			c.env.addOption(function () {
@@ -2204,12 +3000,8 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 			});
 		});
 	});
-	(["line join", "join"] as const).forEach(function (n) {
-		Keys.define(`/tikz/${n}`, function (c, v) {
-			c.env.addOption(function () {
-				c.env.setGraphic({join: Read.name(c, v)});
-			});
-		});
+	Keys.define("/tikz/line join", function (c, v) {
+		Keys.lineJoin(c, v);
 	});
 	// (\pgfsetmiterlimit: a limit below 1 is an error, pgfcoregraphicstate.code.tex 79-82)
 	Keys.define("/tikz/miter limit", function (c, v) {
@@ -2341,6 +3133,20 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 			c.env.shading = AST.Text.constant("ball");
 		})
 	);
+	// (the colors of the corners of the shading bilinear interpolation of the library shadings: the shading and the
+	// color of the corner by \colorlet, tikzlibraryshadings.code.tex 15-18)
+	var cornerKey = function (
+		which: EnvField<"shadeLowerLeft" | "shadeLowerRight" | "shadeUpperLeft" | "shadeUpperRight">
+	): KeyEffect<KeyArg<AST.ColorExpr>> {
+		return shadingKey<AST.ColorExpr>(function (c, v) {
+			c.env[fieldOf(which)] = Read.color(c, v);
+			c.env.shading = AST.Text.constant("bilinear interpolation");
+		});
+	};
+	Keys.define("/tikz/lower left", cornerKey("shadeLowerLeft"));
+	Keys.define("/tikz/lower right", cornerKey("shadeLowerRight"));
+	Keys.define("/tikz/upper left", cornerKey("shadeUpperLeft"));
+	Keys.define("/tikz/upper right", cornerKey("shadeUpperRight"));
 	// (\def\tikz@shading{#1}, tikz.code.tex 600: the AST of the name, read where the path is shaded, NamedShading)
 	Keys.define(
 		"/tikz/shading",
@@ -2366,7 +3172,7 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 	Keys.define("/tikz/path picture", function (c, v) {
 		Modes.addMode(c, "pathpicture");
 		// (the code as written, read as statements where the path picture is drawn: section 14, the parts of code)
-		c.env.picture = v;
+		c.env.picture = {kind: "code", code: v};
 	});
 	// (path fading and scope fading: a mode of the current path; none turns it off; a name sets the fading, which later
 	// paths inherit, and turns it on; no value turns it on with the fading before: tikz.code.tex 553-578); the name is
@@ -2502,7 +3308,7 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 	});
 	// (to path and the keys of the curve, which set it, are in the chapter of to and edge of the evaluation)
 	Keys.define("/tikz/edge node", function (c, v) {
-		c.env.toLabels = c.env.toLabels.concat([{labels: v, scope: readingScope(c)}]);
+		c.env.toLabels = c.env.toLabels.concat([{labels: v}]);
 	});
 
 	// -- nodes
@@ -2566,7 +3372,7 @@ export const applyTextDepth = defineTextExtentKey("/tikz/text depth", function (
 		c.env.textFont = v;
 	});
 	Keys.define("/tikz/node font", function (c, v) {
-		c.env.nodeFont = v;
+		c.env.nodeFont = {code: v};
 	});
 	// (the prefix and the suffix of the names, tikz.code.tex 952-956)
 	// (.initial: the ASTs of the values, read where a name is made, PpName)

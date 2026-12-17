@@ -17,18 +17,22 @@
  *  ----------------------------------------------------------
  *  This file contains code derived from PGF/TikZ 3.1.12:
  *    tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+ *    tex/generic/pgf/basiclayer/pgfcoretransparency.code.tex
  *    tex/generic/pgf/utilities/pgffor.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypatterns.meta.code.tex
  *    tex/generic/pgf/libraries/pgflibrarypatterns.meta.code.tex
- *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors, and Copyright (c) Mark Wibrow
- *    (pgffor.code.tex, tikzlibrarypatterns.meta.code.tex, pgflibrarypatterns.meta.code.tex), used under the
- *    LaTeX Project Public License 1.3c
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/graphs/tikzlibrarygraphs.code.tex
+ *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors, Copyright (c) Mark Wibrow
+ *    (pgffor.code.tex, tikzlibrarypatterns.meta.code.tex, pgflibrarypatterns.meta.code.tex), and
+ *    Copyright (c) Jannis Pohlmann (tikzlibrarygraphs.code.tex), used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
  *  Changes: ported from TeX to TypeScript for MathJax; the pictures, the scopes and the statements, the codes of the
  *    scopes and of the pictures, the iterations of \foreach (in a path, as a
- *    scope of the path), the keys of the options of \foreach (var, count, evaluate, remember, parse, expand list),
- *    and the checks and the declaration of \tikzdeclarepattern, written over the AST of TikzParser.
+ *    scope of the path), the keys of the options of \foreach (var, count, evaluate, assign, evaluate once, assign
+ *    once, remember, parse, expand list),
+ *    the checks and the declaration of \tikzdeclarepattern, \tikzgraphforeachcolorednode, and the declaration of
+ *    \pgfdeclarefading, written over the AST of TikzParser.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -36,18 +40,35 @@
 // picture, the scopes, the statements, \foreach, and the entries from MathJax (the commands of a math, and the
 // colors of the page).
 
-import {ParseUtil} from "@mathjax/src/js/input/tex/ParseUtil.js";
-import {error, illegalState, nameTaken, reportMacroProblem, unknownKind} from "../../../core/tikz/TikzError.js";
+import {
+	error,
+	illegalState,
+	nameTaken,
+	reportMacroProblem,
+	unknownKind,
+	unusable
+} from "../../../core/tikz/TikzError.js";
 import {fixedPattern} from "../Patterns.js";
 import type {DeclaredPattern, PatternUse} from "../Patterns.js";
+import type {List} from "../../../fp/List.js";
 import {Work} from "../../../fp/Work.js";
 import {AST} from "../../../input/tikz/TikzNodes.js";
 import type {TikzCommand} from "../../../input/tikz/TikzNodes.js";
-import {TikzParser} from "../../../input/tikz/TikzParser.js";
 import {Code, defineKeyFamily, none} from "../Env.js";
 import {openMeaningText} from "../MeaningText.js";
-import type {DefinitionResult, Env, LoopOptions, PgfValue, Timer, ValuePart} from "../Env.js";
-import {DrawingContext} from "../DrawingContext.js";
+import type {
+	CommandSite,
+	DefinitionResult,
+	Env,
+	GivenArgument,
+	LoopOptions,
+	Meaning,
+	PgfValue,
+	Timer,
+	ValuePart
+} from "../Env.js";
+import {DrawingContext, discardText} from "../DrawingContext.js";
+import type {EvaluationState} from "../EvaluationState.js";
 import {itemValue, keyText} from "../Repositories.js";
 import {usePgfLibrary, useTikzLibrary} from "../Libraries.js";
 import {Page} from "../Page.js";
@@ -61,6 +82,7 @@ import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {TikzMmlNode} from "../TikzMmlNodes.js";
 import {Typesetter} from "../Typeset.js";
 import {augment, evaluateCommand, inPicture} from "./Kinds.js";
+import type {PlaceNext} from "./Kinds.js";
 import {ppName, scanPoint} from "./Coordinates.js";
 import {Read, readAngle, withReadValue} from "../Read.js";
 import {
@@ -70,26 +92,35 @@ import {
 	countStart,
 	defineColor,
 	loop,
+	mathSetValue,
 	nextInteger,
 	randomInteger,
+	requireValue,
+	resolveFunction,
 	setSeed,
-	texCount,
-	toNumber
+	texCount
 } from "./Values.js";
-import {mathCommands} from "../../../input/tikz/TikzParser.js";
+import {printNumber} from "./NumberPrinting.js";
+import {TikzParser, mathCommands} from "../../../input/tikz/TikzParser.js";
 import {
+	Made,
 	setRandomItem,
 	expandTokens,
 	letDefinition,
 	macroArguments,
+	putExpansion,
 	resolveMeaning,
 	restOf,
 	setMathResult,
+	setPrintedNumber,
 	userMeaning
 } from "../Macros.js";
 import {foreachIteration, hookKey, onLayer, scopeEnv, withHooks} from "./Scopes.js";
 import {groupElements} from "./Paths.js";
-import {declaredInstance, namedShading} from "./PathUses.js";
+import {applyFontDecls} from "./Nodes.js";
+import {select} from "../Fonts.js";
+import {declarationShading, declaredInstance, namedShading} from "./PathUses.js";
+import {Colors} from "../../../util/tikz/Colors.js";
 import {TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
 
 /** The kind of a declaration (\def and the like, or \let), which Define reads: a method of the kinds tells it. */
@@ -119,6 +150,9 @@ declare module "../../../input/tikz/TikzNodes.js" {
 			evaluate(context: DrawingContext): void;
 		}
 		interface MathSet {
+			evaluate(context: DrawingContext): void;
+		}
+		interface PrintNumberTo {
 			evaluate(context: DrawingContext): void;
 		}
 		interface MathCommand {
@@ -183,6 +217,9 @@ declare module "../../../input/tikz/TikzNodes.js" {
 		interface TikzFading {
 			evaluate(context: DrawingContext): void;
 		}
+		interface DeclareFading {
+			evaluate(context: DrawingContext): void;
+		}
 		interface DeclarePattern {
 			evaluate(context: DrawingContext): void;
 		}
@@ -204,7 +241,19 @@ declare module "../../../input/tikz/TikzNodes.js" {
 		interface MacroStmt {
 			evaluate(context: DrawingContext): void;
 		}
+		interface KeyHead {
+			evaluate(context: DrawingContext): void;
+		}
+		interface KeyProse {
+			evaluate(context: DrawingContext): void;
+		}
 		interface OpenStmt {
+			evaluate(context: DrawingContext): void;
+		}
+		interface PictureStmt {
+			evaluate(context: DrawingContext): void;
+		}
+		interface ForEachColoredNode {
 			evaluate(context: DrawingContext): void;
 		}
 		// the statement as an open statement (OpenStmt reads on after the one at the end of the statements it reads)
@@ -222,10 +271,10 @@ declare module "../../../input/tikz/TikzNodes.js" {
 		}
 		namespace Path {
 			interface Foreach {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 			}
 			interface NodeForeach {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 				place(context: DrawingContext, timer: Timer | undefined, inherit: boolean): void;
 			}
 		}
@@ -264,7 +313,8 @@ augment(AST.Picture, {
 		var start = new DrawingContext(
 			context.page ? context.env.duplicate() : context.env.nestedPictureStart(),
 			context.typesetter,
-			resolveMeaning
+			resolveMeaning,
+			context.evaluation
 		);
 		var done = start.typesetter.collect(function () {
 			return self.evaluate(start);
@@ -279,39 +329,64 @@ augment(AST.Picture, {
 		/** @branch Picture[run] */
 		var opts = this.opts,
 			body = this.body;
-		context.env.startPicture();
-		context.env.init = context.env.drawAttrState();
-		// (\scope[every picture, opts], whose codes of the scope are around those of the picture: tikz.code.tex
-		// 1732-1740; the codes of the picture added in the body at its level run at its end; the baseline and the
-		// trims of that level are kept out of the scope, \pgf@shift@baseline@smuggle and \pgf@trimleft@final@smuggle,
-		// 1741-1751)
-		var kept: BoxValue[] = [];
-		var name: string | undefined = undefined;
-		var order: readonly string[] = [];
-		scopeEnv(
-			context,
-			function () {
-				Keys.styledOptions(context, [Keys.styleTry("every picture")], opts);
-			},
-			function () {
-				withHooks(
+		// (the whole picture is a level of the evaluation: Nested; its context is a picture, Γ.place, made where it
+		// starts, and a print in it reads no text, and \tikz is not defined in it: discardText)
+		return context.withOutput(discardText, () =>
+			context.evaluation.nested(function () {
+				context.env.startPicture();
+				context.env.init = context.env.drawAttrState();
+				// (\scope[every picture, opts], whose codes of the scope are around those of the picture: tikz.code.tex
+				// 1732-1740; the codes of the picture added in the body at its level run at its end; the baseline and the
+				// trims of that level are kept out of the scope, \pgf@shift@baseline@smuggle and \pgf@trimleft@final@smuggle,
+				// 1741-1751)
+				var kept: BoxValue[] = [];
+				var name: string | undefined = undefined;
+				var order: readonly string[] = [];
+				scopeEnv(
 					context,
-					context.env.atBeginPicture,
 					function () {
-						context.statements(body);
+						Keys.styledOptions(context, [Keys.styleTry("every picture")], opts);
 					},
 					function () {
-						return context.env.atEndPicture;
+						withHooks(
+							context,
+							context.env.atBeginPicture,
+							function () {
+								context.statements(body);
+							},
+							function () {
+								return context.env.atEndPicture;
+							}
+						);
+						kept = [context.env.baseline, context.env.trimLeft, context.env.trimRight];
+						// (the name of the picture, \tikz@fig@name, which \endtikzfadingfrompicture reads)
+						name = context.env.name;
+						// (the order of the layers of that level too: \pgf@remember@layerlist@globally, tikz.code.tex 1745, 1751)
+						order = context.env.layerList;
 					}
 				);
-				kept = [context.env.baseline, context.env.trimLeft, context.env.trimRight];
-				// (the name of the picture, \tikz@fig@name, which \endtikzfadingfrompicture reads)
-				name = context.env.name;
-				// (the order of the layers of that level too: \pgf@remember@layerlist@globally, tikz.code.tex 1745, 1751)
-				order = context.env.layerList;
-			}
+				return result(context, kept[0], kept[1], kept[2], name, order);
+			})
 		);
-		return result(context, kept[0], kept[1], kept[2], name, order);
+	}
+});
+
+augment(AST.PictureStmt, {
+	// (where a command of the page or of a node text runs the statement, its output places the picture after the
+	// element of the command, as TikZ typesets \tikz and the environment tikzpicture where they run; in a picture and
+	// where nothing places it, the statement in either form is the undefined \tikz: section 38,
+	// issue-picture-statement-in-picture)
+	/** @spec Stmt⟦AST.PictureStmt(p)⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦AST.PictureStmt(p)⟧[run] */
+		const output = context.output;
+		if (output?.kind === "command") {
+			/** @branch Stmt⟦AST.PictureStmt(p)⟧[if Γ.output.kind = command] */
+			output.picture(context, this.picture);
+		} else {
+			/** @branch Stmt⟦AST.PictureStmt(p)⟧[else of if Γ.output.kind = command] */
+			throw reportMacroProblem("\\tikz", "command not defined");
+		}
 	}
 });
 
@@ -418,15 +493,18 @@ augment(AST.Scope, {
 		inPicture(context, "\\scope");
 		var opts = this.opts,
 			body = this.body;
-		scopeEnv(
-			context,
-			function () {
-				Keys.styledOptions(context, [], opts);
-			},
-			function () {
-				context.statements(body);
-			}
-		);
+		// (a scope that the user wrote is a level of the evaluation: Nested)
+		context.evaluation.nested(function () {
+			scopeEnv(
+				context,
+				function () {
+					Keys.styledOptions(context, [], opts);
+				},
+				function () {
+					context.statements(body);
+				}
+			);
+		});
 	}
 });
 
@@ -444,9 +522,12 @@ augment(AST.Group, {
 	evaluate: function (context) {
 		/** @branch Stmt⟦'{' body '}'⟧[run] */
 		var body = this.body;
-		context.group(function () {
-			context.statements(body);
-		});
+		// (a level of the evaluation, Nested, around a group of the state, which is no level itself)
+		context.evaluation.nested(() =>
+			context.group(function () {
+				context.statements(body);
+			})
+		);
 	}
 });
 
@@ -456,11 +537,14 @@ augment(AST.Layer, {
 		/** @branch Stmt⟦w'\begin' '{' w'pgfonlayer' '}' '{' layer '}' body w'\end' '{' w'pgfonlayer' '}'⟧[run] */
 		var layer = this.layer,
 			body = this.body;
-		context.group(function () {
-			onLayer(context, layer, function () {
-				context.statements(body);
-			});
-		});
+		// (a level of the evaluation: Nested)
+		context.evaluation.nested(() =>
+			context.group(function () {
+				onLayer(context, layer, function () {
+					context.statements(body);
+				});
+			})
+		);
 	}
 });
 
@@ -553,19 +637,16 @@ augment(AST.MathSet, {
 	evaluate: function (context) {
 		/** @branch Stmt⟦m:AST.MathSet⟧[run] */
 		var r = withReadValue(context, this.e, (e) => e.pgfValue(context));
-		switch (this.command) {
-			case "pgfmathsetlengthmacro":
-				/** @branch Stmt⟦m:AST.MathSet⟧[case m.command: "pgfmathsetlengthmacro"] */
-				setMathResult(context, this, {kind: "length", v: toNumber(context, r).v});
-				break;
-			case "pgfmathtruncatemacro":
-				/** @branch Stmt⟦m:AST.MathSet⟧[case m.command: "pgfmathtruncatemacro"] */
-				setMathResult(context, this, {kind: "number", v: Math.trunc(toNumber(context, r).v)});
-				break;
-			default:
-				/** @branch Stmt⟦m:AST.MathSet⟧[case m.command: ほか] */
-				setMathResult(context, this, {kind: "pgfmath", r: r});
-		}
+		setMathResult(context, this, mathSetValue(context, r, this.command));
+	}
+});
+
+augment(AST.PrintNumberTo, {
+	/** @spec Stmt⟦p:AST.PrintNumberTo⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦p:AST.PrintNumberTo⟧[run] */
+		const keys = this.o.map((o) => o.keys).getOrElse(Code.keys(""));
+		setPrintedNumber(context, this, printNumber(context, keys, this.e));
 	}
 });
 
@@ -585,7 +666,8 @@ augment(AST.MathCommand, {
 				});
 			});
 		});
-		setMathResult(context, this, {kind: "pgfmath", r: callFunction(context, f, rs, f + "(…)")});
+		var F = resolveFunction(context, f, "function");
+		setMathResult(context, this, {kind: "pgfmath", r: requireValue(callFunction(context, F, rs, f + "(…)"), f)});
 	}
 });
 
@@ -595,9 +677,9 @@ augment(AST.BaseCommand, {
 	/** @spec Stmt⟦b:AST.BaseCommand⟧ */
 	evaluate: function (context) {
 		/** @branch Stmt⟦b:AST.BaseCommand⟧[run] */
-		var d = this.digits.map((x) => withReadValue(context, x, (t) => t.text)).mkString("");
+		var ds = this.digits.toArray().flatMap((x) => withReadValue(context, x, (t) => t.digits.toArray()));
 		var ns = this.numbers.toArray().map((n) => texCount(context, Read.pgfEval(context, n)));
-		setMathResult(context, this, {kind: "pgfmath", r: {kind: "text", t: baseText(context, this.command, d, ns)}});
+		setMathResult(context, this, {kind: "pgfmath", r: {kind: "text", t: baseText(context, this.command, ds, ns)}});
 	}
 });
 
@@ -655,6 +737,7 @@ augment(AST.If, {
 	/** @spec Stmt⟦i:AST.If⟧ */
 	evaluate: function (context) {
 		/** @branch Stmt⟦i:AST.If⟧[run] */
+		// (the branch chosen runs where the \if is, as a body of control, without a level of the evaluation of its own)
 		if (this.cond.holds(context)) {
 			/** @branch Stmt⟦i:AST.If⟧[if Holds⟦i.cond⟧] */
 			context.statements(this.yes);
@@ -778,7 +861,8 @@ function declarationStatement(context: DrawingContext, s: AST.Def | AST.Let): vo
 
 /**
  * Define(s, picture) (section 21): what the declaration s defines (DefinitionResult), the names looked up by Γ.meaning
- * (ResolveMeaning in the picture and on the page, TextMeaning in a node text: section 19, Typeset), once:
+ * (ResolveMeaning in the picture and on the page, TextMeaning in a text reading, a node text or a group of print:
+ * section 19), once:
  * - \let: the meaning of the other name now (FixMeaning), or none for a name without a meaning of the picture;
  * - \def, \edef, \newcommand, \renewcommand: a macro, as the variables: TeX reads its body when it is used; \edef puts
  *   the values of the macros in it now. picture: whether it is a definition of the picture alone (not one of the page
@@ -878,26 +962,28 @@ augment(AST.FadingPicture, {
  * of tikzfadingfrompicture is a picture of its own, in a box (tikzlibraryfadings.code.tex 18-29), centered on its box
  * (\pgfsys@fadingfrombox, pgfsys-pdftex.def 272-281), and named by the name of the picture. Its name is known when it
  * is evaluated here; it is evaluated again, in the state of here, by the typesetter of each picture that uses it,
- * whose texts its texts are.
+ * whose texts its texts are. The colors of here are set back to the reference color, black in a fading (FadingStart).
  */
 /** @spec FadingPicture */
 function fadingPicture(context: DrawingContext, f: AST.FadingPicture): void {
 	/** @branch FadingPicture[run] */
 	var picture = f.picture,
 		here = context.env.nestedPictureStart();
+	here.fadingStart();
 	var page = context.typesetter.page,
 		start = Page.snapshot(context.typesetter.data.document);
-	var evaluate = function (typesetter: Typesetter): TikzResult {
-		return picture.evaluate(new DrawingContext(here.duplicate(), typesetter, resolveMeaning));
+	var evaluate = function (typesetter: Typesetter, evaluation: EvaluationState): TikzResult {
+		return picture.evaluate(new DrawingContext(here.duplicate(), typesetter, resolveMeaning, evaluation));
 	};
 	// (here, as TikZ evaluates it: its random numbers and its names count on the page; its texts are not kept)
 	var named = context.typesetter.collect(function () {
-		return evaluate(context.typesetter);
+		return evaluate(context.typesetter, context.evaluation);
 	}).result;
-	page.fadings.define(named.name ?? "", function (typesetter) {
-		// (again from the state of here, with the fadings of here: the same picture, which changes nothing on the page)
+	page.fadings.define(named.name ?? "", function (typesetter, evaluation) {
+		// (again from the state of here, with the fadings of here: the same picture, which changes nothing on the page;
+		// in the evaluation of the picture that uses it)
 		var result = Page.from(page, start, function () {
-			return evaluate(typesetter as Typesetter);
+			return evaluate(typesetter as Typesetter, evaluation);
 		});
 		var b = result.bbox;
 		var c = {x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2};
@@ -918,16 +1004,46 @@ augment(AST.TikzFading, {
 
 /**
  * TikzFading(keys): \tikzfading, the shading of the shading keys in the box of 100bp, turned by shading angle, named
- * by name (tikzlibraryfadings.code.tex 35-45); the keys are in a group.
+ * by name (tikzlibraryfadings.code.tex 35-45); the keys are in a group, which starts with the colors of the place set
+ * back to the reference color, black in a fading (FadingStart: . in the keys is that color).
  */
 /** @spec TikzFading */
 function tikzFading(context: DrawingContext, keys: AST.KeyList): void {
 	/** @branch TikzFading[run] */
 	context.group(function () {
+		context.env.fadingStart();
 		Keys.keys(context, keys);
 		context.typesetter.page.fadings.define(
 			context.env.name ?? "",
 			constant(shadingPicture(namedShading(context, Geometry.rotate(readAngle(context, context.env.shadingAngle)))))
+		);
+	});
+}
+
+augment(AST.DeclareFading, {
+	/** @spec Stmt⟦w'\pgfdeclarefading' d⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦w'\pgfdeclarefading' d⟧[run] */
+		declareFading(context, this);
+	}
+});
+
+/**
+ * DeclareFading(d): \pgfdeclarefading{name}{\tikzset{keys}\pgfuseshading{shading}}, the shading of the argument of
+ * \pgfuseshading with the colors of the keys, in the box of 100bp, not turned. The keys are in a group, which starts
+ * with the current color white, as the box of the fading (pgfcoretransparency.code.tex 108-111); the key name does not
+ * change the name, which is the first argument.
+ */
+/** @spec DeclareFading */
+function declareFading(context: DrawingContext, d: AST.DeclareFading): void {
+	/** @branch DeclareFading[run] */
+	context.group(function () {
+		const name = Read.name(context, d.name);
+		context.env.setGraphic({cur: Colors.gray(1)});
+		Keys.keys(context, d.keys);
+		context.typesetter.page.fadings.define(
+			name,
+			constant(shadingPicture(declarationShading(context.env, Read.name(context, d.shading))))
 		);
 	});
 }
@@ -1055,8 +1171,9 @@ augment(AST.FontDecl, {
 	/** @spec Stmt⟦<font-decl>⟧ */
 	evaluate: function (context) {
 		/** @branch Stmt⟦<font-decl>⟧[run] */
-		// (as a declaration of TeX: to the end of the group)
-		context.env.font = Typesetter.applyFontDecls(context.env.font, [this.cmd]);
+		// (as a declaration of TeX: to the end of the group; the texts of the nodes and the lengths of the picture select the
+		// font requested where they start: pgfcorescopes.code.tex 741-757, pgfmathparser.code.tex 132)
+		context.env.font = applyFontDecls(context, select(context.env.font), [this]).requested;
 	}
 });
 
@@ -1083,7 +1200,51 @@ augment(AST.MacroStmt, {
 	/** @spec Stmt⟦m:AST.MacroStmt⟧ */
 	evaluate: function (context) {
 		/** @branch Stmt⟦m:AST.MacroStmt⟧[run] */
-		expandStatement(context, this);
+		expandStatement(context, statementMeaning(context, this.name), {
+			name: this.name,
+			span: this.span,
+			body: this.body,
+			source: {kind: "written", rest: this.restRange}
+		});
+	}
+});
+
+augment(AST.KeyHead, {
+	// (a control sequence that is no command at the start of a statement of the code of a key: a macro statement if it
+	// has a meaning, whose body is read by <key-body-open>, which reads the text of the code of a key too (rule 7 of the
+	// macros); else the start of a text of the code, from the name up to where <key-prose> ends (the rest after it is
+	// read by the rule of the body around: AST.OpenStmt). In a picture, out of the texts of its nodes, a name without a
+	// meaning begins a text only where the text mode has it (HasTextCommand, the error of the key: KeyCodeText); another
+	// is the error of the name (a name of the table of the names not usable in TikZJax first: ReportMacroProblem))
+	/** @spec Stmt⟦h:AST.KeyHead⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦h:AST.KeyHead⟧[run] */
+		const u = context.meaning(this.name);
+		if (u !== undefined) {
+			/** @branch Stmt⟦h:AST.KeyHead⟧[if u ≠ ⊥] */
+			expandStatement(context, checkStatementMeaning(this.name, u), {
+				name: this.name,
+				span: this.span,
+				body: TikzParser.keyBodyOpen,
+				source: {kind: "written", rest: this.restRange}
+			});
+			return;
+		}
+		if (context.output?.kind !== "command" && (unusable(this.name) || !context.typesetter.hasTextCommand(this.name))) {
+			/** @branch Stmt⟦h:AST.KeyHead⟧[if Γ.output.kind ≠ command and (Unusable(h.name) or n…554da8] */
+			throw reportMacroProblem(this.name, "undefined");
+		}
+		const prose = Code.readOn(() => TikzParser.keyProse(TikzParser.stmtsEnd), this.span);
+		prose.value.evaluate(context);
+		context.callRest = {span: prose.rest, value: undefined};
+	}
+});
+
+augment(AST.KeyProse, {
+	/** @spec Stmt⟦AST.KeyProse(t)⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦AST.KeyProse(t)⟧[run] */
+		Keys.keyCodeText(context, this.textRange);
 	}
 });
 
@@ -1115,39 +1276,118 @@ augment(AST.OpenStmt, {
 	}
 });
 
+augment(AST.ForEachColoredNode, {
+	/** @spec Stmt⟦f:AST.ForEachColoredNode⟧ */
+	evaluate: function (context) {
+		/** @branch Stmt⟦f:AST.ForEachColoredNode⟧[run] */
+		forEachColoredNode(context, this);
+	}
+});
+
 /**
- * ExpandStatement(m) (section 21): the macro statement m = AST.MacroStmt(name, rest), a macro that stands for whole
- * statements. The macro reads its arguments only from the input after it (MacroArguments); the tokens that its meaning puts
- * are read alone as statements whose last path may end without ';' (<stmts-open>), and run nested in the codes that run
- * (Nested: the macro statements in them are nested, and counted by the depth); the input after the arguments is left
- * to the body around the macro (Γ.callRest: AST.OpenStmt). The tokens put are joined by the TeX input of MathJax
- * (ParseUtil.addArgs, with its limit maxBuffer), as a macro of MathJax puts its tokens: a macro whose value grows at
- * each expansion stops there before its depth is reached. The text that the meaning puts may be the text of a computed
- * value (MadeText: a meaning of the tables of section 20), which becomes a text read as statements here, as an
- * expansion: so it is not exported.
+ * StatementMeaning(n): the meaning of the macro n used as statements: a macro statement, and the macro that
+ * \tikzgraphforeachcolorednode calls.
  */
-/** @spec ExpandStatement */
-function expandStatement(context: DrawingContext, m: AST.MacroStmt): void {
-	/** @branch ExpandStatement[run] */
-	const u = context.meaning(m.name);
+/** @spec StatementMeaning */
+function statementMeaning(context: DrawingContext, n: string): Meaning {
+	/** @branch StatementMeaning[run] */
+	return checkStatementMeaning(n, context.meaning(n));
+}
+
+/**
+ * CheckStatementMeaning(n, u): the meaning u of the macro n, looked up (Γ.meaning), checked as that of statements: a
+ * name without a meaning is undefined, a number or a length is no statement.
+ */
+/** @spec CheckStatementMeaning */
+function checkStatementMeaning(n: string, u: Meaning | undefined): Meaning {
+	/** @branch CheckStatementMeaning[run] */
 	if (u === undefined) {
-		/** @branch ExpandStatement[if u = ⊥] */
-		throw reportMacroProblem(m.name, "undefined");
+		/** @branch CheckStatementMeaning[if u = ⊥] */
+		throw reportMacroProblem(n, "undefined");
 	}
 	if (u.type !== undefined) {
-		/** @branch ExpandStatement[if u.type ≠ ⊥] */
+		/** @branch CheckStatementMeaning[if u.type ≠ ⊥] */
 		// (a number or a length is a value, no statement)
-		throw reportMacroProblem(m.name, "not usable at this place");
+		throw reportMacroProblem(n, "not usable at this place");
 	}
-	const a = macroArguments(m.name, u, AST.writtenTextOf({span: m.restRange}));
+	return u;
+}
+
+/**
+ * A call of a macro as statements: its name, the place of the call in the input, the rule of the statements that it
+ * stands for, and where its arguments are: in the input after it (written), or the one that TikZJax gives it (given).
+ */
+interface StatementCall {
+	readonly name: string;
+	readonly span: AST.SourceSpan;
+	readonly body: AST.Rule<List<AST.StmtType>>;
+	readonly source: {readonly kind: "written"; readonly rest: AST.SourceSpan} | GivenArgument;
+}
+
+/**
+ * ExpandStatement(u, m) (section 21): the call m of a macro of the meaning u (StatementMeaning) that stands for whole
+ * statements: a macro statement AST.MacroStmt(name, rest, body), or the call of a macro with the name of a node
+ * (ForEachColoredNode). The macro reads its arguments only from the input after it, or has the one given
+ * (MacroArguments); the tokens that its meaning puts are read alone by the rule of the statements that it stands for
+ * (m.body: in a picture, statements whose last path may end without ';', <stmts-open>; in \tikzmath, its statements,
+ * <math-stmts>), and run as a level of the evaluation (Nested of section 17: the macro statements in them are nested,
+ * and counted by the depth); the input after the arguments written is left to the body around the macro (Γ.callRest:
+ * AST.OpenStmt). The text of the tokens put is counted (putExpansion, Charge of section 20): a macro whose value grows
+ * at each expansion stops by the total size before its depth is reached. The text that the meaning puts may be the text
+ * of a computed value (MadeText: a meaning of the tables of section 20), and the name given is one, which become a text
+ * read as statements here, as an expansion: so it is not exported.
+ */
+/** @spec ExpandStatement */
+function expandStatement(context: DrawingContext, u: Meaning, m: StatementCall): void {
+	/** @branch ExpandStatement[run] */
+	const source = m.source;
+	let call: {args: UserText[]; omitted: boolean; rest: AST.SourceSpan | undefined};
+	if (source.kind === "given") {
+		/** @branch ExpandStatement[if m.source が given] */
+		// (the name as TikZ writes it, the text of a computed value: Made.name)
+		const a = macroArguments(m.name, u, source);
+		const args = a.args.map((x) => UserText.of(Made.name(x).text));
+		call = {args, omitted: a.omitted, rest: undefined};
+	} else {
+		/** @branch ExpandStatement[else of if m.source が given] */
+		const a = macroArguments(m.name, u, {kind: "written", text: AST.writtenTextOf({span: source.rest})});
+		call = {args: a.args, omitted: a.omitted, rest: restOf(source.rest, a.rest)};
+	}
 	Work.expansions++;
-	const emitted = u.emit(context, a.args, a.omitted);
-	const expanded = UserText.of(ParseUtil.addArgs(context.typesetter.joiningParser, openMeaningText(emitted), ""));
-	var b = Code.stmts(emitted.asCode(expanded, m.span).span, TikzParser.stmtsOpen);
-	Keys.nested(context, function () {
+	const emitted = u.emit(context, call.args, call.omitted);
+	const expanded = UserText.of(putExpansion(context, openMeaningText(emitted), UserText.constant("")));
+	var b = Code.stmts(emitted.asCode(expanded, m.span).span, m.body);
+	context.evaluation.nested(function () {
 		context.statements(b);
 	});
-	context.callRest = {span: restOf(m.restRange, a.rest), value: undefined};
+	if (call.rest !== undefined) {
+		/** @branch ExpandStatement[if m.source が written] */
+		context.callRest = {span: call.rest, value: undefined};
+	}
+}
+
+/**
+ * ForEachColoredNode(f) (section 21): the statement \tikzgraphforeachcolorednode{c}{\m} of the code of an operator of a
+ * graph (UserOperator of section 34): the macro \m, looked up once, called with the full name of each node of the color
+ * class c among the nodes that the operator runs over (Γ.graphNodes), in their order. A call is no group: a definition
+ * of the macro is seen by the next one (tikzlibrarygraphs.code.tex 1566-1583, whose \let reads the macro once).
+ */
+/** @spec ForEachColoredNode */
+function forEachColoredNode(context: DrawingContext, f: AST.ForEachColoredNode): void {
+	/** @branch ForEachColoredNode[run] */
+	const nodesOf = context.graphNodes;
+	if (nodesOf === undefined) {
+		/** @branch ForEachColoredNode[if Γ.graphNodes = ⊥] */
+		throw reportMacroProblem("\\tikzgraphforeachcolorednode", "not usable at this place");
+	}
+	const u = statementMeaning(context, f.macro);
+	for (const x of nodesOf(Read.name(context, f.name)))
+		expandStatement(context, u, {
+			name: f.macro,
+			span: f.span,
+			body: TikzParser.stmtsOpen,
+			source: {kind: "given", name: x}
+		});
 }
 
 // (the size of the picture is empty again, \pgfresetboundingbox, pgfcorescopes.code.tex 199-204: in a cell of a
@@ -1268,9 +1508,26 @@ Keys.define("/pgf/foreach/count", function (c, v) {
 		o.counter = o.counter.concat([withReadValue(c, v, (x) => countStart(c, x))]);
 	});
 });
+// (evaluate and assign run in each iteration in their order with count, evaluate once and assign once in the first one:
+// \pgffor@assign@before@code and \pgffor@assign@once@code, pgffor.code.tex 619-622, 664-680)
 Keys.define("/pgf/foreach/evaluate", function (c, v) {
 	loopOption(c, function (o) {
 		o.before = o.before.concat([{kind: "evaluate", code: v}]);
+	});
+});
+Keys.define("/pgf/foreach/assign", function (c, v) {
+	loopOption(c, function (o) {
+		o.before = o.before.concat([{kind: "assign", code: v}]);
+	});
+});
+Keys.define("/pgf/foreach/evaluate once", function (c, v) {
+	loopOption(c, function (o) {
+		o.once = o.once.concat([{kind: "evaluate", code: v}]);
+	});
+});
+Keys.define("/pgf/foreach/assign once", function (c, v) {
+	loopOption(c, function (o) {
+		o.once = o.once.concat([{kind: "assign", code: v}]);
 	});
 });
 Keys.define("/pgf/foreach/remember", function (c, v) {
@@ -1291,11 +1548,12 @@ Keys.define("/pgf/foreach/expand list", function (c, v) {
 
 augment(AST.Path.Foreach, {
 	/** @spec Path⟦(w'\foreach' | w'foreach') f⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦(w'\foreach' | w'foreach') f⟧[run] */
 		pathForeach(context, this.f, function (g) {
-			groupElements(context, g.body);
+			groupElements(context, g.body, place);
 		});
+		return place;
 	}
 });
 
@@ -1303,9 +1561,10 @@ augment(AST.Path.Foreach, {
 // the \foreach of each loop, tikz.code.tex 4410-4421; on a segment, as a label of it)
 augment(AST.Path.NodeForeach, {
 	/** @spec Path⟦AST.Path.NodeForeach(f, item)⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦AST.Path.NodeForeach(f, item)⟧[run] */
-		this.place(context, context.pathEnv.timer, false);
+		place(context, this);
+		return place;
 	},
 	/** @spec Place⟦AST.Path.NodeForeach(f, item)⟧ */
 	place: function (context, timer, inherit) {
@@ -1369,18 +1628,20 @@ function pathForeach(context: DrawingContext, f: AST.PathForeach, run: (g: AST.P
  */
 export function evaluateAtPage(
 	command: TikzCommand,
-	node: TikzMmlNode | undefined,
+	site: CommandSite | undefined,
 	env: Env,
-	typesetter: Typesetter
+	typesetter: Typesetter,
+	evaluation: EvaluationState
 ): Env {
-	var context = pageContext(env, typesetter);
-	evaluateCommand(command, node, context);
+	var context = pageContext(env, typesetter, evaluation);
+	evaluateCommand(command, site, context);
 	return context.env;
 }
 
-/** The drawing context of the page on env, the page state of a place (Γ.page): where the page evaluates and gives the text of a meaning (MathJaxEdef). */
-export function pageContext(env: Env, typesetter: Typesetter): DrawingContext {
-	var context = new DrawingContext(env, typesetter, resolveMeaning);
-	context.page = true;
-	return context;
+/**
+ * The drawing context of the page on env, the page state of a place (Γ.page): where the page evaluates and gives the
+ * text of a meaning (MathJaxEdef), in the state of the evaluation of the command that it is for (section 19).
+ */
+export function pageContext(env: Env, typesetter: Typesetter, evaluation: EvaluationState): DrawingContext {
+	return new DrawingContext(env, typesetter, resolveMeaning, evaluation, {kind: "text", origin: "page"});
 }

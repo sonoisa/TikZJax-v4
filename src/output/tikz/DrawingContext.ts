@@ -15,21 +15,25 @@
  *  limitations under the License.
  */
 
-import {error, illegalState} from "../../core/tikz/TikzError.js";
+import {illegalState} from "../../core/tikz/TikzError.js";
 import type {ValueRead} from "../../core/tikz/TikzError.js";
 import {NameTable} from "../../core/tikz/NameTable.js";
+import type {Animation} from "./Graphics.js";
 import {Shape} from "./Shapes.js";
 import type {DrawingSequence, FadingPicture} from "./Shapes.js";
+import type {FadingSource} from "./Fadings.js";
 import {Code, PathEnv} from "./Env.js";
 import {Parsers} from "../../fp/Parsers.js";
-import type {Env, Meaning, SizeBox} from "./Env.js";
+import type {Env, Meaning, MeaningLookup, Output, PgfValue, SizeBox} from "./Env.js";
 import type {AsideBox, NodeRecord, NodeRef} from "./NodeShapes.js";
 import type {List} from "../../fp/List.js";
 import type {AST} from "../../input/tikz/TikzNodes.js";
 import type {Typesetter} from "./Typeset.js";
+import type {EvaluationState} from "./EvaluationState.js";
 import {Geometry} from "../../util/tikz/Geometry.js";
 import type {Point, Rect, PathData, Transform} from "../../util/tikz/Geometry.js";
 import {TikzUtil} from "../../util/tikz/TikzUtil.js";
+import type {NameText} from "../../util/tikz/TikzUtil.js";
 import {ObjectIds} from "./Objects.js";
 
 /** A named path, with the number of its naming (Γ.namings when it was named). */
@@ -52,27 +56,28 @@ class DrawingScope {
 
 type DrawingStep = DrawingFrame | DrawingScope;
 
-/** Appends to one destination in drawing order, opening only the missing graphics scopes at its end. */
+/** The insertion point in each open graphics scope of one output sequence. */
 class DrawingOutput {
 	readonly group = new Shape.Group();
-
+	private readonly root = {group: this.group};
 	private readonly open: {step: DrawingStep; group: Shape.Group}[] = [];
 
-	append(active: readonly DrawingStep[], shape: Shape, inherited?: ReadonlySet<DrawingStep>): void {
+	place(active: readonly DrawingStep[], inherited?: ReadonlySet<DrawingStep>): {group: Shape.Group} {
 		const steps = active.filter((step) => !inherited?.has(step));
 		let depth = 0;
 		while (depth < steps.length && this.open[depth]?.step === steps[depth]) {
 			depth++;
 		}
 		this.open.length = depth;
-		let group = this.open.at(-1)?.group ?? this.group;
+		let place = this.open.at(-1) ?? this.root;
 		for (const step of steps.slice(depth)) {
 			const next = step.kind === "frame" ? new Shape.Group([], step.transform) : new Shape.Group(step.clips.slice());
-			group.add(next);
-			this.open.push({step, group: next});
-			group = next;
+			place.group.add(next);
+			const entry = {step, group: next};
+			this.open.push(entry);
+			place = entry;
 		}
-		group.add(shape);
+		return place;
 	}
 }
 
@@ -125,21 +130,40 @@ class DrawingBox {
 /**
  * The fields that the scope procedures of DrawingContext save and restore, each by its own procedure (DrawingContext.
  * scope): Λ (group), Ρ (newpath, ReadIntoHost), Γ.out and Γ.layer (into), Γ.lastMove (newpath), Γ.localPaths
- * (NamedPathScope) and the depth of the groups. They are readonly in DrawingContext: the other procedures read them,
+ * (NamedPathScope). They are readonly in DrawingContext: the other procedures read them,
  * and change them only by the procedures of DrawingContext: moved (Γ.lastMove ← p of the specification: EmitCanvas
  * after a move-to, and PathStatement at the end of the path of a statement) and namePath (NamePath).
  */
 type ScopedFields = {
 	-readonly [K in
-		| "groupDepth"
 		| "env"
 		| "pathEnv"
 		| "drawing"
 		| "target"
 		| "lastMove"
 		| "localPaths"
-		| "meaning"]: DrawingContext[K];
+		| "lookup"
+		| "graphNodes"
+		| "returnTo"
+		| "place"
+		| "output"]: DrawingContext[K];
 };
+
+/**
+ * Where the evaluation runs (section 19, Γ.place): in a picture, or in a text (a text of a node, whose outside is a
+ * picture, or the page), where the commands of the pictures are not defined (InPicture).
+ */
+export type ExecutionPlace = {readonly kind: "picture"} | {readonly kind: "text"; readonly origin: "page" | "picture"};
+
+/** The output of a picture, which reads no text of a print and draws nothing of it (Picture). */
+export const discardText: Output = {kind: "discardText"};
+
+/**
+ * The place that a return of \tikzmath goes to (section 23, MathBody; escape k and k(v) of section 17): given the value
+ * of the function that runs, it ends the function (it does not come back: it throws itself, which the call that made
+ * it alone catches).
+ */
+export type ReturnTarget = (v: PgfValue | undefined) => void;
 
 /** The parts of the state of a path that a group of a path may let go out (PathGroup). */
 export type PathGroupOut = "S" | "pending" | "border" | "timer" | "tangent";
@@ -154,17 +178,32 @@ declare module "./Env.js" {
  * bounding box), with the current local state Λ (env) and path state Ρ (pathEnv).
  */
 export class DrawingContext {
-	// the depth of the nesting of group … end
-	readonly groupDepth: number;
-	// whether the commands run outside of the pictures, on the page (Γ is no picture there)
-	page = false;
+	// Γ.evaluation: the depth of the evaluation and the size of its expansions left (section 19): that of the outermost
+	// command, which its nested pictures, the texts of its nodes and the uses of its declarations share
+	readonly evaluation: EvaluationState;
+	// Γ.place: where the evaluation runs, a picture or a text (whose outside is the page or a picture); a text is set where
+	// the reading of a text starts (WithPlace) or for the page (pageContext), a picture where a picture starts (Picture)
+	readonly place: ExecutionPlace;
+	// Γ.output: what the text of a print and the picture of \tikz do here, the output of the command that runs
+	// (CommandNode), the discard of the texts of a picture (Picture), or none (⊥), where a print is an error and \tikz is
+	// not defined (MathStmt⟦AST.MathPrint(t)⟧, Stmt⟦AST.PictureStmt(p)⟧)
+	readonly output: Output = undefined;
 	// Λ: the local state
 	readonly env: Env;
-	// Γ.meaning: how the names of the place are looked up (section 20): ResolveMeaning in Λ, in the picture and on the
-	// page (given to the constructor: this module cannot name ResolveMeaning, Macros.ts imports it); TextMeaning in a
-	// text of a node, where PictureMacros runs a meaning (WithMeaning). Every expansion and reading of a name asks it
-	// (ExpandTokens, ReadCall, ReadWholeMacro, ReadRequired, Define, ExpandStatement)
+	// Γ.lookup: how the names of the place are looked up (section 20): ResolveMeaning in the picture and on the page
+	// (given to the constructor: this module cannot name ResolveMeaning, Macros.ts imports it); TextMeaning in a text,
+	// where PictureMacros runs a meaning (WithMeaning)
+	readonly lookup: MeaningLookup;
+	// Γ.meaning: the meaning of a name in the state Λ when it is asked and the picture, by Γ.lookup then: also when it is
+	// taken out and called later. Every expansion and reading of a name asks it (ExpandTokens, ReadCall, ReadWholeMacro,
+	// ReadRequired, Define, ExpandStatement)
 	readonly meaning: (n: string) => Meaning | undefined;
+	// Γ.graphNodes: the nodes that the operator of a graph whose code is running runs over, by a color class (⊥ out of
+	// such a code): UserOperator of section 34 sets it, and \tikzgraphforeachcolorednode reads it
+	readonly graphNodes: ((colorClass: string) => NameText[]) | undefined = undefined;
+	// Γ.returnTo: where a return of \tikzmath goes, the function that runs (⊥ out of a function, and in a new \tikzmath
+	// or evaluate: MathEntry, MathBody of section 23)
+	readonly returnTo: ReturnTarget | undefined = undefined;
 	// Ρ: the state of the current path
 	readonly pathEnv: PathEnv;
 	// Γ.out and Γ.layer: the current output (the open group), and the current layer
@@ -174,6 +213,9 @@ export class DrawingContext {
 	// Γ.localPaths: the named paths of name path, to the end of the scope (namedPathScope)
 	readonly localPaths: ReadonlyMap<string, NamedPath>;
 	nodes: Map<string, NodeRecord>;
+	// Γ.sets: the sets of nodes (new set) by their names, each the names of its nodes in the order in which they were put
+	// in it (set: AddAliases)
+	sets: ReadonlyMap<string, readonly NameText[]>;
 	readonly target = new DrawingBox();
 	// Γ.localBoxes: the rectangles of local bounding box by their names (undefined: nothing drawn yet), extended with
 	// the bounding box while the names are in Λ.localBoxes (\pgf@lbb@do of the size hook, pgfmoduleshapes.code.tex
@@ -185,8 +227,9 @@ export class DrawingContext {
 	namings: number;
 	// Γ.saved: the paths of save path, by the names of their macros (in the canvas)
 	saved: ReadonlyMap<string, PathData>;
-	// Γ.fadings: the pictures of the fadings that the picture uses, made by its typesetter (Π.fadings), by their names
-	fadings: Map<string, FadingPicture>;
+	// Γ.fadings: the pictures of the fadings that the picture uses, made by its typesetter, by their declarations (the
+	// sources that Π.fadings had when the paths were used)
+	fadings: Map<FadingSource, FadingPicture>;
 	// Γ.last: the last node made (the parent of children), resolved
 	last: NodeRef | undefined;
 	typesetter: Typesetter;
@@ -205,15 +248,24 @@ export class DrawingContext {
 	 */
 	static initializers: ((context: DrawingContext) => void)[] = [];
 
-	constructor(env: Env, typesetter: Typesetter, resolve: (env: Env, n: string) => Meaning | undefined) {
-		this.groupDepth = 0;
+	constructor(
+		env: Env,
+		typesetter: Typesetter,
+		lookup: MeaningLookup,
+		evaluation: EvaluationState,
+		place: ExecutionPlace = {kind: "picture"}
+	) {
+		this.evaluation = evaluation;
+		this.place = place;
 		this.env = env;
-		this.meaning = (n) => resolve(this.env, n);
+		this.lookup = lookup;
+		this.meaning = (n) => this.lookup(this.env, n, this);
 		this.pathEnv = new PathEnv();
 		this.drawing = drawingPosition();
 		this.lastMove = {x: 0, y: 0};
 		this.localPaths = new Map();
 		this.nodes = new Map();
+		this.sets = new Map();
 		this.localBoxes = new Map();
 		this.paths = new Map();
 		this.namings = 0;
@@ -240,11 +292,47 @@ export class DrawingContext {
 		);
 	}
 
-	/** read, with the names of the place looked up by meaning (Γ.meaning): those of a text of a node, TextMeaning. */
+	/** read, with the names of the place looked up by lookup (Γ.lookup): those of a text, TextMeaning. */
 	/** @spec WithMeaning */
-	withMeaning<T>(meaning: (n: string) => Meaning | undefined, read: () => T): T {
+	withMeaning<T>(lookup: MeaningLookup, read: () => T): T {
 		/** @branch WithMeaning[run] */
-		return this.scope({meaning}, read);
+		return this.scope({lookup}, read);
+	}
+
+	/** f, with the nodes of the operator of a graph whose code f runs (Γ.graphNodes), restored at its end. */
+	withGraphNodes(graphNodes: (colorClass: string) => NameText[], f: () => void): void {
+		this.scope({graphNodes}, f);
+	}
+
+	/** f, with the place that a return goes to (Γ.returnTo ← k of MathBody and MathEntry), restored at its end. */
+	withReturn<T>(returnTo: ReturnTarget | undefined, f: () => T): T {
+		return this.scope({returnTo}, f);
+	}
+
+	/**
+	 * Γ.page: whether the evaluation runs in a text of the page, outside of the pictures (the definitions and the
+	 * transformations of the page: Define, AddTransform, InsertPath).
+	 */
+	get page(): boolean {
+		return this.place.kind === "text" && this.place.origin === "page";
+	}
+
+	/**
+	 * f, with the place of the evaluation (Γ.place), restored at its end: the reading of a text of a node, and the style
+	 * and the options of a part of it (PartState), which are used in the picture.
+	 */
+	/** @spec WithPlace */
+	withPlace<T>(place: ExecutionPlace, f: () => T): T {
+		return this.scope({place}, f);
+	}
+
+	/**
+	 * f, with the output of the statements that run in it (Γ.output: Output of Env.ts), restored at its end, also when
+	 * f stops with an error.
+	 */
+	/** @spec WithOutput */
+	withOutput<T>(output: Output, f: () => T): T {
+		return this.scope({output}, f);
 	}
 
 	/** A text part interrupts the drawing on every layer, within the same picture for names and saved paths. */
@@ -286,13 +374,9 @@ export class DrawingContext {
 	/** @spec InState */
 	inState<T>(env: Env, f: () => T): T {
 		/** @branch InState[run] */
-		// (the limit of the nesting of the groups of TeX, which stops a nesting without end, as of a label that has a
-		// label: section 18)
-		if (this.groupDepth >= 255) {
-			throw error("TeX capacity exceeded: grouping levels=255");
-		}
+		// (a save and restore of the state, no level of the evaluation: Nested counts the bodies run, section 17)
 		var path = this.pathEnv;
-		return this.scope({env: env.duplicate(), groupDepth: this.groupDepth + 1}, function () {
+		return this.scope({env: env.duplicate()}, function () {
 			return path.local(f);
 		});
 	}
@@ -343,13 +427,20 @@ export class DrawingContext {
 	 * Level(f): f reads the items of a level (statements, elements of a path), which read only what an open call of
 	 * their own left (Γ.callRest): what an open call of the level around left, while its item still runs (the target
 	 * of a to, before the path of the to runs), waits until f is done. The text of a value of a key has no level around
-	 * the level that reads it: what an open call in it left ends there (EndReading, whose error names the key).
+	 * the level that reads it: what an open call in it left ends there (EndReading, whose error names the key). When f
+	 * stops, by an error or by a return of \tikzmath that leaves it, the text of the level around is back.
 	 */
 	/** @spec Level */
 	level<T>(f: () => T): T {
 		/** @branch Level[run] */
 		const outer = this.takeCallRest();
-		const y = f();
+		let y: T;
+		try {
+			y = f();
+		} catch (e) {
+			this.callRest = outer;
+			throw e;
+		}
 		const left = this.takeCallRest();
 		this.callRest = left;
 		if (left?.value?.key !== undefined) {
@@ -586,21 +677,22 @@ export class DrawingContext {
 
 	/**
 	 * Measured(draw): the range of what draw draws around the origin, which is not kept: its output, its part of the size
-	 * of the picture and the names of the nodes that it makes are dropped (a node positioned later and then not placed,
-	 * \pgfpositionnodelater: pgfmoduleshapes.code.tex 119-149, which renames the node; the range is empty when nothing is
-	 * drawn).
+	 * of the picture and the names of the nodes that it makes, also in the sets of nodes, are dropped (a node positioned
+	 * later and then not placed, \pgfpositionnodelater: pgfmoduleshapes.code.tex 119-149, which renames the node; the range
+	 * is empty when nothing is drawn).
 	 */
 	/** @spec Measured */
 	measured(draw: () => void): Rect {
 		/** @branch Measured[run] */
 		const box = this.aside();
-		const names = this.nodes;
-		this.nodes = new Map(names);
+		const {nodes, sets} = this;
+		this.nodes = new Map(nodes);
 		try {
 			// (the group of the output is not kept)
 			this.childSequence(() => box.run(draw));
 		} finally {
-			this.nodes = names;
+			this.nodes = nodes;
+			this.sets = sets;
 		}
 		return box.box;
 	}
@@ -626,19 +718,29 @@ export class DrawingContext {
 		return this.scope({drawing}, f);
 	}
 
-	/**
-	 * emit(e): adds the element to the end of the current output. Its effects (the blend mode and the soft mask) are
-	 * those of the drawing state where it is drawn (its own, Λ.outState, or those where its box is put out).
-	 */
-	emit(shape: Shape): void {
+	private get drawingGroup(): {group: Shape.Group} {
 		const {layers, layer, children, steps} = this.drawing;
 		const destination = children.get(layer);
 		const output = destination?.output ?? layers.layerGroup(layer);
-		output.append(steps, shape, destination?.inherited);
+		return output.place(steps, destination?.inherited);
 	}
 
-	clip(path: PathData, rule: string): void {
-		const clip = new Shape.Clip(path, rule);
+	/** emit(e): append to the current graphics scope on this layer. */
+	emit(shape: Shape): void {
+		this.drawingGroup.group.add(shape);
+	}
+
+	/** ClipTarget(id): events of the clip belong to the paintings up to the end of this scope. */
+	/** @spec ClipTarget */
+	clipTarget(id: string): void {
+		const place = this.drawingGroup;
+		const target = new Shape.Target(id, "object", new Shape.Group(), [], []);
+		place.group.add(target);
+		place.group = target.content;
+	}
+
+	clip(path: PathData, rule: string, geometry?: readonly Animation[]): void {
+		const clip = new Shape.Clip(path, rule, geometry);
 		this.emit(clip);
 		this.drawing.steps
 			.filter((step) => step.kind === "scope")

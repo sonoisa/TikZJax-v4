@@ -45,9 +45,10 @@ import {TikzParser} from "../../../../input/tikz/TikzParser.js";
 import {TikzUtil, UserText} from "../../../../util/tikz/TikzUtil.js";
 import {Geometry} from "../../../../util/tikz/Geometry.js";
 import type {PathData, Point, Rect, Transform} from "../../../../util/tikz/Geometry.js";
-import {Code, defineKeyFamily, none} from "../../Env.js";
+import {Code, defineKeyFamily, Env, none} from "../../Env.js";
 import type {KeyArg} from "../../Env.js";
 import {DrawingContext} from "../../DrawingContext.js";
+import {combineValues, cubic, sameCommands, snapshotTracks} from "../../Graphics.js";
 import type {Animation, AnimationAttribute, AnimationEvent, AnimationValue} from "../../Graphics.js";
 import {Keys} from "../../Keys.js";
 import type {KeyUse} from "../../Keys.js";
@@ -55,7 +56,9 @@ import type {TargetPart} from "../../Shapes.js";
 import {currentNameText, readKeyValue, readRequired} from "../../Macros.js";
 import type {ObjectKind, TargetSpecs} from "../../Objects.js";
 import {Read, readAngle, withReadValue} from "../../Read.js";
-import {scanPoint} from "../Coordinates.js";
+import {dashLengths, pendingDash, phase} from "../PathUses.js";
+import {setArrows} from "../Arrows.js";
+import {scanPoint, sideAnchors} from "../Coordinates.js";
 import {pathElements, round} from "../Paths.js";
 import {addIdHook} from "../Scopes.js";
 import {optionsOf} from "../Values.js";
@@ -78,6 +81,8 @@ type AnimationOption =
 			readonly dur: number | undefined;
 			readonly accumulate: boolean;
 	  }
+	| {readonly kind: "contour"; readonly apply: (c: DrawingContext) => void}
+	| {readonly kind: "snapshot"; readonly start: number}
 	| {readonly kind: "freeze"}
 	| {readonly kind: "restart"; readonly mode: "always" | "never" | "whenNotActive"}
 	| {readonly kind: "begin" | "end"; readonly t: number}
@@ -160,7 +165,11 @@ declare module "../../Env.js" {
 	interface KeyFamilies {
 		animate: AnimateKeys;
 	}
-	interface Env extends AnimateKeys {}
+	interface Env extends AnimateKeys {
+		layoutTimelines: Map<string, Timeline[]> | undefined;
+		viewTracks: TargetSpecs | undefined;
+		snapshot: {time: number; after: boolean} | undefined;
+	}
 }
 
 declare module "../../DrawingContext.js" {
@@ -168,6 +177,15 @@ declare module "../../DrawingContext.js" {
 }
 
 defineKeyFamily("animate", ANIMATE_KEYS);
+// Only the snapshot setting is inherited by an inner picture. The two
+// temporary bindings belong to the layout pass and the scope being drawn.
+Env.initializers.push(function (env) {
+	env.snapshot = undefined;
+	env.layoutTimelines = undefined;
+	env.viewTracks = undefined;
+});
+Env.pictureStarts.push({layoutTimelines: undefined, viewTracks: undefined});
+
 DrawingContext.initializers.push(function (context) {
 	var animation: AnimationPictureFields = {timelines: new Map()};
 	Object.assign(context, animation);
@@ -177,6 +195,11 @@ DrawingContext.initializers.push(function (context) {
 
 /** How the value of an attribute is read where the object starts (the parsers of 196-300). */
 type ValueKind =
+	| "path"
+	| "dash"
+	| "dash pattern"
+	| "dash phase"
+	| "view"
 	| "color"
 	| "length"
 	| "number"
@@ -233,10 +256,9 @@ const canvas = (attribute: AnimationAttribute, read: ValueKind, along = false, p
 	output("object", "object", [attribute], read, {transforms: true, along, position});
 
 /**
- * The attributes (section 36, the attribute table): each with what it animates. The attributes that TikZJax reads and
- * does not animate yet have none (section 38, issue-animations).
+ * The attributes and their output channels (section 36).
  */
-const ATTRIBUTES: Readonly<Record<string, AttributeOutput | "none">> = {
+const ATTRIBUTES: Readonly<Record<string, AttributeOutput>> = {
 	"@color": background(["fill", "stroke"], "color"),
 	"fill": background(["fill"], "color"),
 	"draw": background(["stroke"], "color"),
@@ -260,11 +282,11 @@ const ATTRIBUTES: Readonly<Record<string, AttributeOutput | "none">> = {
 	"xshift": canvas("translate", "xshift"),
 	"yshift": canvas("translate", "yshift"),
 	"position": canvas("translate", "position", true, true),
-	"path": "none",
-	"dash pattern": "none",
-	"dash phase": "none",
-	"dash": "none",
-	"view": "none"
+	"path": background(["d"], "path"),
+	"dash pattern": background(["stroke-dasharray", "stroke-dashoffset"], "dash pattern"),
+	"dash phase": background(["stroke-dasharray", "stroke-dashoffset"], "dash phase"),
+	"dash": background(["stroke-dasharray", "stroke-dashoffset"], "dash"),
+	"view": output(undefined, "object", ["viewBox"], "view")
 };
 // (an attribute that the table does not have: \tikzerror{Unknown animation attribute '…'},
 // tikzlibraryanimations.code.tex 419-424)
@@ -397,11 +419,12 @@ function makeEntry(context: DrawingContext): void {
 		for (const attribute of attributes.flatMap(attributesOf)) {
 			ATTRIBUTE_TABLE.get(attribute);
 			var id = env.animId ?? "default";
-			var timelines = context.timelines.get(object) ?? [];
+			const table = env.layoutTimelines ?? context.timelines;
+			var timelines = table.get(object) ?? [];
 			var tl = timelines.find((x) => x.attribute === attribute && x.id === id);
 			if (tl === undefined) {
 				tl = {attribute, id, T: env.T, entries: []};
-				context.timelines.set(object, [...timelines, tl]);
+				table.set(object, [...timelines, tl]);
 			}
 			tl.entries.push({time: env.animTime, value, options});
 		}
@@ -409,7 +432,10 @@ function makeEntry(context: DrawingContext): void {
 }
 
 /** AddOption(o): the entries made from now on carry the option o (\tikz@anim@add, 389). */
+/** @spec AddOption */
 function addOption(context: DrawingContext, o: AnimationOption): void {
+	if ((o.kind === "entry control" || o.kind === "exit control") && !(o.t >= 0 && o.t <= 1))
+		throw error(o.kind + " time must be between 0 and 1");
 	context.env.animOptions = [...(context.env.animOptions ?? []), o];
 }
 
@@ -472,10 +498,10 @@ Keys.define("/tikz/animate", function (c, v) {
 function animSpec(context: DrawingContext, s: AST.AnimSpec): void {
 	/** @branch AnimSpec[run] */
 	// (the attributes are written as the name of a key item: read where they are used, as a value of animate)
-	var as = readKeyValue("/tikz/animate", () => TikzParser.animNames("="), s.attributesRange);
-	withReadValue(context, as, function (as) {
-		var attributes = names(context, as);
-		var item = Keys.native("anim spec", (c) => entry(c, ["myself"], attributes, Option.empty, s.keys));
+	const value = readKeyValue("/tikz/animate", TikzParser.animEntry, s.attributesRange);
+	withReadValue(context, value, function (e) {
+		const attributes = names(context, e.attributes);
+		var item = Keys.native("anim spec", (c) => entry(c, ["myself"], attributes, e.id, s.keys));
 		animate(context, new AST.KeyList(List.empty.prepend<Option<AST.KeyItemType>>(new Option.Some(item))));
 	});
 }
@@ -690,9 +716,7 @@ Keys.define("/pgf/animation/events/delay", function (c, v: KeyArg<AST.Expr>) {
 });
 // (origin: the point that the transformations are about, scanned now, 366-367)
 Keys.define("/tikz/animate/options/origin", function (c, v) {
-	withReadValue(c, v, (ce) =>
-		addOption(c, {kind: "origin", p: Geometry.apply(c.env.T, scanPoint(c, ce, c.pathEnv.S))})
-	);
+	withReadValue(c, v, (ce) => addOption(c, {kind: "origin", p: scanPoint(c, ce, c.pathEnv.S)}));
 });
 // (along: the path of a motion, sloped or upright, in a time: the entries of the fractions 0 and 1, 512-543)
 Keys.define("/tikz/animate/options/along", function (c, v: KeyArg<AST.AnimAlong>) {
@@ -715,7 +739,10 @@ Keys.define("/tikz/animate/options/along", function (c, v: KeyArg<AST.AnimAlong>
 // (entry control and exit control: the control points of the spline into and out of an entry, {t}{v}, 794-803)
 for (const n of ["entry control", "exit control"] as const) {
 	Keys.define(`/tikz/animate/options/${n}`, function (c, v: KeyArg<AST.AnimControl>) {
-		withReadValue(c, v, (tv) => addOption(c, {kind: n, t: Read.number(c, tv.t), v: Read.number(c, tv.v)}));
+		withReadValue(c, v, function (tv) {
+			const t = Read.number(c, tv.t);
+			addOption(c, {kind: n, t, v: Read.number(c, tv.v)});
+		});
 	});
 }
 for (const n of ["stay", "jump"] as const) {
@@ -729,14 +756,38 @@ for (const n of ["ease", "ease in", "ease out"] as const) {
 		if (n !== "ease in") addOption(c, {kind: "exit control", t: x, v: 0});
 	});
 }
-// (the options that TikZJax reads and does not use yet: section 38, issue-animations)
 // (transform: the keys of TikZ that transform the coordinates of the animation further, applied where the object
 // starts, at once, 489; pgfmoduleanimations.code.tex 595-598)
 Keys.define("/tikz/animate/options/transform", function (c, v: KeyArg<AST.KeyList>) {
 	withReadValue(c, v, (keys) => addOption(c, {kind: "transform", keys}));
 });
-for (const n of ["begin snapshot", "arrows", "shorten >", "shorten <"] as const) {
-	Keys.define(`/tikz/animate/options/${n}`, function () {});
+for (const n of ["of", "after"] as const) {
+	Keys.define(`/tikz/make snapshot ${n}`, function (c, v: KeyArg<AST.Expr | AST.Text<"">>) {
+		const time = Read.unlessEmpty(c, v, (e) => Read.number(c, e));
+		c.env.snapshot = time === undefined ? undefined : {time, after: n === "after"};
+	});
+}
+Keys.define("/tikz/make snapshot if necessary", function () {});
+Keys.define("/tikz/animate/options/begin snapshot", function (c, v: KeyArg<AST.Expr>) {
+	addOption(c, {kind: "snapshot", start: Read.number(c, v)});
+});
+Keys.define("/tikz/animate/options/arrows", function (c, v: KeyArg<AST.Tokens>) {
+	addOption(c, {
+		kind: "contour",
+		apply: (context) => withReadValue(context, v, (t) => setArrows(context, t.writtenText()))
+	});
+});
+for (const n of ["shorten >", "shorten <"] as const) {
+	Keys.define(`/tikz/animate/options/${n}`, function (c, v: KeyArg<AST.Expr>) {
+		addOption(c, {
+			kind: "contour",
+			apply: (context) => {
+				const length = Read.length(context, v);
+				if (n === "shorten >") context.env.shortenEnd = length;
+				else context.env.shortenStart = length;
+			}
+		});
+	});
 }
 // (name: the animation gets the id of the name, which the events of other animations refer to, 476;
 // pgfmoduleanimations.code.tex 320)
@@ -746,18 +797,60 @@ Keys.define("/tikz/animate/options/name", function (c, v: KeyArg<AST.Text>) {
 
 // ---- the animations of an object when it starts (its id hook, 723-746, and \tikz@anim@create, 868-890)
 
-/** The value v, read as the attribute reads it where the object starts (the parsers, 196-300). */
-function readValue(
+/** ReadAnimationValue(P, kind, v, tl): read the value where the object starts (the parsers, 196-300). */
+/** @spec ReadAnimationValue */
+function readAnimationValue(
 	context: DrawingContext,
 	P: string,
 	kind: ValueKind,
 	v: AST.SourceSpan,
 	tl: Timeline
 ): AnimationValue {
+	/** @branch ReadAnimationValue[run] */
 	var number = () => Read.number(context, readKeyValue(P, TikzParser.xFull, v));
 	var length = () => Read.length(context, readKeyValue(P, TikzParser.xFull, v));
 	var point = (p: Point): AnimationValue => ({kind: "point", p});
 	switch (kind) {
+		case "path": {
+			const {path, bounds} = animationPath(context, P, v, context.env.T);
+			if (bounds) {
+				context.addbb({x: bounds.x0, y: bounds.y0});
+				context.addbb({x: bounds.x1, y: bounds.y1});
+			}
+			return {kind: "path", path};
+		}
+		case "view":
+			return withReadValue(context, readKeyValue(P, TikzParser.animView, v), function (view) {
+				const corners = view.items.toArray();
+				const points = corners
+					.slice(0, 2)
+					.map((c) => Geometry.apply(context.env.T, scanPoint(context, c, context.pathEnv.S)));
+				const border = context.pathEnv.border;
+				const bounds = corners.length === 1 && border ? sideAnchors(context, border.node) : points;
+				let box = Geometry.extend(undefined, bounds[0]);
+				for (const p of bounds.slice(1)) box = Geometry.extend(box, p);
+				return {kind: "list", data: [box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0]};
+			});
+		case "dash":
+		case "dash pattern":
+		case "dash phase": {
+			const state = context.env.dashState;
+			const d = context.env.dash;
+			const lengths = kind === "dash phase" && d ? pendingDash(context, d) : state.dash;
+			const data =
+				kind === "dash"
+					? withReadValue(context, readKeyValue(P, TikzParser.dash, v), (x) => [
+							...dashLengths(context, x.pattern),
+							Read.length(context, x.phase)
+						])
+					: kind === "dash phase"
+						? [...lengths, length()]
+						: [
+								...withReadValue(context, readKeyValue(P, TikzParser.dashPattern, v), (x) => dashLengths(context, x)),
+								phase(context)
+							];
+			return {kind: "list", data};
+		}
 		case "color":
 			return {kind: "color", color: Read.color(context, readKeyValue(P, TikzParser.colorExpr, v))};
 		case "length":
@@ -793,9 +886,10 @@ function readValue(
 }
 
 /**
- * The value of an entry, as the attribute reads it (kind), or as the fraction of the path of a motion (along: its
+ * EntryValue(P, kind, value, tl): read a value as an attribute or as the fraction of a motion (along: its
  * values are fractions, the ones that along … in gives or numbers written).
  */
+/** @spec EntryValue */
 function entryValue(
 	context: DrawingContext,
 	P: string,
@@ -803,31 +897,49 @@ function entryValue(
 	value: EntryValue,
 	tl: Timeline
 ): AnimationValue {
+	/** @branch EntryValue[run] */
 	switch (value.kind) {
 		case "fraction":
 			return {kind: "number", x: value.x};
 		case "written":
 			return kind === "fraction"
 				? {kind: "number", x: Read.number(context, readKeyValue(P, TikzParser.xFull, value.span))}
-				: readValue(context, P, kind, value.span, tl);
+				: readAnimationValue(context, P, kind, value.span, tl);
 	}
 }
 
-/** The path of a motion, read with the transformation reset (a shift) or that of its key less the origin (a position). */
+/** AnimationPath(P, span, T): finish the group in its own drawing, measuring it before rounding. */
+/** @spec AnimationPath */
+function animationPath(
+	context: DrawingContext,
+	P: string,
+	span: AST.SourceSpan,
+	T: Transform
+): {path: PathData; bounds: Rect | undefined} {
+	/** @branch AnimationPath[run] */
+	const snake = context.env.snaked;
+	const value = readKeyValue(P, TikzParser.pathValue, span);
+	const box = context.aside();
+	return context.group(() =>
+		box.run(() =>
+			context.newpath(function () {
+				context.env.snaked = snake;
+				context.env.T = T;
+				context.env.shiftBoxes = [];
+				withReadValue(context, value, (v) => pathElements(context, v.elems));
+				return {path: round(context.pathEnv.segs), bounds: context.currentBox().rect};
+			})
+		)
+	);
+}
+
+/** AlongPath(span, T): express motion relative to the origin without enlarging the picture. */
+/** @spec AlongPath */
 function alongPath(context: DrawingContext, span: AST.SourceSpan, T: Transform | undefined): PathData {
-	var origin = Geometry.apply(context.env.T, Geometry.origin);
-	var box = context.aside();
-	return box.run(function () {
-		return context.newpath(function () {
-			context.env.T = T ?? Geometry.identity;
-			pathElements(
-				context,
-				Code.read(() => TikzParser.pathElems(), span)
-			);
-			var data = round(context.pathEnv.segs);
-			return T === undefined ? data : data.map((s) => Geometry.mapSegment((p) => Geometry.sub(p, origin), s));
-		});
-	});
+	/** @branch AlongPath[run] */
+	const origin = Geometry.apply(context.env.T, Geometry.origin);
+	const {path} = animationPath(context, "/tikz/animate/options/along", span, T ?? Geometry.identity);
+	return T === undefined ? path : path.map((s) => Geometry.mapSegment((p) => Geometry.sub(p, origin), s));
 }
 
 /** A spline of the driver of SVG between two entries (x1 y1 x2 y2). */
@@ -835,15 +947,106 @@ type Spline = readonly [number, number, number, number];
 const linear: Spline = [0, 0, 1, 1];
 
 /**
- * The animations of the output of an attribute that a timeline makes for the object (\pgfanimateattributecode with
+ * SplinePieces(x, y, u, v): split the cubic at its vertical extrema. On each monotone
+ * piece the control points can be expressed in the unit square of the SVG spline.
+ */
+/** @spec SplinePieces */
+function splinePieces(x: number, y: number, u: number, v: number): {time: number; value: number; s: Spline}[] {
+	const a = 1 + 3 * (y - v),
+		b = v - 2 * y;
+	const d = Math.sqrt(b * b - a * y);
+	// A monotone curve may still have a control outside its endpoint range.
+	// Include the inflection to keep each control polygon monotone as well.
+	const roots = a === 0 ? [-y / (2 * b)] : [(-b - d) / a, -b / a, (-b + d) / a];
+	// Reversed time controls can also leave the unit square after a split.
+	if (x > u) roots.push((2 * x - u) / (1 + 3 * (x - u)));
+	const ends = [...new Set(roots.filter((t) => t > 1e-12 && t < 1 - 1e-12)), 1].sort((p, q) => p - q);
+	return ends.map((r, i) => {
+		const l = ends[i - 1] ?? 0;
+		function controls(p: number, q: number): number[] {
+			const delta = cubic(r, p, q) - cubic(l, p, q);
+			const slope = (t: number) =>
+				(((1 - t) ** 2 * p + 2 * t * (1 - t) * (q - p) + t ** 2 * (1 - q)) * (r - l)) / delta;
+			const unit = (z: number) => Math.min(1, Math.max(0, z));
+			return delta === 0 ? [0, 1] : [unit(slope(l)), unit(1 - slope(r))];
+		}
+		const [x1, x2] = controls(x, u),
+			[y1, y2] = controls(y, v);
+		return {time: cubic(r, x, u), value: cubic(r, y, v), s: [x1, y1, x2, y2]};
+	});
+}
+
+/**
+ * MotionAt(path, fraction): walk the segments by arc length to the point and direction
+ * of the motion. Subdivide cubic arcs until the control polygon and chord agree.
+ */
+/** @spec MotionAt */
+function motionAt(path: PathData, fraction: number): {p: Point; angle: number} {
+	let p = Geometry.origin,
+		start = p,
+		length = 0;
+	const lines: {start: Point; delta: Point; length: number}[] = [];
+	function line(q: Point): void {
+		const delta = Geometry.sub(q, p),
+			size = Geometry.len(delta);
+		if (size) lines.push({start: p, delta, length: size});
+		length += size;
+		p = q;
+	}
+	function curve(a: Point, b: Point, c: Point, d: Point, depth: number): void {
+		function distance(x: Point, y: Point): number {
+			return Geometry.len(Geometry.sub(x, y));
+		}
+		if (depth === 0 || distance(a, b) + distance(b, c) + distance(c, d) - distance(a, d) < 0.00001) {
+			line(d);
+			return;
+		}
+		for (const half of Geometry.cubicSplit([a, b, c, d], 0.5)) curve(...half, depth - 1);
+	}
+	for (const s of path) {
+		if (s.op === "M") start = p = s.p;
+		else if (s.op === "C") curve(p, s.c1, s.c2, s.p, 16);
+		else line(s.op === "Z" ? start : s.p);
+	}
+	let left = length * fraction;
+	for (const l of lines) {
+		if (left <= l.length || l === lines.at(-1))
+			return {p: Geometry.add(l.start, Geometry.mul(left / l.length, l.delta)), angle: Geometry.angle(l.delta)};
+		left -= l.length;
+	}
+	return {p, angle: 0};
+}
+
+/** Project(attribute, v): split a compound dash into the two attributes of the driver. */
+/** @spec Project */
+function project(attribute: AnimationAttribute, v: AnimationValue): AnimationValue {
+	if (v.kind === "list") {
+		if (attribute === "stroke-dasharray") return {kind: "list", data: v.data.slice(0, -1)};
+		if (attribute === "stroke-dashoffset") return {kind: "number", x: v.data.at(-1) ?? 0};
+	}
+	return v;
+}
+
+/**
+ * MakeAnimation(id, tl, out, starts): the animations that a timeline makes for the object (\pgfanimateattributecode with
  * the entries of the timeline), one for each attribute of the output: the options of each entry, in order (begin, end,
  * begin on, end on and along once: \tikz@anim@exec@once; the others each time), and its value at its time; the
  * keyframes with their splines, a value that stays or jumps doubled as the driver of SVG doubles it
  * (pgfsys-common-svg.def 1258-1330).
  */
-function animation(context: DrawingContext, objectId: string, tl: Timeline, out: AttributeOutput): Animation[] {
+/** @spec MakeAnimation */
+function makeAnimation(
+	context: DrawingContext,
+	objectId: string,
+	tl: Timeline,
+	out: AttributeOutput,
+	starts: Map<Animation, number>
+): Animation[] {
+	/** @branch MakeAnimation[run] */
 	var P = "/tikz/animate/" + tl.attribute;
 	var env = context.env;
+	const placement = env.T;
+	let start = 0;
 	var done = new Set<AnimationOption>();
 	var repeat: Animation["repeat"] = undefined;
 	var restart: Animation["restart"] = undefined;
@@ -867,6 +1070,11 @@ function animation(context: DrawingContext, objectId: string, tl: Timeline, out:
 			switch (o.kind) {
 				case "repeats":
 					repeat = {count: o.count, dur: o.dur, accumulate: o.accumulate};
+					break;
+				case "contour":
+					break;
+				case "snapshot":
+					start = o.start;
 					break;
 				case "freeze":
 					freeze = true;
@@ -942,6 +1150,18 @@ function animation(context: DrawingContext, objectId: string, tl: Timeline, out:
 			});
 		}
 	}
+	// Snake lines have one segment per tooth. A missing tooth grows out of the endpoint.
+	if (env.snaked && out.read === "path") {
+		const size = Math.max(...frames.map(({v}) => (v.kind === "path" ? v.path.length : 0)));
+		for (const f of frames) {
+			if (f.v.kind !== "path") continue;
+			const path = f.v.path.slice();
+			const last = path.at(-1);
+			if (last?.op !== "L") continue;
+			while (path.length < size) path.push(last);
+			f.v = {kind: "path", path};
+		}
+	}
 	// (the key frames of the output: each with the spline into it, the first without one)
 	var keyFrames = frames.flatMap(function (f, i): {t: number; v: AnimationValue; s?: Spline}[] {
 		var prev = frames[i - 1];
@@ -966,7 +1186,17 @@ function animation(context: DrawingContext, objectId: string, tl: Timeline, out:
 				{t: f.t, v: f.v, s: linear}
 			];
 		}
-		return [{t: f.t, v: f.v, s: [prev.out[0], prev.out[1], f.into[0], f.into[1]]}];
+		const [x, y] = prev.out,
+			[u, v] = f.into;
+		if (y < 0 || y > 1 || v < 0 || v > 1) {
+			// SVG limits all four coordinates of keySplines to the unit interval.
+			return splinePieces(x, y, u, v).map(({time, value, s}) => ({
+				t: prev.t + (f.t - prev.t) * time,
+				v: combineValues(prev.v, f.v, {kind: "interpolate", fraction: value}),
+				s
+			}));
+		}
+		return [{t: f.t, v: f.v, s: [x, y, u, v]}];
 	});
 	var times = keyFrames.map((k) => k.t);
 	var values = keyFrames.map((k) => k.v);
@@ -975,7 +1205,7 @@ function animation(context: DrawingContext, objectId: string, tl: Timeline, out:
 	const keys = transform;
 	var T =
 		keys === undefined
-			? env.T
+			? placement
 			: context.group(() =>
 					context.env.bind({transforms: undefined}, function () {
 						Keys.keys(context, keys, "/tikz/");
@@ -993,25 +1223,45 @@ function animation(context: DrawingContext, objectId: string, tl: Timeline, out:
 		canvas = Geometry.identity;
 	} else {
 		// (the transformations are in the coordinates of the object, about its origin or the point of origin)
-		canvas = origin === undefined ? T : {...T, e: origin.x, f: origin.y};
+		canvas = origin === undefined ? T : {...T, e: T.e + origin.x, f: T.f + origin.y};
 	}
 	// (one animation for each attribute of the output, the first with the name: the driver of SVG gives the id to the
 	// first element that it writes, \pgfsys@invalidate@currentid, pgfsys-common-svg.def 870-874)
-	return out.attributes.map((attribute, i) => ({
-		id: i === 0 ? id : undefined,
-		attribute: motion ? "motion" : attribute,
-		times,
-		values,
-		splines,
-		base: tl.attribute === "stage" ? {kind: "visibility", visible: false} : base,
-		begin,
-		end,
-		repeat,
-		restart,
-		freeze,
-		canvas,
-		along
-	}));
+	// A discrete switch of path commands has no common coordinates to add across cycles.
+	const first = values[0];
+	if (
+		repeat?.accumulate &&
+		first?.kind === "path" &&
+		values.some((v) => v.kind === "path" && !sameCommands(first.path, v.path))
+	)
+		repeat = {...repeat, accumulate: false};
+	return out.attributes
+		.map(
+			(attribute, i): Animation => ({
+				id: i === 0 ? id : undefined,
+				attribute: motion ? "motion" : attribute,
+				times,
+				values: values.map((v) => project(attribute, v)),
+				splines,
+				base:
+					tl.attribute === "stage"
+						? {kind: "visibility", visible: false}
+						: !motion && base
+							? project(attribute, base)
+							: undefined,
+				begin,
+				end,
+				repeat,
+				restart,
+				freeze,
+				canvas,
+				along
+			})
+		)
+		.map((a) => {
+			if (start) starts.set(a, start);
+			return a;
+		});
 }
 
 /**
@@ -1036,14 +1286,52 @@ function animationHook(context: DrawingContext, specs: TargetSpecs, kind: Object
 	context.timelines.delete(env.idName);
 	context.timelines.delete("myself");
 	var boxes: Rect[] = [];
+	const starts = new Map<Animation, number>();
 	for (const tl of [...(named ?? []), ...(mine ?? [])]) {
 		const out = ATTRIBUTE_TABLE.find(tl.attribute);
-		var part = out === undefined || out === "none" ? undefined : kind === "node" ? out.node : out.scope;
-		if (out === undefined || out === "none" || part === undefined) continue;
+		var part = out === undefined ? undefined : kind === "node" ? out.node : out.scope;
+		if (out === undefined || part === undefined) continue;
 		// (the animations of a timeline in a group of their own, MakeAnimation: what its options set, such as the
 		// transformation of the path of along, does not reach the object, which the hook runs before it is placed)
-		for (const a of context.group(() => animation(context, id, tl, out))) {
-			specs.animate(part, a);
+		const animations = context.group(function () {
+			const settings = new Set(tl.entries.flatMap((e) => e.options).filter((o) => o.kind === "contour"));
+			const result = makeAnimation(context, id, tl, out, starts);
+			if (out.read === "path" && settings.size) {
+				for (const o of settings) o.apply(context);
+				const {tipsStart, tipsEnd, shortenStart, shortenEnd} = context.env;
+				for (const a of result) specs.contours.set(a, {tips: {tipsStart, tipsEnd, shortenStart, shortenEnd}});
+			}
+			return result;
+		});
+		for (const a of animations) specs.animate(part, a);
+	}
+	const snap = env.snapshot;
+	for (const [part, tracks] of specs.animations) {
+		const output = snap
+			? snapshotTracks(tracks, snap.time, snap.after, starts).flatMap(
+					({source, start, begin, cycles, base}): Animation[] => {
+						const still = {...source, base, times: [], values: [], splines: [], along: undefined};
+						if (source.along && base?.kind === "number") {
+							const {p: current, angle} = motionAt(source.along.path, base.x);
+							const p = cycles
+								? Geometry.add(current, Geometry.mul(cycles, motionAt(source.along.path, 1).p))
+								: current;
+							const position: Animation = {...still, attribute: "translate", base: {kind: "point", p}};
+							return source.along.rotate
+								? [position, {...still, id: undefined, attribute: "rotate", base: {kind: "number", x: angle}}]
+								: [position];
+						}
+						if (!base) return [];
+						if (base.kind === "path") {
+							const frame = Number.isFinite(begin) ? {source, ...snap, start} : undefined;
+							specs.contours.set(still, {...specs.contours.get(source), frame});
+						}
+						return [still];
+					}
+				)
+			: tracks;
+		specs.animations.set(part, output);
+		for (const a of output) {
 			var box = shiftBox(a);
 			if (box !== undefined) boxes.push(box);
 		}
@@ -1054,16 +1342,17 @@ function animationHook(context: DrawingContext, specs: TargetSpecs, kind: Object
 addIdHook(animationHook);
 
 /**
- * The range of the shifts of an animation of a shift or a motion in the coordinates of the picture (its values, or
+ * ShiftBox(a): the range of a shift or a motion in the coordinates of the picture (its values, or
  * the points of its path, in the linear part of the transformation of its canvas: \pgf@animation@check@translate,
  * pgfmoduleanimations.code.tex 1254-1291); undefined for the other attributes.
  */
+/** @spec ShiftBox */
 function shiftBox(a: Animation): Rect | undefined {
 	var points =
 		a.attribute === "motion"
 			? (a.along?.path ?? []).flatMap((s) => Geometry.segmentPoints(s))
 			: a.attribute === "translate"
-				? a.values.flatMap((v) => (v.kind === "point" ? [v.p] : []))
+				? [...a.values, a.base].flatMap((v) => (v?.kind === "point" ? [v.p] : []))
 				: [];
 	var L = Geometry.linear(a.canvas ?? Geometry.identity);
 	return points.reduce<Rect | undefined>((r, p) => Geometry.extend(r, Geometry.apply(L, p)), undefined);

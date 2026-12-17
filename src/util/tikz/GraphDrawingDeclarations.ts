@@ -23,6 +23,7 @@
  *    tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Distances.lua
  *    tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Orientation.lua
  *    tex/generic/pgf/graphdrawing/lua/pgf/gd/control/Anchoring.lua
+ *    tex/generic/pgf/graphdrawing/lua/pgf/gd/control/NodeAnchors.lua
  *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors,
  *    used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
@@ -49,9 +50,10 @@ export type Orientation = "upward" | "upward swapped" | "fixed" | "free";
 
 /**
  * The types of the parameters of graph drawing (the types of declare, InterfaceCore.lua 159-186): a length, a
- * direction (a direction name or an angle), a coordinate, and a coordinate of the canvas.
+ * direction (a direction name or an angle), a coordinate, and a coordinate of the canvas; and an anchor, which graph
+ * drawing declares as a string whose text is the name of an anchor or an angle (NodeAnchors.lua 45-93).
  */
-export type GdType = "length" | "direction" | "coordinate" | "canvas coordinate";
+export type GdType = "length" | "direction" | "coordinate" | "canvas coordinate" | "anchor";
 
 /**
  * A declaration: a layout key, with its algorithm and the orientation of its places, or a parameter, with its type and
@@ -69,7 +71,10 @@ export const GD_DECLARATIONS = {
 	"grow": {type: "direction", initial: undefined}, // (Orientation.lua 307-309)
 	"grow'": {type: "direction", initial: undefined}, // (Orientation.lua 386-388)
 	"desired at": {type: "coordinate", initial: undefined}, // (Anchoring.lua 68-70)
-	"anchor at": {type: "canvas coordinate", initial: "(0pt,0pt)"} // (Anchoring.lua 83-86)
+	"anchor at": {type: "canvas coordinate", initial: "(0pt,0pt)"}, // (Anchoring.lua 83-86)
+	// (the initial value of both is the empty string, no anchor: NodeAnchors.lua 45-48, 87-90)
+	"tail anchor": {type: "anchor", initial: undefined},
+	"head anchor": {type: "anchor", initial: undefined}
 } as const satisfies Record<string, GdDeclaration>;
 
 type Declarations = typeof GD_DECLARATIONS;

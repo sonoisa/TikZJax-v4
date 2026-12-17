@@ -40,12 +40,12 @@
 // decorations and the shadows, the decoration of a path (decorate), and the codes that the decorations run.
 
 import {constantSpan, lexTeX} from "../../../input/tikz/TexInput.js";
-import {error, notRight, reportMacroProblem} from "../../../core/tikz/TikzError.js";
+import {error, reportMacroProblem} from "../../../core/tikz/TikzError.js";
 import {AST, isMissing} from "../../../input/tikz/TikzNodes.js";
 import type {NoValue} from "../../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../../input/tikz/TikzParser.js";
 import {Degrees, TikzUtil} from "../../../util/tikz/TikzUtil.js";
-import type {UserText} from "../../../util/tikz/TikzUtil.js";
+import type {NameText, UserText} from "../../../util/tikz/TikzUtil.js";
 import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {Point, Transform} from "../../../util/tikz/Geometry.js";
 import {Env, Code} from "../Env.js";
@@ -259,7 +259,8 @@ export function decorationCode(
 	context.group(function () {
 		context.env.T = T;
 		setup(context.env);
-		runUserStatements(context, c.span);
+		// (each run of the code is a level of the evaluation: Nested)
+		context.evaluation.nested(() => runUserStatements(context, c.span));
 	});
 }
 
@@ -313,7 +314,7 @@ function markCode(context: DrawingContext, c: AST.Text<UserText>, T: Transform, 
  */
 function markConnectionOf(
 	context: DrawingContext,
-	n: string
+	n: NameText
 ): ((T: Transform) => {left: Point; right: Point}) | undefined {
 	return n === ""
 		? undefined
@@ -328,7 +329,7 @@ function markConnectionOf(
  * pgflibrarydecorations.markings.code.tex 171-177).
  */
 /** @spec MarkConnection */
-function markConnection(context: DrawingContext, n: string, T: Transform): {left: Point; right: Point} {
+function markConnection(context: DrawingContext, n: NameText, T: Transform): {left: Point; right: Point} {
 	/** @branch MarkConnection[run] */
 	var ends = {left: Geometry.origin, right: Geometry.origin};
 	var N = findNodeAsWritten(context, n).node;
@@ -554,8 +555,7 @@ function decorateWith(
 			return shapeBackground(context);
 		},
 		textItems: function () {
-			// (the color is read before the text, so that the name of a macro of the color is not in use while the
-			// text is read; the text uses it in the scope of its own macros: ReadOperand, section 20)
+			// (the color is read before the text, and the text uses the tree read: ReadOperand, section 20)
 			var color = readOperand(context, env.decoTextColor);
 			return withReadValue(context, env.decoText, (t) => t.textAlongPath(context, env.decoTextDelimiters, color));
 		},
@@ -578,15 +578,15 @@ function decorateWith(
 			inputSegmentCode(context, kind, points);
 		},
 		marks: env.decoMarks.map(function (mark): DecorationMark {
-			return withReadValue(context, mark, function (m, resume): DecorationMark {
+			return withReadValue(context, mark, function (m): DecorationMark {
 				return {
 					between: m.kind === "between positions",
 					positions: m.positions.toArray().map(function (e) {
 						return withReadValue(context, e, (x) => x.value(context));
 					}),
 					code: function (U, info) {
-						// (the code of the mark, in the scope of the macros of the value of mark again)
-						resume(() => markCode(context, m.code, U, info));
+						// (the code of the mark, run where the mark is put)
+						markCode(context, m.code, U, info);
 					}
 				};
 			});
@@ -624,7 +624,7 @@ function decorateWith(
  * evenly spread (kind count), the AST of <amount-and-keyword> that the key keeps, read here (a written value or a whole
  * macro is read now: F⟦v⟧ of section 20); undefined for the empty value (\pgf@lib@shapedecoration@setkeyword,
  * pgflibrarydecorations.shapes.code.tex 227, 231-241, 454-464). The amount is a length (kind dimension) or an integer
- * (kind count: another number is NotRight); the keyword is the name after the comma (Name; a part with a macro is
+ * (kind count: IntegerValue); the keyword is the name after the comma (Name; a part with a macro is
  * read here, section 38, issue-variable-value). TikZ reads the amount by an assignment of TeX (section 38,
  * issue-tex-number-syntax).
  */
@@ -644,11 +644,7 @@ function amountAndKeyword(
 		var a =
 			kind === "dimension"
 				? /** @branch AmountAndKeyword[if kind が寸法] */ Read.length(context, aw.a)
-				: /** @branch AmountAndKeyword[else of if kind が寸法] */ Read.number(context, aw.a);
-		if (kind === "count" && !Number.isInteger(a)) {
-			/** @branch AmountAndKeyword[if kind が整数 and a が整数でない] */
-			throw notRight(P, TikzUtil.num(a));
-		}
+				: /** @branch AmountAndKeyword[else of if kind が寸法] */ Read.integerValue(context, P, aw.a);
 		return {amount: a, keyword: aw.w.isSome() ? Read.name(context, aw.w.get) : ""};
 	});
 }
@@ -700,37 +696,39 @@ augment(AST.Path.Decorate, {
 			elems = this.elems;
 		// (the options and the body are in groups that let the saved position, the waiting move and the border out, as
 		// a scope of the path: \tikz@lib@decoration, tikzlibrarydecorations.code.tex 82-96; TikZ 3.1.12 continues from
-		// the end of the body)
-		pathScope(context, function () {
-			Keys.styledOptions(context, [], opts);
-			var path = context.pathEnv;
-			var k = path.segs.length;
-			var c0 = cur(context);
-			var start0 = path.start;
-			groupElements(context, elems);
-			var body = path.segs.slice(k),
-				sub = body;
-			path.segs = path.segs.slice(0, k);
-			// (the decorated path begins with a move at the current point when the path is empty before it:
-			// tikzlibrarydecorations.code.tex 117-119; its moves are those of the output. Otherwise a body that does
-			// not begin with a move goes on from the end of the path, and its cycle before its first move closes to the
-			// last move of the path, which the soft path keeps (\pgfsyssoftpath@lastmoveto, pgfsyssoftpath.code.tex
-			// 179-181; pgfmoduledecorations.code.tex 1609-1617))
-			if (k === 0 && (sub.length === 0 || sub[0].op !== "M")) {
-				/** @branch Path⟦w'decorate' opts '{' elems '}'⟧[if k = 0 and sub が move で始まらない] */
-				sub = ([{op: "M", p: c0}] as PathPiece[]).concat(sub);
-			}
-			// (no decoration leaves the body in the path as it is, with its marks: \tikz@enddecoration ignores it,
-			// tikzlibrarydecorations.code.tex 124-125)
-			if (
-				!decorate(context, sub, c0, start0 ?? c0, function (x) {
-					emitCanvas(context, x);
-				})
-			) {
-				/** @branch Path⟦w'decorate' opts '{' elems '}'⟧[if not Decorate(sub, c0, s0 ?? c0, λ x: EmitCanvas(x))] */
-				path.segs = path.segs.concat(body);
-			}
-		});
+		// the end of the body). The whole element is a level of the evaluation (Nested)
+		context.evaluation.nested(() =>
+			pathScope(context, function () {
+				Keys.styledOptions(context, [], opts);
+				var path = context.pathEnv;
+				var k = path.segs.length;
+				var c0 = cur(context);
+				var start0 = path.start;
+				groupElements(context, elems);
+				var body = path.segs.slice(k),
+					sub = body;
+				path.segs = path.segs.slice(0, k);
+				// (the decorated path begins with a move at the current point when the path is empty before it:
+				// tikzlibrarydecorations.code.tex 117-119; its moves are those of the output. Otherwise a body that does
+				// not begin with a move goes on from the end of the path, and its cycle before its first move closes to the
+				// last move of the path, which the soft path keeps (\pgfsyssoftpath@lastmoveto, pgfsyssoftpath.code.tex
+				// 179-181; pgfmoduledecorations.code.tex 1609-1617))
+				if (k === 0 && (sub.length === 0 || sub[0].op !== "M")) {
+					/** @branch Path⟦w'decorate' opts '{' elems '}'⟧[if k = 0 and sub が move で始まらない] */
+					sub = ([{op: "M", p: c0}] as PathPiece[]).concat(sub);
+				}
+				// (no decoration leaves the body in the path as it is, with its marks: \tikz@enddecoration ignores it,
+				// tikzlibrarydecorations.code.tex 124-125)
+				if (
+					!decorate(context, sub, c0, start0 ?? c0, function (x) {
+						emitCanvas(context, x);
+					})
+				) {
+					/** @branch Path⟦w'decorate' opts '{' elems '}'⟧[if not Decorate(sub, c0, s0 ?? c0, λ x: EmitCanvas(x))] */
+					path.segs = path.segs.concat(body);
+				}
+			})
+		);
 	}
 });
 
@@ -982,8 +980,8 @@ Keys.define("/pgf/decoration/transform", function (c, v) {
 	c.env.decoTransform = v;
 });
 
-// (the shadow keys only keep their values, which the style general shadow reads by \pgfkeysvalueof (Keys.embeddedStyles,
-// tikzlibraryshadows.code.tex 17-34); the keys of decorations keep fields of Λ because TikZJax's procedures of the
+// (the shadow keys only keep their values, which GeneralShadow (Shadows.ts) reads by \pgfkeysvalueof in the transform of
+// its preaction (tikzlibraryshadows.code.tex 17-34); the keys of decorations keep fields of Λ because TikZJax's procedures of the
 // decorations read them)
 (["/tikz/shadow scale", "/tikz/shadow xshift", "/tikz/shadow yshift"] as const).forEach(function (k) {
 	Keys.define(k, function () {

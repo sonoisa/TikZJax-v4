@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§41　Angle Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§41　Angle Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=569">PGF/TikZ 3.1.12 · PDF p. 569</a></header>
+<nav><a href="index.html#section.41">目次</a> <a href="section-040.html">← §40　Three Dimensional Drawing Library</a> <a href="section-043.html">§43　Automata Drawing Library →</a></nav>
+<p>6 組　掲載ページ</p>
+<nav class="pages"><a href="#p569">569</a><a href="#p570">570</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p569"><a href="../../references/pgfmanual-3.1.12.pdf#page=569">PDF p. 569</a></div>
+<article id="p569-ex-1">
+<h2><a href="#p569-ex-1">p. 569 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles}
+\tikz \draw (2,0) coordinate (A) -- (0,0) coordinate (B)
+         -- (-1,-1) coordinate (C)
+           pic [fill=black!50]                      {angle = A--B--C}
+           pic [draw,-&gt;,red,thick,angle radius=1cm] {angle = C--B--A};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=569">原図（PDF p. 569）</a></h3>
+<img width="123" alt="PDF p. 569 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALgAAABoCAIAAADNb62/AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAKXklEQVR4nO2dC1AV1xmAAVHz6GgJKARFULRFkSIB8RWI00QzjZ1OTUwyyZROm1pNbaJNxaZN4giCD3xTQMHIVYFGMFzkJUTloZTL07apOg0RGyFIBgSJwN737qb/evGRSmDvvXv33917/vnGweWy+589391zzt6z57qYzT063TUCYQRYVu+i17dR1EUCYQQYZpCIQhgdIgqBF0QUAi+IKAReyEyUW7fqW1rOaDTq0tLjanVmTs4hlSoF/oWfYQtsh9/29TWg56k85CHKtWsVxcXHDh7ct4VfwCvh9VevnhscbEZPXhlIWpTe3voLF04eOLCLpx8Px/79SVVVeT09dehlkTsSFQWaj/Ly7ISErTYr8mAkJm6FvZEmyR4kJwo0FvX1BTt3bhNEkQdj167tsGfSGNmGtETp7q49ejRVcEUeDJUqtaurFr2kskNConz22ZmkpO0OtcQScLm6cqUcvbzyQiqiNDUVxsfHiWCJJeLitjQ2nkIvtYyQhCh1dQVx4klyP2pqPkavALmAL0pjYyGCI3ejoYFcV3iBLMqlS2VxKBeTuwEHv3y5DL0apA+mKJ2dNTt2JCJaYgnIATJBrwmJgybK4GBzRsYBbEmGIj19/8AAub8yEmiiVFXlYuvxraiuzkOvDCmDI0p3d21iojC354WKbdsSICv0+pAsOKKcOqXCFmOYUKsz0etDsiCI8tVXNWLeW+MfMP7q6LiAXiXSBEGUkpLj2Ep8ZxQXH0OvEmkitij9/U1JScJ/MixUbN+eQGYjSEKUTz8txZZhlGhuLkKvFQkitih5eR9imzBKnDiRgV4rEkRsUXbv3oFtwigBrQ+5+YYsSnt7NbYGvOKLLyrRK0ZqiCoK7gfF/EOjUaNXjNQQVZTTp7OxHeAVRUVkkIwqykcfpWM7wCuysw+iV4zUEFWUzMwUbAd4xaFD+9ArRmqIKkpq6l5sB3hFSsoe9IqRGqKKAhUgbI1u3Lhx3ryQkJDZwhIWNnfp0khhWRYdERMZIvhuHcHLLz+vKFHAkoAAv/z8ZPR3Gx/Mq5az48Zqr8p12qWoohw+nOycluhqslhXl29cXExvvIiejG2IKkpOziFBLImNjZWRJdqWUsbPh3Ufw451Z11cDIfj0VOyAVFFKSo65myW6D/ez0z2ZN3c6NAgxncSMycQXDG99TrV/Xf03KxCVFE0GrWzWNJeYUj+Cx0RDM0N4+OlK06jn5pDh/6QaqswP78ENrJe3zduiNHV5uCnyg9RRfn887N2WjJ9+jQZWEJdNK15hVPE29P4/lqq8zx3ov18zD9eYPmtPncvHRUOlxbWY4JcLi2iinL7dmNCQrwd15JparUMLOHoqdWdP0YNNA3991YdtD7/15PV/qdE+2/ZPKco9jQDlcqWVS1kZslDaP+lhguMccs69ExsRmxRamvzbbLET76WAPrCFBBFn7cXPRObEVuUmzc1Vk3BV4AlgGHHOyCK9oqMJ1kizMLnfzfF0nuVuyWA+dWfsN97jJLzqmAIovAc+yjGEu4s+/vSi0LR07CrCChPCh458lfnsYS6fo7ryW6Iwc/EDnBEaWk5M7IlM2b4K8QS6Mlm7eB6siflPccFbTWD3NzDzmAJYIr5GTvWneqS9xIsaKJ0d2sefmTwjiUBSrKEO8VPTqKXhKGnYW8pEFdcuny5TPGW6Or+xnVQNv8OPRM7QV7Draws+8EWp6BAUZYAxk1vcHdQ/pmPnomdIIsyONiclXUQLAkMDFCeJdz5nT6FCZqOnoYABUFfPrS1tTwoaKYiLdFVqrh2J3E9eib2gyxKW1tFRERwYWEK+olwBKZf/Zx1c9O2KmE5dUxRlG0J1V7Bjh9n/ukz+JkIAZooYMn8+XMVawl0YxPXQ7ujK0lDz0QQcEQBSyIjQxRsCdVTy0z2VEY31gKCKMq3hLpo2B3L3bb/UJYT7odFbFHa25VvCXWzlvH2ZAL9qNvKWQ5O5IV0nMCSu70T/fHt6JkIiHiiOIkl1PVz7ITH6bDZ92dWKwKRRAFLFiz4UVFRKnqBHY3p9RXcYOfsEfRMhEUMUZzHEl2linVxMa98Fj0TwXG4KF9+WekkllC9GmbmNPaJidD64CcjNI4VxYksgT7shhhodAzpW9AzcQQOFMWpLNGVZ3CNzopoWU+1HwFHiQKWLFwY6iSWaP/7CePtyXp5UNfPoifjIBwiCliyaJGzWEL11dMRwaybm+70IfxkHIbwonR0VDmRJXfmEnBdkz2b0DNxKAKL4myWGOPf4hbceu0F9EwcjZCiOJsl+swE6MDS0RHQ+qAn42gEEwUsWbx4nhNZkpPEjnVn5gRa1slRPMKIApZsnTmt8c+r0csjDvq8vaz7GMbPR77LgVqLAKLcuFEdtTB0YKo3vMMMGXHoRXI0+uwk9pHxzCx/ZUyG5Ym9ooAl0OIUF6fBe4uZzS15aNz6NnqpHIdhdyyMhKHFcSpLKDtFuWfJ0JaOKnpJGDcKWP0S9bVy5uwM0d9oWcKPDg+m2irw8xEX20UBS5YsCbtviYVbdeZVy+Fsmp9bRLUr6GzeXfbTvPI5qleDn4/o2CjK8JZYGGw2xv2euz5P8VbGtAxdpYrx92VdXbnV+hT6Uc6o2CJKZ+d5sKRkxAcR9AXJ7BMT2TFjjDAUkm8zdLsB5IBSsB4TZL1Un/1YLQofSyxA95aOCuca9bDZ2qZc9KJai7bhhGXpaTo6QnvtE/R8cLFOFP6WDNHfaExczz46nnUfY/zDL2WzmExXDWTLXUjGjzNs26Cw2a+2YYUoYMnTTz9lhSV30V4qNC9fbFny23Bws6TP+0ATZAh5cv3WZYtltLK0o+Eris2W3EN/ch8zYyqny5xAfdZOyeky0ARZMbMDuQxnTNWf2IOfkpTgJYr9lgzRV2/Yu4n18uAqI2g6N2tQCo9Ifd0AmUA+d770wsOw70/O8CGftYwuClgSFRVeWircN7x21Rh2bWR8J3O6PDnJ+O5vtJcLUQoPLYvx/bVDmUz2NOx8Rza9KNEZRRThLbnH7QZD2mY65Afc+9jVlV48z7DvXW1LqQhl1raWc1+mExUOx+UGNXNnGVI/kPEYXhRGEsWBljyA7sJx07rXLO0RN71jXpDxgzd11cdgxCTkgfob4UDGLevo8GA4Cncsz4mmta/oqo6i14Es+E5RxLHkPn31+qJU05uvMn4+31gq8rFH6KWR0DToVYnaf+RbfeO8V6NtPgl/a3xvDewHhuiW3TL+vqbfrtIVp5GOiFUML4rYlnwbbWOuIemP5hXRjI+XpXY5b9zcYDBCLwo1v7jM9OuVxg0xYIBx69tDvLfGtP4XsN288ll4DRMwBV5/729hP+YXoqFjBHtGP+MyZXhRLl0qLCtLR0+OuvMkhD7/AHhjWv0SHR3BzPKHK809Ax6GffxReA39zHy4bIAZenUy7AG9FAoAf1VIG7lRrb1aBsOlIVrLYQt+VspFtqIQxIWIQuAFEYXACyIKgRdEFAIviCgEXhBRCLwgohB4QUQh8IKIQuAFJ4rZ3KPTXSMQRoBl9f8DCifbTBtmbMMAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p569-ex-2">
+<h2><a href="#p569-ex-2">p. 569 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles}
+\tikz \draw [line width=2mm]
+      (2,0) coordinate (A) -- (0,0) coordinate (B)
+   -- (1,1) coordinate (C)
+     pic [draw=blue, fill=blue!50, angle radius=1cm] {angle};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=569">原図（PDF p. 569）</a></h3>
+<img width="92" alt="PDF p. 569 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIoAAABRCAIAAACCHKnfAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEf0lEQVR4nO3ay0tUURzA8R/ZQwhqemxkImyiaKktgiBBapUYFQURPcyyYErzkTUZ6tSUmmUaEW1a1qIWEfUPuBCih0WLCnoaSJkWlJOVj+5Mpw5EknfOuXec+/udc8+P7x9w+H1m7ty5M2BZQ8PDvSaCJRIjMDY2MDTUbSKYZX01PHQzPKQzPKQzPKQzPKQzPKTTgaexMXzlSiv6MTKR8jwNDWEAmDo1S0shtXm4DR8thRTmYdc0GD/6CanK87/NX6GrV/URUpLHzkY/IfV4otH9KWw0E1KMR8ZGJyGVeI4fPyBpw2fXrg3oZ/YLj1ObbduKBwfvoR/bFzz+tFGD58SJcn/aKMDjZxvqPLFYhZ9tSPM4tdm+fZ1mNnR5jA1dnpMn7Wxm+cqGIo+9zU6APoAl/rEhx3Pq1EEbm1IACyAJ0AuwwCc2tHjsbfYCJP7Y8F4AzPeDDSEee5vweBte59atG+Px++jH9gVPU1OljU35RDa/KynBf0n5gsfeptrOhnfpUg/6+jTnaW6usrGpTQHDmzHD6up6hr5BbXnsbcqENryFC4ffvXuEvkQNeext2AQB3kgKlZR8RF+ibjwtLdX2NnwWAwzICSWuXXuJvkd9eCRs+KwA+CYjlJMzMjDwEH2VOvCcPi1pw2dT6pu3v4XDH9BXqTyPQxvIyystLLRkeKZMSTx48AR9mwrzuLBpbLQaGpKhkNQ9wpo1X9C3qSpPa2uNc5tENJpk1dYmZ86UErp9+zn6QtXjSceGt3mzFE9+/hD6QhXjSd+Gt2yZlNDNmy/Qd6oMz2TZsKqqktOmiXkKCuLoO1WDZxJteIWFUm+gzk59HsRliufMmUOObPLzd6e2YR07lgwExDxbtnxCXytpnkzY8NavF/NMn2719DxG3yxRnszZsOrrk3PmiIVisV70zVLkOXu2NnM2vOJiMU8o9AN9s+R4PLBh1dUls7PFQnfuPEVfLiGetrbDHtjwVq4U80Qi79GXS4XHuc0e1zasigoxz9KlOlzfJoHHYxteMCgW6u5W/hl2ujznziHYsIqKxDwdHW/R94vJg2XDqqkR8xQVfUbfLxpPe/sRLBteTo6AZ+7csXgcf8UIPOg2rFWrxG8g1X9CdcPj1Gb58rJJt2GVlop5Ll9+g75iT3na2yMUbKJ/npBmZQl49u3rR1+xdzx0bCQ/flavHkRfsUc8HR1HSdmw8vIEPMHgCPqKveAhaMNau1b88dPfr/CfsKV4nNvs9cCGtWOH5jdvYp7z5+to2rAqK8U8N24o/OcQAY9TGzaBQG4gsMibZs8OAfxMzTNvXnVubpBgkcietHhc2GBMn+gN5OzXW8+mrGyTex5FbNi8EvE0Y59w4nHP4/T7DercFfG0YJ9w4nHJo5QNmy4RzwXsE048bnic/kZAYK4DvP4ndq3rHh/RV5tjHgVtFB5nPE7/Z2MmzXHAY2y8H1metrYY9lH9OLI8ZlBGlqepqT4WqzB53K1bF11+LTURyfCQzvCQzvCQzvCQ7jePZX0fHe0zESyRGP0FLEyzEWlbMFoAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p569-ex-3">
+<h2><a href="#p569-ex-3">p. 569 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles,quotes}
+\tikz \draw (2,0) coordinate (A) -- (0,0) coordinate (B)
+         -- (1,1) coordinate (C)
+  pic ["$\alpha$", draw, -&gt;] {angle};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=569">原図（PDF p. 569）</a></h3>
+<img width="85" alt="PDF p. 569 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAH8AAABLCAIAAADWNM//AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD+ElEQVR4nO3bS0hUURjA8dmkixLdtXDRoqcZvtJ8jIb4DITAFJeCYpmLIkUERa3M1EEiCwWf42uRYGaZqFNKakLjA3HwMQvFUfAt+Bo3kY8+OTBcZkYddfA7954D/8X1OA73+3m55yqMbGdnY2dnjXf+7e//k21va7a3h3jn3+6unutzfSbj+lyf1cStv7TUu7nZj34aLOovLvbI5e4qVQX6mTCnT+hLS1+inwlz+tKgF6W+ZOjFpy8lepHpS4xeTPqEvqzsFfqZMKcvSXpx6AO9v7+H9OhFoC9hetr1pU1Ptb7k6enVJ/Tl5a/Rz4Q5fUboadRnh546fabo6dJfWuplip4ifUJfUcEQPS36bNJToc8sPb4+y/TI+ozTY+pzejR9Ql9ZmYM+P3P6QB8QcJfTI+hzejR9To+mz+nR9Al9VdUb9IGp6jz0OT2aPqdH0+f0aPrLy785PY4+p0fT5/Ro+oReqcxFn43+rKwP9L6+bnl5LwwrGk1zQkJUc/NH9FEpzJr65KqPi4u0sbng5nYLcna+Fh4ub2h4p9cPoo9KYVbTN9xwZmY6r1+/EhFxX9Sf5RSTvtG93sfHNSPjSXr6Y/TxKM8K+oS+uvot+XJ9XQ36W1sDsNjVpUSfkObOqm9ED3V0lMfHP4IDrbbVy+vO2tof9CGp7Uz6pvRQdHQY/ALIcX5+cm7uc/Qhqe30+mbpIYUixXC8saF2db05P9+NPiednVL/MHrTioszs7OT0Oeks9PoW04PwX3fyenq6mof+qgUdmJ9Ql9Tc0A/Pa2CO3tOzrPExJi6uvzDfiQrK6m2Ng99VAo7mb6Qvq2t1MPj9tBQI/lWUJB3UVE6OTb6sNXo6NeQEF/0USnsBPorK30GekC3tbURPs7D1e3gYKfXD46MfDH8Ggx5ejovLvagT0tbluoL6YlmYOA94Qva28tkMtnExHfYY02hU1PjGhvfo09LWxbpG9FrNM0AbXSBDw9/hsWSkizYCUzfQaWqgL0BfVraOl6f0Au3TaUyF6DV6k/Cl42Pt8BiaKgfPOObvglsGP7+HujT0tYx+qb0UH29AqB1uh/CxcnJdlg84vYCNyv0aWnrKH2z9NDsbKe9/SUh9Nzcr7S0eDu7i7C4udk/NvbN9N1gn+Abr6X6h9GTWlpKwsL8mpo+wGO+QpFSWJgKry8oSI6NfZiZ+dSsfkzMg4GBBvSBqcq8/tH0pK2tAdhpdbqfwsWpqY6FBfP/1UlIiOrurkEfmKrM6AO9XO7u6Hg5MjLYirm43AgO9rbue4oouPgs0ofnE/jrlGfdtNpWi/R55xbX5/qsxvW5Pqtxfa7Palyf67Pagf7e3l8eSvv7e/8B25OnC35BUcQAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p569-ex-4">
+<h2><a href="#p569-ex-4">p. 569 · 例 4</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles,quotes}
+\tikz \draw (2,0) coordinate (A) -- (0,0) coordinate (B)
+         -- (1,1) coordinate (C)
+  pic ["$\alpha$", draw, angle eccentricity=1] {angle};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=569">原図（PDF p. 569）</a></h3>
+<img width="85" alt="PDF p. 569 の原図（例 4）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAH8AAABHCAIAAACh9g+EAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADi0lEQVR4nO3c3UtTcRjA8f0HXQwkiJWpjGkZwlK0UgzmdJVSCSoqpCJ4IVpY2YteiKCkm6/gRVEXGWhQiOmFkkaK5tJETL1XRL1QJ+pWVx7WUz8SqTk3d9jznPP7wZdxzkHceT4ezws4NZLk3NvbFQU/t3tP43J9d7mmRcEPjnuhL/S5TOgLfV5Ttr7DMeF0fkPfDR71Nze/mEwJAwPP0feEO31G39h4H31PuNNXB70i9VVDrzx9NdErTF9l9ErSZ/RW6wP0PeFOX5X0ytAH+pSUS+qjV4C+iump66ubnrS+6unp6jN6m+0h+p5wp88JPUV9fujJ6XNFT0vf4Zjgip6QPqNvauKInoo+n/Qk9Lmlx9fnmR5Zn3N6TH1Bj6bP6JubK9Hn504f6M1mQY+hL+jR9AU9mr6gR9P/S/8IfWBSBUNf0KPpC3o0fUGPpr+1ZRf0OPqCHk1f0KPpM/qWlsfos9FPZn2gj4+/0NCgnj/yVow+O+qLim5bLImwjD4b/WTTP3jCgTN+Xt4N9NnoJ4/+/+f60tJcNX3IhK4+0KemXm5tfXJwIzxnxcVF2+1d6BNSLlB9j/Ss+fneyMiw6uqSqqoS+FVYXPyIPi21AtL3Qr+xMZ6fnx4be57d/wwPvwoNPbW+Pg7Lg4MvFhY+oE9OoePre6GHcnKumUwJwB0VFb62NgJb9Poz7EpQVpa3uzuFPjmFjqnvnb6np02j0QwNvYRluBTX1pbBQmKiEW6ElpaG6+ruoo9NpOPoe6eHsrLSQkK07L+HwBdHR+vhNTPTDD+Aioo7Kyuf0ccmkt/6jL6t7VB6KDxcl56evL8K4l1d1tzc61rtie5uG/rMdPJP3xd6yGAIKy7O3F+dmXmfkXG1oOBmTIwBfWBS+aHvIz1UWVn0D3RExOmkpIts4+xsD/rYRPJVH+jT0q74Qu/6c7sJ9zw1NaV9fR3t7U9hAVY7O58ZDGfhtb7+HvrYRPJJ3y/6/eDqOj39bnv7Kyz393eUl+fv7EzOzfWiz0yno/UZPRzCgbzN8vInuOFBn5ZaR+jLQs+Cpy30aanlTV9Geig5OW51dQR9YFIdqi8vPZSdbZmcfIs+MKk868tOD8ETwOjoa/SBSeVBn93X63QnCwtvyZjReA6eueT9ngoKHvh90oez89jYG5G8eTzr4n9ilOeEvtDnNaEv9Hntt74k/ZSkH6Lg53ZLvwBxoGJjJHkHcwAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p569-ex-5">
+<h2><a href="#p569-ex-5">p. 569 · 例 5</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles,quotes}
+\tikz {
+  \draw (2,0) coordinate (A) -- (0,0) coordinate (B)
+     -- (1,1) coordinate (C)
+      pic (alpha) ["$\alpha$", draw] {angle};
+
+  \draw (alpha) circle [radius=5pt];
+}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=569">原図（PDF p. 569）</a></h3>
+<img width="85" alt="PDF p. 569 の原図（例 5）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAH8AAABLCAIAAADWNM//AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAFTklEQVR4nO3be0xTVxwH8P41/9iIJsviyIwzS3wwQkXLZCPhIY8uEp2lgG4aQaZAxTEpI2wIrVUI2JAVGAMkmcQKjsn7JWxshDHLeGokPhONRGPU4CM8uv1Fw37xJHc3PCsh/M695yRfktvDveT+Pj2953dbqnA4/nU4/uFZ/kxNORR2+5DdPsiz/HE4Jrg+12cyXJ/rsxpp64+N9aGfA6P6o6O9Gk1gW1sp+pkwp0/ojx+PQz8T5vTlQS9JfdnQS09fTvQS05cZvZT0CX16ejz6mTCnL0t6aegDfVhYkPzoJaAvY3ra9eVNT7W+7Onp1Sf0GRk69DNhTp8Rehr12aGnTp8perr0x8b6mKKnSJ/QGwxH0M+EOX026anQZ5YeX59lemR9xukx9Tk9mj6hNxqZpsfRf0UfzOkR9Dk9mj6nR9Pn9Gj6hP7EiQT0gqnKcuhzejR9To+mz+nR9Dk9mj7Qa7UhnB5Bn9Oj6RN6k+koem30Z4n1gT44+JP0dPn8k7dk9Mms12qDQ0P9Xr7sQa+N/iyZvviCc+pU4sGDGvTa6M/S6M+81kdH7y4sTEcvj/IsUn98vL+2tgAm+JYtbkrlhlWrXFxd31Grfczm5OHhdtjhxYu/VSr3gYEq9AppzmL0W1qKPT036XR7u7srnj/vDg9Xnzz5FYzfu/drUZFh8+aNKSkxIyM2oPfx8ZT618np0k9Li92+fRtA219dcAR6IfCysFi+hafn5s2m5ORoiyUVvUhq83r6en1UXNyeiYmBueiF2GwV8ARcv94ALwV4HaDXSWdeQ7+qyrJrV4Az9CTNzUV+fl5m8zfZ2UnoddIZZ/WfPbN5eGwgK6oz9CQJCV+UlBhh+o+O9qKXSmGc1QdE8jVlQg8dPWzfv/9bTo4etuPj95w/nzPzKFgegD4xcf/Fi9+jl0phnNUPCvr49u0WMX1r65mtWz8cHKwmOwQGeufnp5Ht0lKTcGBEhLqyMlejCUQvlcI4pQ/XDZjCYnpAX7HijY6OMmEfqzUbun5YFa5dqxOeBgj0oHl53ymVG58+/Qu9WtrilP6dOy0wtWEWE3qIl5d7QMA28T5tbaUKheLWrWaj8ciTJ13C+KVLJUlJUceOHWhs/BG9WtrilH5Pz89r1rwr0A8N1QO0eIJDrl6tgUGY6bASiMfb23+KjY1saiqC3h+9WtqysD5ccHbu9F+37j1hpKwsC6B7eyvFu8G9FQyGhPhMa2/q6grg1vfhww5//4/Qq6UtC+gDPVxwMjMTod0UBsvLzQBNuk8hd++2wWB1dd60v2A2J589mwkb69e/j14tbZlPX6CH7cjITy9fLifjDx78sXLlW2LoR486U1O/dHF5EwbhqBs3GoVfwYIBywZswJ2XeD3gmU9fTA+pr/8hJiZM+C1cx9Vqn9raAmjzYXbn5qaMjNhOn9ZHRX2WkaET9AcGqkCfbMPz19//C3rBVGV2/Wn0EGglYfL29f3PNz7eDyvt8PDv4gPh9urx4z+FQ3bs8O3sPEceHj4c3tVlRS+YqsyiT+jXrnXV66PEiY7evXr12wkJn08bnyu+vipPz03CQ29vj337Qp08Vn6Z9Y2ZWfShP2luLpo1BoPOze2DCxfMc+0gRKfbC9wNDYUL7slIoPN2Sn/+tLaegRvXigozebNzZqD11GgCYZHgH6wvmMV8tgW9ZmxshErlnpX1NTRC0NLAyJUrNVZrNlyyvL2VNTX56IVJIov/VB26zOJiw6FDWrgXg5sscDeZjnZ3V6CXJKHgf1ed5XB9rs9quD7XZzVcH1sffiYnx3mWP1NTk/8BDFA/L5ooEvQAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p570"><a href="../../references/pgfmanual-3.1.12.pdf#page=570">PDF p. 570</a></div>
+<article id="p570-ex-1">
+<h2><a href="#p570-ex-1">p. 570 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles}
+  \tikz
+    \draw (0,0,0) coordinate (O)
+      (1,0,0) coordinate (A) -- (O)
+      (0,0,1) coordinate (B) -- (O)
+      (0,1,0) coordinate (C) -- (O)
+      pic [fill=gray,angle radius=4mm] {right angle = A--O--B}
+      pic [draw,red,thick,angle eccentricity=.5,pic text=.]
+        {right angle = A--O--C};</code></pre>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=570">原図（PDF p. 570）</a></h3>
+<img width="61" alt="PDF p. 570 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFwAAABcCAIAAABsjUUPAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAB+klEQVR4nO3XO0jDQADG8Yw+EIRSRBdfrU1ThaJutpNDF5fi5N5JnByLD4QuxaWUPgZLB12tkxXsWNHJwa2ggmtScLJtfNBoUNA4VNvkSC6X7/hPN939uIM7TpYfkDZFeeYajWukrd1+AgpQgAIUulFEsVqrnVq+N7pQKpVCLLZq+d6AAhSgAIWKgAIUoAAFKEABChUBBShAAQpQgAIUKgIKUIACFKAABShUBBQTUc5nvW/RZeK1KgUbo9yNuJThIZIN9r9znFxM2BiF+PWRj1NAAQpQgAIUoAAFKEABClDsgvJ4BZRfva6vKQN9zZsToPz0srfRHh9r3p4BRU9AAQpQgAIUoAAFKEABClCAAhQboCSTm263y+OZMBLPTweD/Hcr/qnUqDvKT2onjReJLJmBks/vBAJ8PB7fNTDS6f16/dKEQ2HGSWFAhDCKKiIIthchiZLLbQuCjwERYigsiZBBYUyEAIoq4vczJWIUJZtVRWYYEzGEQkpEkugS0Y/CsIhOlExmi+eZFdGD8iniZVikZxQniPSG4hCRHlBUEZ/P4wSRblHUn97i4lypdFAuHxroyBYiXaGoIuHwgiRdWL5WWlDUV7zTRP5BUUVCoXmnifyF4liRjihfIqJYtXx9FKEUiwnHinREcXhAAQpQgEIapdW6R9oURf4AbssHjQkDC9kAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.41">目次</a> <a href="section-040.html">← §40　Three Dimensional Drawing Library</a> <a href="section-043.html">§43　Automata Drawing Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

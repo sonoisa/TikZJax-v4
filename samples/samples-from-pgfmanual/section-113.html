@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§113　Layered Graphics | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§113　Layered Graphics</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=1194">PGF/TikZ 3.1.12 · PDF p. 1194</a></header>
+<nav><a href="index.html#section.113">目次</a> <a href="section-112.html">← §112　Creating Plots</a> <a href="section-114.html">§114　Shadings →</a></nav>
+<p>1 組　掲載ページ</p>
+<nav class="pages"><a href="#p1195">1195</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p1195"><a href="../../references/pgfmanual-3.1.12.pdf#page=1195">PDF p. 1195</a></div>
+<article id="p1195-ex-1">
+<h2><a href="#p1195-ex-1">p. 1195 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\pgfdeclarelayer{background layer}
+\pgfdeclarelayer{foreground layer}
+\pgfsetlayers{background layer,main,foreground layer}
+\begin{tikzpicture}
+  % On main layer:
+  \fill[blue] (0,0) circle [radius=1cm];
+
+  \begin{pgfonlayer}{background layer}
+    \fill[yellow] (-1,-1) rectangle (1,1);
+  \end{pgfonlayer}
+
+  \begin{pgfonlayer}{foreground layer}
+    \node[white] {foreground};
+  \end{pgfonlayer}
+
+  \begin{pgfonlayer}{background layer}
+    \fill[black] (-.8,-.8) rectangle (.8,.8);
+  \end{pgfonlayer}
+
+  % On main layer again:
+  \fill[blue!50] (-.5,-1) rectangle (.5,1);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1195">原図（PDF p. 1195）</a></h3>
+<img width="85" alt="PDF p. 1195 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.113">目次</a> <a href="section-112.html">← §112　Creating Plots</a> <a href="section-114.html">§114　Shadings →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

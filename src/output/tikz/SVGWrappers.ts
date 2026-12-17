@@ -21,6 +21,7 @@ import type {BBox} from "@mathjax/src/js/util/BBox.js";
 import {TikzMml, TikzSetupMml} from "./TikzMmlNodes.js";
 import {Colors} from "../../util/tikz/Colors.js";
 import type {Canvas, SvgNode, SvgAttributes, TikzWrapper, DrawnText} from "./Graphics.js";
+import {prepareText} from "./Graphics.js";
 import {svgPicturePlacement, svgTextPlacement} from "./Placement.js";
 import {pictureResult, pictureBBox, drawPicture} from "./TikzWrappers.js";
 // (the evaluation methods of the AST)
@@ -44,7 +45,7 @@ export function CreateSVGWrapper<N, T, D>(wrapper: typeof SvgWrapper): ReadonlyM
 		}
 
 		/** Draws the lines of the text in the tree of the elements (section 17 of the AST document, SVG). */
-		drawText(text: DrawnText, target: () => SvgNode, canvas: Canvas): void {
+		drawText(text: DrawnText, target: (linked: boolean) => SvgNode, canvas: Canvas): void {
 			const color = Colors.css(text.color, "table");
 			const placed = svgTextPlacement(text, canvas);
 			const attrs: SvgAttributes = {
@@ -56,10 +57,13 @@ export function CreateSVGWrapper<N, T, D>(wrapper: typeof SvgWrapper): ReadonlyM
 			if (placed.opacity !== undefined) {
 				attrs["fill-opacity"] = placed.opacity;
 			}
-			if (text.latex !== undefined) {
-				attrs["data-latex"] = text.latex;
+			if (placed.strokeOpacity !== undefined) {
+				attrs["stroke-opacity"] = placed.strokeOpacity;
 			}
-			const element = canvas.element(target(), "g", attrs);
+			if (text.latex.kind === "whole") {
+				attrs["data-latex"] = text.latex.code;
+			}
+			const element = this.svgElement("g", attrs);
 			if (color.mix) {
 				canvas.setStyle(element, "color", color.value);
 			} else if (color.value !== "currentColor") {
@@ -71,6 +75,8 @@ export function CreateSVGWrapper<N, T, D>(wrapper: typeof SvgWrapper): ReadonlyM
 				const lg = canvas.element(g, "g", {transform: transform});
 				this.childNodes[line.id].toSVG([lg as N]);
 			}
+			const linked = prepareText(this.adaptor, element as N, text.latex);
+			canvas.element(target(linked), {node: element});
 		}
 	}
 
@@ -108,7 +114,15 @@ export function CreateSVGWrapper<N, T, D>(wrapper: typeof SvgWrapper): ReadonlyM
 				return;
 			}
 			const placed = svgPicturePlacement(result);
+			// (the reference color of the picture: the color of the text where it is put, the mathcolor of MathJax,
+			// written or inherited from an mstyle; MathJax's SVG writes it as fill and stroke, and a picture draws with
+			// currentColor, the CSS color. None for no color of the page, and in a text of a node: section 26, sem-color)
+			const mathcolor = this.node.attributes.get("mathcolor");
+			const color = mathcolor === undefined ? "" : String(mathcolor);
 			drawPicture(this, "svg", result, this.bbox.scale, this.jax.math.start.node, (canvas) => {
+				if (color !== "" && color !== "currentColor") {
+					canvas.setAttribute(canvas.svg, "color", color);
+				}
 				canvas.setAttribute(canvas.svg, "x", placed.x);
 				canvas.setAttribute(canvas.svg, "y", placed.y);
 				canvas.setAttribute(canvas.svg, "width", placed.width);

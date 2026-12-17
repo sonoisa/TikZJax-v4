@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§44　Babel Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§44　Babel Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=577">PGF/TikZ 3.1.12 · PDF p. 577</a></header>
+<nav><a href="index.html#section.44">目次</a> <a href="section-043.html">← §43　Automata Drawing Library</a> <a href="section-045.html">§45　Background Library →</a></nav>
+<p>2 組　掲載ページ</p>
+<nav class="pages"><a href="#p577">577</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p577"><a href="../../references/pgfmanual-3.1.12.pdf#page=577">PDF p. 577</a></div>
+<article id="p577-ex-1">
+<h2><a href="#p577-ex-1">p. 577 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\catcode`\.=\active
+\def.{\o}
+
+\tikz [handle active characters in code]
+  \node [draw, minimum width=3.0cm] {hall. pe.ple};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=577">原図（PDF p. 577）</a></h3>
+<img width="123" alt="PDF p. 577 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p577-ex-2">
+<h2><a href="#p577-ex-2">p. 577 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\catcode`\.=\active
+\def.{\o}
+
+\tikz [handle active characters in code,
+       handle active characters in nodes]
+  \node [draw, label=f..] {hall. pe.ple};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=577">原図（PDF p. 577）</a></h3>
+<img width="88" alt="PDF p. 577 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.44">目次</a> <a href="section-043.html">← §43　Automata Drawing Library</a> <a href="section-045.html">§45　Background Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

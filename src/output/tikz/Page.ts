@@ -55,9 +55,12 @@ export type PageDocument = MathDocument<unknown, unknown, unknown>;
  * A group of \begingroup of MathJax (the begingroup package), as TikZJax saw it open (BeginGroup), with the group
  * around it (none for the outermost: no group, or a group of \begingroupSandbox). MathJax tells it by the table of the
  * user's macros that it has for it (PageNames.group: one at each \begingroup, the one before back at its \endgroup).
+ * origin tells the groups that the same command of a math of the page opens at each compile of the math (the same
+ * object in each of them; none for a group of a convert and for the outermost).
  */
 export interface PageGroup {
 	readonly around: PageGroup | undefined;
+	readonly origin?: object;
 }
 
 /**
@@ -91,36 +94,23 @@ export interface PageState {
 }
 
 /**
- * A math, which keeps the state of the whole page Π at its start from its first compile, as long as it is there
- * (startMath): the math of a math item of the page (MathJax's MathItem, which TikZJax only reads: maths), or the math
- * of a convert (ConvertedMath).
+ * A math of the page, or of a convert (maths): the state of the whole page Π at the start of its first compile, and
+ * the origins of the groups of \begingroup that a compile of it opens, in their order (PageGroup).
  */
 interface PageMath {
-	start: PageSnapshot | undefined;
-	// the groups of \begingroup that its compiles opened (BeginGroup): their states of Π.Λ are not of its start
-	readonly opened: PageGroup[];
+	readonly start: PageSnapshot;
+	readonly slots: object[];
 }
 
-/**
- * The math of a convert of a document (TikzHandler), the same for the converts that run it again after a stop to load
- * a file: its TeX code and display, whether its last convert stopped so, and whether it is being converted (during).
- */
-class ConvertedMath implements PageMath {
-	start: PageSnapshot | undefined = undefined;
-	readonly opened: PageGroup[] = [];
-	stopped = false;
+/** The converts of a document (Page.conversion): whether one is running. */
+class Conversion {
 	private converting = false;
-
-	constructor(
-		readonly math: string,
-		readonly display: boolean
-	) {}
 
 	get inConvert(): boolean {
 		return this.converting;
 	}
 
-	/** f, while the math is being converted, also when f stops with an error. */
+	/** f, while a math is being converted, also when f stops with an error. */
 	during<T>(f: () => T): T {
 		var self = this;
 		return TikzUtil.withFields<{converting: boolean}, T>(
@@ -134,9 +124,35 @@ class ConvertedMath implements PageMath {
 	}
 }
 
+/** A compile again of a math of the page of a document, whose first compile has ended (Page.compile). */
+class Replay {
+	constructor(private readonly document: PageDocument) {}
+
+	private get snapshot(): PageSnapshot {
+		return Page.snapshot(this.document);
+	}
+
+	private set snapshot(s: PageSnapshot) {
+		rebind(this.document, s);
+	}
+
+	/** f from Π as the snapshot start has it; Π of before is put back after it, also when f stops with an error. */
+	run<T>(start: PageSnapshot, f: () => T): T {
+		var self = this;
+		return TikzUtil.withFields<{snapshot: PageSnapshot}, T>(
+			{snapshot: this.snapshot},
+			function (c) {
+				Object.assign(self, c);
+			},
+			{snapshot: start},
+			f
+		);
+	}
+}
+
 /** A copy of the state of the whole page Π (snapshot, restore): its parts that the commands change. */
 interface PageSnapshot {
-	readonly Λ: readonly {readonly group: PageGroup; readonly state: Env | undefined}[];
+	readonly Λ: readonly {readonly group: PageGroup; readonly state: Env}[];
 	readonly libs: ReadonlySet<string>;
 	readonly layers: ReadonlySet<string>;
 	readonly fadings: ReadonlyMap<string, FadingSource>;
@@ -147,11 +163,12 @@ interface PageSnapshot {
 	readonly anon: number;
 }
 
-// Π of each document
-const pages = new WeakMap<PageDocument, PageState>();
+// Π of each document, by its object processed, which the menu of MathJax gives to the document that it makes again for
+// the same page (Menu.ts loadA11y); another document has another
+const pages = new WeakMap<PageDocument["processed"], PageState>();
 // the document of the parse options of the parsers of its maths (readWith)
 const documents = new WeakMap<ParseOptions, PageDocument>();
-// the page state (and the state of the text of a node) set at a place (PlaceChain: the env of a group, a cell of an
+// the page state (and the state of a text reading: the text of a node or the group of a print) set at a place (PlaceChain: the env of a group, a cell of an
 // alignment; the top level of the maths of the page is Π.Λ), by the group of \begingroup where it was set: local to the
 // groups of TeX, the cells and the groups of \begingroup
 // (a group of MathJax by its env, a cell of an alignment by the env of the alignment, with the cell whose states they are)
@@ -160,14 +177,50 @@ const states = new WeakMap<EnvList, {readonly cell: CellPlace | undefined; reado
 const groups = new WeakMap<TokenMap, PageGroup>();
 // the one group of the parse options of a TeX input jax that has no table of the user's macros (no newcommand package)
 const ungrouped = new WeakMap<ParseOptions, PageGroup>();
-// the parse options of the maths of each document (startMath), whose handlers have its groups of \begingroup
-const mathOptions = new WeakMap<PageDocument, ParseOptions>();
-// the math of each document whose compile started last (startMath)
-const current = new WeakMap<PageDocument, PageMath>();
-// the math of each math item of the page (PageMath), as long as the item is there
-const maths = new WeakMap<PageItem, PageMath>();
-// the math of the last convert of each document
-const converted = new WeakMap<PageDocument, ConvertedMath>();
+// the parse options of the maths of each document (startMath; by its key in pages), whose handlers have its groups of
+// \begingroup
+const mathOptions = new WeakMap<PageDocument["processed"], ParseOptions>();
+// the math (PageMath) of each math item of the page, by its start, which the menu of MathJax gives to the item that it
+// makes for the same math (Menu.ts transferMathList); and that of each convert, by an object of its own (conversion)
+const maths = new WeakMap<PageItem["start"], PageMath>();
+// the math of the page in each document whose compile started last, with the number of the groups that this compile has
+// opened; none in a convert (startMath)
+const current = new WeakMap<PageDocument, {readonly slots: object[]; next: number}>();
+// the converts of each document
+const converted = new WeakMap<PageDocument, Conversion>();
+
+/**
+ * f, the first compile of a math (id, its key in maths), or its whole convert: when f stops for a file to load, Π is
+ * that of its start again, and the math has no record, so that MathJax runs it again as the first time.
+ */
+function attempt<T>(document: PageDocument, id: PageItem["start"], f: () => T): T {
+	try {
+		return f();
+	} catch (err) {
+		var math = maths.get(id);
+		if (isRetry(err) && math !== undefined) {
+			Page.restore(Page.of(document), math.start);
+			maths.delete(id);
+		}
+		throw err;
+	}
+}
+
+/**
+ * Π of a document ← the snapshot s, for the groups of \begingroup open now: the state of a group is that of the group
+ * open now with the same origin, the innermost when there are two (MathJax keeps the group that a compile before of the
+ * same math opened). The state of a group that is not open now stays with it: no place reads it, and the group may be
+ * opened again by the maths compiled after this one.
+ */
+function rebind(document: PageDocument, s: PageSnapshot): void {
+	var links = new Map<object, PageGroup>();
+	openGroups(document).forEach(function (g) {
+		var id = g.origin ?? g;
+		if (!links.has(id)) links.set(id, g);
+	});
+	var Λ = s.Λ.map((g) => ({group: links.get(g.group.origin ?? g.group) ?? g.group, state: g.state}));
+	Page.restore(Page.of(document), {...s, Λ: Λ});
+}
 
 /** The document of the math that a parser reads (Page.ofParser). */
 function documentOf(parser: TexParser): PageDocument | undefined {
@@ -211,7 +264,7 @@ function groupTable(document: PageDocument): TokenMap | null {
 
 /** The parse options of the maths of a document (startMath). */
 function optionsOf(document: PageDocument): ParseOptions {
-	var options = mathOptions.get(document);
+	var options = mathOptions.get(document.processed);
 	if (options === undefined) {
 		throw illegalState("a group of the page is looked up before a math of its document is read");
 	}
@@ -224,7 +277,7 @@ function optionsOf(document: PageDocument): ParseOptions {
  */
 function openGroups(document: PageDocument): PageGroup[] {
 	var open: PageGroup[] = [];
-	for (var g = mathOptions.has(document) ? Page.group(document) : undefined; g !== undefined; g = g.around) {
+	for (var g = mathOptions.has(document.processed) ? Page.group(document) : undefined; g !== undefined; g = g.around) {
 		open.push(g);
 	}
 	return open;
@@ -232,8 +285,8 @@ function openGroups(document: PageDocument): PageGroup[] {
 
 /**
  * The state where the parser is: over the places that enclose it, the innermost first (PlaceChain), the state set at
- * the place in the innermost group of \begingroup open now that has one; else that at the start of the text of a node
- * being read, or undefined at the start of the maths of the page (the first values).
+ * the place in the innermost group of \begingroup open now that has one; else that at the start of the text reading
+ * (the text of a node or the group of a print) being read, or undefined at the start of the maths of the page (the first values).
  */
 function stateAt(parser: TexParser): Env | undefined {
 	var page = Page.ofParser(parser),
@@ -250,10 +303,11 @@ export const Page = {
 	/**
 	 * Π of a document: the first state (section 19) before its first math, made once with the document: Π.libs and Λ
 	 * from the first values of the tables (an empty LibraryRepository and new Env()), with the libraries of the first
-	 * state loaded on them by the procedure of \usetikzlibrary (UseTikzLibrary). That Λ is the first value of Π.Λ.
+	 * state loaded on them by the procedure of \usetikzlibrary (UseTikzLibrary). That Λ is the first value of Π.Λ. The
+	 * document that the menu of MathJax makes again for the same page has the Π of the one before (pages).
 	 */
 	of: function (document: PageDocument): PageState {
-		var page = pages.get(document);
+		var page = pages.get(document.processed);
 		if (page === undefined) {
 			var libs = new LibraryRepository(),
 				first = new Env();
@@ -271,14 +325,15 @@ export const Page = {
 				drawn: 0,
 				anon: 0
 			};
-			pages.set(document, page);
+			pages.set(document.processed, page);
 		}
 		return page;
 	},
 
 	/**
 	 * The parse options of a parser of a math of a document (those of its TeX input jax: startMath, or TikZJax's own for
-	 * the text of a node of it: Typesetter): its parsers read Π of the document (ofParser).
+	 * a text reading in it, the text of a node or the group of a print: TextOptions.start): its parsers read Π of the
+	 * document (ofParser).
 	 */
 	readWith: function (options: ParseOptions, document: PageDocument): void {
 		documents.set(options, document);
@@ -317,7 +372,7 @@ export const Page = {
 	},
 
 	/**
-	 * A TikZ command run on a state (of the page, or of the text of a node) with the font of its place (TextCommand): it
+	 * A TikZ command run on a state (of the page, or of a text reading) with the font of its place (TextCommand): it
 	 * runs on a copy of the state with that font, and the state that it leaves has the font of the state again, as the
 	 * size and the font of a place are MathJax's (\tiny of the math ends with its group and its math), never a part of
 	 * the state that the later places read.
@@ -331,7 +386,7 @@ export const Page = {
 	},
 
 	/**
-	 * The state where the parser is ← env (a command of the page, or of the text of a node): at the place of the parser
+	 * The state where the parser is ← env (a command of the page, or of a text reading): at the place of the parser
 	 * (PlaceChain.innermost: its group, its cell, or the top level of the maths of the page, Π.Λ), in the group of
 	 * \begingroup open now.
 	 */
@@ -362,8 +417,8 @@ export const Page = {
 	 * \begingroupSandbox, which drops the groups open and opens one above none), which open runs as MathJax's own: when
 	 * MathJax opened one (its table of the user's macros is another now), the group around it is the one before (for
 	 * \begingroupSandbox, the outermost of those before), so the states of the groups around it are seen in it, and not
-	 * after its \endgroup; the math whose compile runs opened it. A command that MathJax does not run (an error) opens
-	 * nothing.
+	 * after its \endgroup; in a math of the page, the group has its origin (PageGroup), by its number among the groups
+	 * that the compile of the math has opened. A command that MathJax does not run (an error) opens nothing.
 	 */
 	/** @spec BeginGroup */
 	beginGroup: function (parser: TexParser, sandbox: boolean, open: () => void): void {
@@ -379,58 +434,63 @@ export const Page = {
 			while (sandbox && around.around !== undefined) {
 				around = around.around;
 			}
-			var opened: PageGroup = {around: around};
-			groups.set(after, opened);
-			current.get(document)?.opened.push(opened);
+			var math = current.get(document);
+			var origin = math === undefined ? undefined : (math.slots[math.next++] ??= {});
+			groups.set(after, {around: around, origin: origin});
 		}
 	},
 
 	/**
-	 * At the start of the compile of a math item (item) of a document, whose TeX input jax reads with the parse options
-	 * options: a compile of a math starts from Π of its document at the place of the math. The math keeps that state from
-	 * its first compile (PageMath), and it is put back at each compile after it, so that the commands of the math act
-	 * once whatever compiles it again: MathJax compiles a math item of the page again after a stop to load a font or a
-	 * package, and at a rerender (MathDocument.ts rerender and state); a convert makes a new item each time it runs, and
-	 * the math of the item is that of the convert (conversion). The state kept is copied again when it is put back. The
-	 * repositories are the same objects all along (a fading made from a picture keeps its repository): their contents
-	 * are put back.
+	 * At the start of the TeX input of a math item (item) of a document, whose TeX input jax reads with the parse options
+	 * options (after MathJax has dropped the groups of \begingroup of a compile that stopped: BegingroupStack.remove):
+	 * the states of Π.Λ of the groups that MathJax has closed go, and the item of a math of the page that has no record
+	 * yet keeps Π as it is now, the start of its first compile (PageMath; compile).
 	 */
 	startMath: function (item: PageItem, document: PageDocument, options: ParseOptions): void {
 		PlaceChain.startMath();
 		Page.readWith(options, document);
-		mathOptions.set(document, options);
+		mathOptions.set(document.processed, options);
 		var page = Page.of(document);
-		var convert = converted.get(document);
-		var math = (convert !== undefined && convert.inConvert ? convert : undefined) ?? maths.get(item);
-		if (math === undefined) {
-			math = {start: undefined, opened: []};
-			maths.set(item, math);
-		}
-		current.set(document, math);
-		// (the states of Π.Λ of the groups that MathJax has closed are of no place any more, as MathJax opens no group
-		// again: Π.Λ keeps those of the groups open, and does not grow with the maths of the document)
+		// (Π.Λ keeps the states of the groups open, and does not grow with the maths of the document)
 		var open = new Set(openGroups(document));
 		page.Λ.groups.forEach((s, g) => {
 			if (!open.has(g)) page.Λ.groups.delete(g);
 		});
-		if (math.start === undefined) {
-			math.start = Page.snapshot(document);
-		} else {
-			// (and the groups that a compile before opened are none of its start: MathJax keeps a group opened in a convert
-			// that it runs again after its compile ended, BegingroupStack.finish, and its state is not that of the start)
-			math.opened.splice(0).forEach((g) => page.Λ.groups.delete(g));
-			Page.restore(page, math.start);
+		if (Page.inConvert(document)) {
+			// (a convert is not compiled again once it has ended: its groups need no origin)
+			current.delete(document);
+			return;
 		}
+		var math = maths.get(item.start);
+		if (math === undefined) {
+			math = {start: Page.snapshot(document), slots: []};
+			maths.set(item.start, math);
+		}
+		current.set(document, {slots: math.slots, next: 0});
 	},
 
 	/**
-	 * A copy of the state of the whole page Π: of Π.Λ, the states of the groups of \begingroup open now (MathJax keeps
-	 * them when it reads a math again, and drops the groups opened in it: BegingroupStack.remove).
+	 * f, the compile of a math item of a document (the item's own: TikzHandler). Its first compile leaves Π as its
+	 * commands set it, also after an error; one that stops to load a file leaves nothing (attempt). When MathJax compiles
+	 * it again (for a reference to a later math, MathDocument.ts compile; a rerender of the item or of the page, also of
+	 * the document that the menu makes again, Menu.ts loadA11y), it starts from Π of its first compile, and Π of the page
+	 * is the last one again after it (Replay). The compile of an item of a convert is a part of the convert (conversion).
+	 */
+	compile: function (item: PageItem, document: PageDocument, f: () => void): void {
+		if (Page.inConvert(document)) {
+			return f();
+		}
+		var math = maths.get(item.start);
+		return math !== undefined ? new Replay(document).run(math.start, f) : attempt(document, item.start, f);
+	},
+
+	/**
+	 * A copy of the state of the whole page Π: of Π.Λ, the states of all the groups of \begingroup that have one.
 	 */
 	snapshot: function (document: PageDocument): PageSnapshot {
 		var page = Page.of(document);
 		return {
-			Λ: openGroups(document).map((group) => ({group: group, state: page.Λ.groups.get(group)?.duplicate()})),
+			Λ: Array.from(page.Λ.groups, ([group, state]) => ({group: group, state: state.duplicate()})),
 			libs: page.libs.snapshot(),
 			layers: page.layers,
 			fadings: page.fadings.snapshot(),
@@ -442,14 +502,14 @@ export const Page = {
 		};
 	},
 
-	/** Π ← a copy of a snapshot. */
+	/**
+	 * Π ← a copy of a snapshot. The repositories are the same objects all along (a fading made from a picture keeps its
+	 * repository): their contents are put back.
+	 */
 	restore: function (page: PageState, s: PageSnapshot): void {
+		page.Λ.groups.clear();
 		s.Λ.forEach(function (g) {
-			if (g.state === undefined) {
-				page.Λ.groups.delete(g.group);
-			} else {
-				page.Λ.groups.set(g.group, g.state.duplicate());
-			}
+			page.Λ.groups.set(g.group, g.state.duplicate());
 		});
 		page.libs.restore(new Set(s.libs));
 		page.layers = s.layers;
@@ -485,28 +545,17 @@ export const Page = {
 	},
 
 	/**
-	 * f, a convert of the math (its TeX code and display) by a document (TikzHandler): the math items that it compiles
-	 * are of one math (startMath). MathJax makes a new item at each convert, also when it runs the convert again after
-	 * a stop to load a file (a retry of MathJax, at the compile or at the output stage after it: MathDocument.ts
-	 * convertPromise, Retries.ts handleRetriesFor), so a convert of the same math after one of the document that
-	 * stopped so is the same math; any other convert is a math of its own.
+	 * f, a convert of a math by a document (TikzHandler), from its compile to its output, as one attempt: MathJax runs
+	 * the whole convert again, with a new item, after a stop to load a file at the compile or at the output stage after
+	 * it (MathDocument.ts convertPromise, Retries.ts handleRetriesFor), so a convert that stops so leaves nothing.
 	 */
-	conversion: function <T>(document: PageDocument, math: string, display: boolean, f: () => T): T {
-		var last = converted.get(document);
-		var running =
-			last !== undefined && last.stopped && last.math === math && last.display === display
-				? last
-				: new ConvertedMath(math, display);
-		converted.set(document, running);
-		return running.during(function () {
-			try {
-				var result = f();
-			} catch (err) {
-				running.stopped = isRetry(err);
-				throw err;
-			}
-			running.stopped = false;
-			return result;
+	conversion: function <T>(document: PageDocument, f: () => T): T {
+		var conversion = converted.get(document) ?? new Conversion();
+		converted.set(document, conversion);
+		var id = {};
+		maths.set(id, {start: Page.snapshot(document), slots: []});
+		return conversion.during(function () {
+			return attempt(document, id, f);
 		});
 	},
 
@@ -519,9 +568,9 @@ export const Page = {
 		return converted.get(document)?.inConvert === true;
 	},
 
-	/** Forgets Π of a document and its last convert (the tests start each input from the first values). */
+	/** Forgets Π of a document and its converts (the tests start each input from the first values). */
 	reset: function (document: PageDocument): void {
-		pages.delete(document);
+		pages.delete(document.processed);
 		converted.delete(document);
 	}
 };

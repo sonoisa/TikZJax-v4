@@ -22,13 +22,17 @@
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarypositioning.code.tex
  *    tex/generic/pgf/libraries/decorations/pgflibrarydecorations.text.code.tex
  *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryfit.code.tex
- *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors, and Copyright (c) Mark Wibrow
- *    (pgflibrarydecorations.text.code.tex), used under the LaTeX Project Public License 1.3c
- *    (https://www.latex-project.org/lppl/lppl-1-3c/).
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/graphs/tikzlibrarygraphs.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibrarymatrix.code.tex
+ *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors, Copyright (c) Mark Wibrow
+ *    (pgflibrarydecorations.text.code.tex), and Copyright (c) Jannis Pohlmann (tikzlibrarygraphs.code.tex), used under
+ *    the LaTeX Project Public License 1.3c (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
  *  Changes: ported from TeX to TypeScript for MathJax; the placement and the background paths of the nodes, the
  *    labels, the placement of the matrices, the nodes made aside (the cells of a matrix, the nodes of a layout), the pics, and the boxes of the characters of text along path (the
- *    reading of its text), and the box of fit with the angle of rotate fit, written over the AST of TikzParser.
+ *    reading of its text), the box of fit with the angle of rotate fit, the sets of nodes of graphs (new set, set), and the delimiters of
+ *    the matrices,
+ *    written over the AST of TikzParser.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -42,12 +46,14 @@ import {List} from "../../../fp/List.js";
 import {Option} from "../../../fp/Option.js";
 import {AST, NOVALUE, isMissing} from "../../../input/tikz/TikzNodes.js";
 import {TikzConstants} from "../../../util/tikz/TikzConstants.js";
-import {Degrees, TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
+import {Degrees, NameText, TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
 import type {ExpansionText} from "../../../util/tikz/TikzUtil.js";
 import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {PathData, Point, Transform} from "../../../util/tikz/Geometry.js";
-import {AUTO_ANCHOR, Env, Code, fieldOf, nameAST} from "../Env.js";
-import type {Hook, EnvField, Timer, PathModes} from "../Env.js";
+import {AUTO_ANCHOR, Env, Code, fieldOf, nameAST, nodeCoordAST} from "../Env.js";
+import type {AfterParameters, Font, FontKeyValue, Hook, EnvField, NodeFont, Timer, PathModes} from "../Env.js";
+import {fontAxis, select, simpleSelection} from "../Fonts.js";
+import type {Selection} from "../Fonts.js";
 import {DrawingContext} from "../DrawingContext.js";
 import {Page} from "../Page.js";
 import {applyTextDepth, applyTextHeight, Keys, runUserStatements} from "../Keys.js";
@@ -62,12 +68,11 @@ import {
 	macroArguments,
 	passCall,
 	readRequired,
-	registerText,
 	resolveMeaning
 } from "../Macros.js";
 import type {CallRest} from "../Macros.js";
 import {constantSpan, lexTeX} from "../../../input/tikz/TexInput.js";
-import {TikzParser} from "../../../input/tikz/TikzParser.js";
+import {TikzParser, textRule} from "../../../input/tikz/TikzParser.js";
 import {Shape} from "../Shapes.js";
 import type {TextItem} from "../Decorations.js";
 import type {TextLine} from "../Graphics.js";
@@ -79,20 +84,29 @@ import {
 	compassAround,
 	compassName,
 	compassSigns,
-	isSide,
 	partBoxName
 } from "../NodeShapes.js";
 import type {CompassName} from "../../../util/tikz/ShapeKeyDeclarations.js";
-import {hboxExtents, Typesetter, TextCommands} from "../Typeset.js";
-import type {LineForm, NodeTextPart, TextEvaluation, TextLatex, TypesetLine} from "../Typeset.js";
+import {hboxExtents} from "../Typeset.js";
+import type {
+	BeforeText,
+	LineForm,
+	NodeTextEvaluation,
+	NodeTextPart,
+	TextEvaluation,
+	TextLatex,
+	TypesetLine
+} from "../Typeset.js";
 import type {AsideBox, NodeBoxes, NodeRecord, NodeRef, TextBox, TextExtents} from "../NodeShapes.js";
 import {augment, evaluateCommand} from "./Kinds.js";
-import {collectOptions, dateText, defineTextExtent, foregroundOf, runTransforms, textColor} from "./Values.js";
+import type {PlaceNext} from "./Kinds.js";
+import {collectOptions, defineTextExtent, foregroundOf, runTransforms, textColor} from "./Values.js";
 import {Colors} from "../../../util/tikz/Colors.js";
 import type {ForegroundColor} from "../../../util/tikz/Colors.js";
 import {
 	anchorOf,
 	nodeAnchor,
+	sideAnchors,
 	atPoint,
 	findNode,
 	findNodeAsWritten,
@@ -122,14 +136,14 @@ import {
 	withHooks
 } from "./Scopes.js";
 import type {PartOf} from "./Scopes.js";
-import {border, emitCanvas, pathElements} from "./Paths.js";
+import {border, emitCanvas, localPath, pathElements} from "./Paths.js";
 import {finish, keepObject, pathStatement, shapeUse} from "./PathUses.js";
 import {Piece, specialRect} from "../../../util/tikz/PathConstruction.js";
 
 declare module "../../../input/tikz/TikzNodes.js" {
 	namespace AST {
-		// the first amount before of (ShiftOf): the amount, or the node distance for the empty amount, used by use (in the
-		// scope of the macros of the node distance)
+		// the first amount before of (ShiftOf): the amount, or the node distance for the empty amount, used by use (with
+		// the tree read from the node distance)
 		interface Expr {
 			shiftOf<R>(context: DrawingContext, s: AndPair<Expr | NoAmount>, use: (y: AndPair) => R): R;
 		}
@@ -154,14 +168,14 @@ declare module "../../../input/tikz/TikzNodes.js" {
 		}
 		namespace Path {
 			interface Node {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 				// Place(timer, inherit): placed on the path (a label on a segment inherits Λ.pos)
 				place(context: DrawingContext, timer: Timer | undefined, inherit: boolean): void;
 				// Pass(): not placed (PassItems): the text after it that the level around reads
 				pass(context: DrawingContext): CallRest | undefined;
 			}
 			interface Pic {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 				place(context: DrawingContext, timer: Timer | undefined, inherit: boolean): void;
 				pass(context: DrawingContext): CallRest | undefined;
 			}
@@ -170,7 +184,7 @@ declare module "../../../input/tikz/TikzNodes.js" {
 			}
 		}
 		// TextAlongPath(t, delimiters, color): the boxes of the characters of the text of text along path, in the color
-		// that ReadOperand read (used in the scope of its own macros)
+		// that ReadOperand read first
 		interface Tokens {
 			textAlongPath(
 				context: DrawingContext,
@@ -188,7 +202,7 @@ interface MatrixEnvFields {
 	columnSep: KeyArg<AST.Captured<AST.Spacing>>;
 	// the full name of the matrix whose cells are being made (\tikzmatrixname, tikz.code.tex 3999), undefined outside a
 	// matrix
-	matrixName: string | undefined;
+	matrixName: NameText | undefined;
 	// whether the cells of a matrix are read as nodes (matrix of nodes, tikzlibrarymatrix.code.tex 15-22), and whether an
 	// empty cell then has a node (nodes in empty cells, 68-70)
 	cellNodes: boolean;
@@ -393,15 +407,15 @@ augment(AST.NodeItem.At, {
 });
 
 /** The item of the name of a node. */
-export function nameItem(name: string): AST.NodeItemType {
+export function nameItem(name: NameText): AST.NodeItemType {
 	return new AST.NodeItem.Name(nameAST(name));
 }
 
-/** A name of a node that has none (tikz@f@n, as TikZ; the graphs use tikz@g@n for their aliases). */
-export function anonymousName(context: DrawingContext, prefix: "tikz@f@" | "tikz@g@"): string {
-	// (a name, the key of the table of the nodes: no text that is read again; Π.anon of the document)
+/** A name of a node that has none (tikz@f@n, as TikZ; also the nodes of a graph without a name: GraphName). */
+export function anonymousName(context: DrawingContext): NameText {
+	// (Π.anon of the document)
 	var page = context.typesetter.page;
-	var name = prefix + TikzUtil.num(page.anon);
+	var name = NameText.join(NameText.constant("tikz@f@"), NameText.number(page.anon));
 	page.anon++;
 	return name;
 }
@@ -449,14 +463,37 @@ function startPlacement(env: Env, inherit: boolean, take: AtTaker): void {
 /** @spec WrittenContent */
 export function writtenContent(context: DrawingContext, text: KeyArg<AST.Tokens>): NodeSource {
 	/** @branch WrittenContent[run] */
-	const tokens = (): KeyArg<AST.Tokens> => context.env.nodeContents ?? text;
 	return {
-		text: () => withReadValue(context, tokens(), (t) => textPart(context, nodeText(context, t.span, "as written"))),
-		matrix: () => withReadValue(context, tokens(), (t) => matrixBox(context, Code.matrixRows(t.span)))
+		text: () => writtenText(context, nodeContents(context, text)),
+		matrix: () =>
+			withReadValue(context, nodeContents(context, text), (t) => matrixBox(context, Code.matrixRows(t.span)))
 	};
 }
 
-interface NodeSource {
+/**
+ * NodeContents(own): what a node or a pic reads in place of its own content own after its options: the value of node
+ * contents or pic type (Λ.nodeContents), else own (the text of the node: WrittenContent; none for a pic, whose body
+ * is a key list read when it was parsed, not a written value, which Pic reads itself). It only chooses: its reader
+ * reads what it gives.
+ */
+/** @spec NodeContents */
+export function nodeContents<T>(context: DrawingContext, own: T): T | KeyArg<AST.Tokens> {
+	const c = context.env.nodeContents;
+	if (c !== undefined) {
+		return c;
+	}
+	return own;
+}
+
+/**
+ * WrittenText(t), the text t of a node as written, which MathJax reads: the one place where a written value (a written
+ * text, a whole macro) becomes the box of the part text of a node (WithReadValue, NodeText, TextPart).
+ */
+export function writtenText(context: DrawingContext, t: KeyArg<AST.Tokens>): NodeBody {
+	return withReadValue(context, t, (x) => textPart(context, nodeText(context, x.span, "as written")));
+}
+
+export interface NodeSource {
 	text(): NodeBody;
 	matrix?(): NodeBody;
 }
@@ -545,13 +582,14 @@ export function textPart(context: DrawingContext, boxes: NodeBoxes): NodeBody {
 					// pgfmoduleshapes.code.tex 93-101; in the canvas of the first use of the options, as the box:
 					// CanvasScope. The element of the text is the target of the part: TargetOf)
 					layerCanvasScope(context, function () {
-						// (the color of the key text of the part, whose color . is the color around the text, else that
-						// color; the text opacity of the part, and the drawing state written in the box: the fill opacity,
+						// (the color of the key text of the part, whose reference color is the reference color of the text
+						// (ApplyBase), else that color; the text opacity of the part, and the drawing state written in
+						// the box: the fill opacity,
 						// the blend mode and the soft mask, over those where the box is put out)
 						var color =
 							b.color === undefined
 								? /** @branch TextPart[if b.color = ⊥] */ textColor
-								: /** @branch TextPart[else of if b.color = ⊥] */ Colors.within(b.color, textColor);
+								: /** @branch TextPart[else of if b.color = ⊥] */ Colors.applyBase(b.color, textColor);
 						context.emit(
 							new Shape.Text(b.lines, M, color, b.opacity, {...env.outState}, latex, targetOf(partOf(b.name)))
 						);
@@ -565,10 +603,10 @@ export function textPart(context: DrawingContext, boxes: NodeBoxes): NodeBody {
 
 /**
  * The body of a node: the boxes of its parts, the origins of the nodes in its cells (a matrix), and how it draws its
- * parts with the shape sh, at M, in the color around its text; partOf gives each text part of the node by its name
+ * parts with the shape sh, at M, in the reference color of its text; partOf gives each text part of the node by its name
  * (the target of the part: OpenTarget, TextPart).
  */
-interface NodeBody {
+export interface NodeBody {
 	boxes: NodeBoxes;
 	origins?: ReadonlyMap<NodeRecord, Point>;
 	draw(sh: NodeShape, M: Transform, color: Env["cur"], partOf: (name: string) => PartOf): void;
@@ -651,15 +689,18 @@ export function nodeAt(
 	place: NodePlace
 ): NodeRef {
 	/** @branch NodeAt[run] */
-	var host = context.pathEnv.host ?? context.pathEnv;
-	var result = context.group(() => {
-		context.env.startBox();
-		return context.newpath(() => makeNode(context, items, end, timer, inherit, place), host);
+	// (the whole node, to the end of what it keeps, is a level of the evaluation: Nested)
+	return context.evaluation.nested(function () {
+		var host = context.pathEnv.host ?? context.pathEnv;
+		var result = context.group(() => {
+			context.env.startBox();
+			return context.newpath(() => makeNode(context, items, end, timer, inherit, place), host);
+		});
+		context.last = result.ref;
+		context.pathEnv.lastNode = result.ref;
+		result.finish();
+		return result.ref;
 	});
-	context.last = result.ref;
-	context.pathEnv.lastNode = result.ref;
-	result.finish();
-	return result.ref;
 }
 
 /**
@@ -672,10 +713,29 @@ export interface NodePlace {
 	takeAt: AtTaker;
 }
 
-type NodeDestination = (draw: () => NodeRef, after: KeyArg<AST.PathValue>[], behind: boolean) => MadeNode;
+type NodeDestination = (draw: () => NodeRef, after: After, behind: boolean) => MadeNode;
 interface MadeNode {
 	ref: NodeRef;
 	finish(): void;
+}
+
+/**
+ * A begin hook of a node (\tikz@node@begin@hook, tikz.code.tex 3858 and 4453): what a library does in a node after its
+ * options and the style of its shape, before its content, and in the late options after their keys (the chain of the
+ * library chains: ChainHook).
+ */
+export type NodeBeginHook = (context: DrawingContext) => void;
+
+const nodeBeginHooks: NodeBeginHook[] = [];
+
+/** Registers the begin hook of a node of a library (TikZ appends it to \tikz@node@begin@hook when it is loaded). */
+export function addNodeBeginHook(h: NodeBeginHook): void {
+	nodeBeginHooks.push(h);
+}
+
+/** The begin hooks of the libraries, in the order of their registration. */
+function nodeBegin(context: DrawingContext): void {
+	for (const h of nodeBeginHooks) h(context);
 }
 
 /** @spec MakeNode */
@@ -708,6 +768,8 @@ function makeNode(
 		);
 		left = more.rest;
 		Keys.styledOptions(context, [Keys.styleTry("every " + context.env.shape + " node")]);
+		// (the begin hook of the libraries, after the style of the shape and before the content: tikz.code.tex 3858)
+		nodeBegin(context);
 		// (a matrix: every matrix after the options of the matrix; section 33)
 		return nodeContent(context, more.value);
 	});
@@ -716,16 +778,18 @@ function makeNode(
 	// no id: Λ.idName stays)
 	const name =
 		env.name === undefined || env.name === ""
-			? /** @branch MakeNode[if Λ.name = ⊥ or Λ.name = ""] */ anonymousName(context, "tikz@f@")
+			? /** @branch MakeNode[if Λ.name = ⊥ or Λ.name = ""] */ anonymousName(context)
 			: /** @branch MakeNode[else of if Λ.name = ⊥ or Λ.name = ""] */ env.name; // (with the prefix: SetName)
 	env.name = name;
-	var nodeFont = env.nodeFont;
+	const nodeFont = env.nodeFont;
 	if (nodeFont !== undefined) {
 		/** @branch MakeNode[if Λ.nodeFont ≠ ⊥] */
-		env.font = Typesetter.applyFontDecls(
-			env.font,
-			withReadValue(context, nodeFont, (t) => fontDecls(context, t))
-		);
+		// (the text of the node reads the code again from the font before it: PartCodes)
+		const incoming = env.font;
+		env.font = withReadValue(context, nodeFont.code, (t) => {
+			env.nodeFont = {code: nodeFont.code, applied: {incoming: incoming, span: t.span}};
+			return fontDecls(context, t, incoming);
+		});
 	}
 	var placed = nodePoint(context, timer !== undefined);
 	var auto = autoAnchor(context);
@@ -754,7 +818,7 @@ function makeNode(
 	var nodeOptions = env.pending,
 		before = env.graphicState();
 	useOptions(context, []);
-	// (the color around the text: the current color; the color of the key text is that of the code before the text
+	// (the reference color of the text: the current color; the color of the key text is that of the code before the text
 	// and of the text, which Typeset gives them, not that of the code after the text: tikz.code.tex 3892-3925)
 	var textColor = env.cur;
 	// (TikZ repacks the text part for the color changes after assigning its size: tikz.code.tex 4119-4132)
@@ -779,7 +843,7 @@ function makeNode(
 			});
 			return made;
 		},
-		env.after,
+		collectAfter(context),
 		env.behindPath
 	);
 	const rest = left;
@@ -898,22 +962,40 @@ function placedParts(sh: NodeShape): (TextBox & {name: string})[] {
  * (\tikz@do@after@path@smuggle, 4193-4203).
  */
 /** @spec AfterPlacement */
-export function afterPlacement(context: DrawingContext, name: string, after: KeyArg<AST.PathValue>[]): void {
+export function afterPlacement(context: DrawingContext, name: NameText, after: After): void {
 	/** @branch AfterPlacement[run] */
 	context.env.lastNodeName = name;
 	pathScope(context, () => afterPath(context, after));
 }
 
 /**
+ * What comes after an object (After): the paths of Λ.after, and the settings that they receive, Λ.afterParameters, of
+ * the object when its options and its content are read.
+ */
+export interface After {
+	readonly paths: KeyArg<AST.PathValue>[];
+	readonly parameters: AfterParameters;
+}
+
+/** CollectAfter(): what comes after the object now (Λ.after and Λ.afterParameters), as one value. */
+/** @spec CollectAfter */
+export function collectAfter(context: DrawingContext): After {
+	return {paths: context.env.after, parameters: context.env.afterParameters};
+}
+
+/**
  * AfterPath(after): what comes after a node, a to or an edge, in the order of the keys (the paths of append after
  * command, and of the keys made with it, label): they continue the path, as \tikz@scan@next@command
- * \tikz@after@path@smuggle of tikz.code.tex (3083 for an edge, 3088-3099 for a to; after a node, in braces, 4203).
+ * \tikz@after@path@smuggle of tikz.code.tex (3083 for an edge, 3088-3099 for a to; after a node, in braces, 4203),
+ * with the settings that the object gave them (\tikzaddafternodepathoption, tikz.code.tex 991); the rest of Λ is that
+ * of the place of the paths.
  */
 /** @spec AfterPath */
-export function afterPath(context: DrawingContext, after: KeyArg<AST.PathValue>[]): void {
+export function afterPath(context: DrawingContext, after: After): void {
 	/** @branch AfterPath[run] */
-	for (var i = 0; i < after.length; i++) {
-		withReadValue(context, after[i], (a) => pathElements(context, a.elems));
+	context.env.afterParameters = after.parameters;
+	for (var i = 0; i < after.paths.length; i++) {
+		withReadValue(context, after.paths[i], (a) => pathElements(context, a.elems));
 	}
 }
 
@@ -956,10 +1038,9 @@ augment(AST.Tokens, {
 			var boxed = context.group(function () {
 				var env = context.env;
 				var opacity = textOpacity(context);
-				// (a box of PGF, not the text of a node: none of the keys of a node text (TextReset), nor the codes of the
-				// node (charBox); the color of the key text color is that of the box, before its format: \pgfsetcolor, so that
-				// a \color of the format colors the character, unlike the color of the key text of a node)
-				env.textReset();
+				// (a box of PGF, not the text of a node: charBox; the color of the key text color is that of the box, before its
+				// format: \pgfsetcolor, so that a \color of the format colors the character, unlike the color of the key text of a
+				// node)
 				// (the box of the first character with a text has the text as written: DecorationTextLatex)
 				var box = latex(
 					(l) => charBox(context, code(c ?? UserText.constant("x\\ x")), l),
@@ -1051,20 +1132,18 @@ function keyColor(context: DrawingContext, state: Env): ForegroundColor | undefi
 }
 
 /**
- * TextEvaluation(c): the evaluation of the places of a text of a node, which MathJax reads where the context c of the
- * node is, on the states of the text. The text starts from the state of the node with its options, as TikZ typesets
- * the text in the scope of the node after its options are read (tikz.code.tex 3872; the owner's decision,
+ * The evaluation of the places of a text of a node (TextEvaluation of the text), which MathJax reads where the context c
+ * of the node is, on the states of the text. The text starts from the state of the node with its options, as TikZ
+ * typesets the text in the scope of the node after its options are read (tikz.code.tex 3872; the owner's decision,
  * 2026-11-11): its keys (K) are those of the node, and the drawing code of its options (P) is not used yet, so the
- * drawing state is that before the node. The procedures of the picture on the state of a place: a TikZ command of the
- * text with the font of its place (section 18), a color of the text (TextColor), the meaning of a name at its place
- * (ResolveMeaning, for TextMeaning), the steps of PictureMacros (RegisterText, MacroArguments, and the context of the
- * evaluation at its place, where PictureMacros puts the text of a meaning), the date of the day of a calendar for \% (section 36), and a definition, evaluated as the statement
- * of the picture (TODO.md ②).
+ * drawing state is that before the node. With the procedures of a text (TextEvaluation: the date of the day of a
+ * calendar for \% is a meaning, section 36), the part that a \nodepart starts and the color of the key text (KeyColor).
  */
-function textEvaluation(context: DrawingContext): TextEvaluation {
-	var start = context.env.duplicate();
+function nodeTextEvaluation(context: DrawingContext): NodeTextEvaluation {
+	var evaluation = textEvaluation(context);
+	var start = evaluation.start;
 	return {
-		start: start,
+		...evaluation,
 		// (the part that a \nodepart starts: from the state of the text, PartState of the name written (its style every
 		// <name> node part, tikz.code.tex 4306) and PartCodes, with the node font of the node, in whose scope TikZ makes
 		// every part, tikz.code.tex 3857; the part is that of the box of the name, PartBoxName: \nodepart{one} is the part
@@ -1075,83 +1154,149 @@ function textEvaluation(context: DrawingContext): TextEvaluation {
 				nodeTextPart(context, partBoxName(name), start.nodeFont, nodeCodes(state))
 			);
 		},
-		keyColor: (state) => keyColor(context, state),
-		command: function (command, node, state, font) {
+		keyColor: (state) => keyColor(context, state)
+	};
+}
+
+/**
+ * TextEvaluation(c): the evaluation of the places of a text (of a node, or the group of a print: ReadGroup), which
+ * MathJax reads where the context c is, on the states of the text, from the state of c: a TikZ command of the text with
+ * the font of its place, a color of the text (TextColor), the meaning of a name at its place (ResolveMeaning, for
+ * TextMeaning), the steps of PictureMacros (MacroArguments, and the context of the evaluation at its place, where
+ * PictureMacros puts the text of a meaning), the state of the font after a declaration, and a definition, evaluated as
+ * the statement of the picture.
+ */
+export function textEvaluation(context: DrawingContext): TextEvaluation {
+	var start = context.env.duplicate();
+	return {
+		start: start,
+		fontDeclaration: function (state, lookup, font, source, input) {
+			return context.withTextState(state, () =>
+				context.withMeaning(lookup, () => {
+					const declaration =
+						source.kind === "simple"
+							? source
+							: Code.read(
+									TikzParser.fontDecl,
+									source.span,
+									input && {key: input.key, text: input.span, rule: TikzParser.fontDecl}
+								).declaration;
+					return readFontDecl(context, font, declaration, input);
+				})
+			);
+		},
+		command: function (command, site, state, font, lookup) {
 			return Page.command(state, font, function (env) {
-				return context.withTextState(env, () => {
-					evaluateCommand(command, node, context);
-					return context.env;
-				});
+				return context.withTextState(env, () =>
+					context.withMeaning(lookup, () => {
+						evaluateCommand(command, site, context);
+						return context.env;
+					})
+				);
 			});
 		},
 		color: function (P, m, c, state) {
 			return context.withTextState(state, () => textColor(context, P, m, c));
 		},
 		meaning: function (state, n) {
-			return resolveMeaning(state, n);
+			return resolveMeaning(state, n, context);
 		},
-		registerText: registerText,
 		macroArguments: macroArguments,
-		inContext: function (state, meaning, run) {
-			return context.withTextState(state, () => context.withMeaning(meaning, () => run(context)));
+		inContext: function (state, lookup, run) {
+			return context.withTextState(state, () => context.withMeaning(lookup, () => run(context)));
 		},
-		dateText: function (state, form) {
-			return state.calDay === undefined ? undefined : dateText(state.calDay, form);
-		},
-		define: function (state, stmt, meaning) {
+		define: function (state, stmt, lookup) {
 			// (a \let of a name without a meaning of the picture is MathJax's, which reads it)
 			return context.withTextState(state, () =>
-				context.withMeaning(meaning, () => (stmt.defineInText(context) ? context.env : undefined))
+				context.withMeaning(lookup, () => (stmt.defineInText(context) ? context.env : undefined))
 			);
 		}
 	};
 }
 
 /**
- * FontDecls(s) (section 19): the declarations of the size and the font in the value s of font or node font, which
- * TikZJax reads: s expanded (\def\myfont{\small} of font=\myfont) and read again by <font-value>; the rest of the TeX
- * code is MathJax's.
+ * FontDecls(t, f) (section 19): the font that the value t of node font requests from the font f before it, which places
+ * the node (the lengths of its keys): t expanded (\def\myfont{\small} of node font=\myfont) and read again by
+ * <font-value>; the rest of its TeX code is MathJax's, which reads the code as written (PartCodes).
  */
 /** @spec FontDecls */
-export function fontDecls(context: DrawingContext, s: AST.Tokens): string[] {
+function fontDecls(context: DrawingContext, s: AST.Tokens, initial: Font): Font {
 	/** @branch FontDecls[run] */
-	return fontValueParts(context, s).flatMap(function (x) {
-		return x.isSome() ? [x.get.cmd] : [];
-	});
+	const input: FontKeyValue = {key: "/tikz/node font", span: s.span};
+	const expanded = expandTokens(context, s.writtenText(), false, input);
+	const parts = readRequired(context, TikzParser.fontValue, s.span.withText(expanded), input.key, input.span);
+	const decls = parts.toArray().flatMap((x) => (x.isSome() ? [x.get] : []));
+	return applyFontDecls(context, select(initial), decls, input).requested;
 }
 
-/** The parts of a value of font or node font: a declaration of a size or a font (Some), or another part (None). */
-function fontValueParts(context: DrawingContext, s: AST.Tokens) {
-	return readRequired(context, TikzParser.fontValue, s.span.withText(expandTokens(context, s.writtenText()))).toArray();
-}
-
-/**
- * FontOnly(s): whether the value s of font (or none) is declarations of sizes and fonts only, which draw nothing (an
- * empty text with font=\large is an empty box; font=P draws P).
- */
-/** @spec FontOnly */
-function fontOnly(context: DrawingContext, s: KeyArg<AST.Tokens> | undefined): boolean {
-	/** @branch FontOnly[run] */
-	return (
-		s === undefined ||
-		withReadValue(context, s, (t) =>
-			fontValueParts(context, t).every(function (x) {
-				return x.isSome();
-			})
-		)
-	);
+/** ApplyFontDecls(s, ds, i): the state s of the font after the declarations ds, the first one first. */
+/** @spec ApplyFontDecls */
+export function applyFontDecls(
+	context: DrawingContext,
+	state: Selection,
+	decls: AST.FontDecl[],
+	input?: FontKeyValue
+): Selection {
+	/** @branch ApplyFontDecls[run] */
+	return decls.reduce((s, d) => readFontDecl(context, s, d.declaration, input), state);
 }
 
 /**
- * OptionalText(x): the text of a value that may be absent (font, node font), "" for none; the state keeps the Tokens
- * of the value, whose text as written (WrittenText) is the text of the key value.
+ * ReadFontDecl(s, d, i): the state s of the font after the declaration d (latex.ltx 10057-10068, 11000-11050):
+ * \fontencoding, \fontfamily, \fontseries, \fontshape and \fontsize request what they say, which the next command that
+ * selects (\selectfont, \usefont, a size, \bfseries) gives the letters. The lengths of \fontsize are those of the font
+ * selected. input is the value of font or node font that d is in, which the errors name.
  */
-/** @spec OptionalText */
-function optionalText(context: DrawingContext, x: KeyArg<AST.Tokens> | undefined): UserText {
-	/** @branch OptionalText[run] */
-	return x === undefined
-		? /** @branch OptionalText[if x = ⊥] */ UserText.constant("")
-		: /** @branch OptionalText[else of if x = ⊥] */ withReadValue(context, x, (t) => t.writtenText());
+/** @spec ReadFontDecl */
+function readFontDecl(
+	context: DrawingContext,
+	state: Selection,
+	d: AST.FontDeclaration,
+	input?: FontKeyValue
+): Selection {
+	/** @branch ReadFontDecl[run] */
+	const requested = state.requested;
+	const name = (n: AST.Captured<AST.Text>) => Read.name(context, n);
+	switch (d.kind) {
+		case "simple":
+			/** @branch ReadFontDecl[case d: simple(n)] */
+			return simpleSelection(state, d.name.slice(1), (cs) =>
+				Read.name(
+					context,
+					readRequired(context, textRule(TikzParser.tableName), lexTeX(expandTokens(context, cs)).span(), input?.key)
+				)
+			);
+		case "axis":
+			/** @branch ReadFontDecl[case d: axis(n, v)] */
+			return {...state, requested: {...requested, ...fontAxis(d.name, name(d.value))}};
+		case "use":
+			/** @branch ReadFontDecl[case d: use(e, m, b, s)] */
+			return select({
+				...requested,
+				...fontAxis("\\fontencoding", name(d.encoding)),
+				...fontAxis("\\fontfamily", name(d.family)),
+				...fontAxis("\\fontseries", name(d.series)),
+				...fontAxis("\\fontshape", name(d.shape))
+			});
+		case "size":
+			/** @branch ReadFontDecl[case d: size(a, b)] */
+			return context.env.bind({font: state.selected}, () => {
+				const length = (operand: AST.Captured<AST.Expr>, absolute: boolean) =>
+					context.env.bind({fontArgument: input && {operand: operand, input: input, absolute: absolute}}, () =>
+						Read.length(context, operand)
+					);
+				// (node font of a matrix acts for the matrix and again for each of its cells, which would multiply a size in em
+				// or ex: section 33)
+				const size = length(d.size, context.env.isMatrix && input?.key === "/tikz/node font");
+				if (!(size > 0) || !Number.isFinite(size)) {
+					/** @branch ReadFontDecl[if n が正の有限の数でない] */
+					throw notRight(input?.key, input?.span.text ?? String(size));
+				}
+				// (the distance of the lines is read for its errors only: section 39, policy-baselineskip)
+				length(d.skip, false);
+				return {...state, requested: {...requested, size: size}};
+			});
+	}
 }
 
 /**
@@ -1187,13 +1332,14 @@ export function nodeText(context: DrawingContext, text: AST.SourceSpan, latex: T
 	// (the code of font draws what it has besides its declarations, also with an empty text: font=P draws P)
 	if (
 		t.text === "" &&
-		TikzUtil.trim(writtenTexts(context, env.beginNode) + writtenTexts(context, env.endNode)) === "" &&
-		context.withTextState(env, () => fontOnly(context, env.textFont))
+		part.before.next === undefined &&
+		TikzUtil.trim(part.before.span.text) === "" &&
+		TikzUtil.trim(part.after.text) === ""
 	) {
-		/** @branch NodeText[if t = "" and Trim(bc ++ ec) = "" and FontOnly(S.textFont)] */
+		/** @branch NodeText[if t = "" and 前後のコードがどれも空] */
 		// (the box of the part text without lines: text width, text height and text depth give its size, as TikZ sets
 		// them on the empty box, tikz.code.tex 4082-4096)
-		return {text: context.withTextState(env, () => textBox(context, [], part, undefined, nodeState))};
+		return {text: context.withTextState(env, () => textBox(context, [], part, part.start, undefined, nodeState))};
 	}
 	return typesetParts(context, part, t, latex);
 }
@@ -1206,14 +1352,18 @@ export function nodeText(context: DrawingContext, text: AST.SourceSpan, latex: T
 /** @spec PartState */
 function partState(context: DrawingContext, start: Env, name: string, options: AST.SourceSpan | undefined): Env {
 	/** @branch PartState[run] */
-	return context.withTextState(start.duplicate(), () => {
-		Keys.styledOptions(context, [Keys.styleTry("every " + name + " node part")]);
-		if (options !== undefined) {
-			/** @branch PartState[if o ≠ ⊥] */
-			Keys.keys(context, Code.read(Code.keylistRule, options));
-		}
-		return context.env;
-	});
+	// (in the picture, also for a \nodepart read in the text: TikZ uses the style and the options before it takes the
+	// commands of the pictures away in the box of the part, tikz.code.tex 3877 and 3905, 4306 and 4332)
+	return context.withPlace({kind: "picture"}, () =>
+		context.withTextState(start.duplicate(), () => {
+			Keys.styledOptions(context, [Keys.styleTry("every " + name + " node part")]);
+			if (options !== undefined) {
+				/** @branch PartState[if o ≠ ⊥] */
+				Keys.keys(context, Code.read(Code.keylistRule, options));
+			}
+			return context.env;
+		})
+	);
 }
 
 /**
@@ -1249,36 +1399,26 @@ function nodeCodes(env: Env): BoxCodes {
 }
 
 /** @spec PartCodes */
-function nodeTextPart(
-	context: DrawingContext,
-	name: string,
-	nf: KeyArg<AST.Tokens> | undefined,
-	codes: BoxCodes
-): NodeTextPart {
-	/** @branch PartCodes[run] */
+function nodeTextPart(context: DrawingContext, name: string, nf: NodeFont | undefined, codes: BoxCodes): NodeTextPart {
 	var env = context.env;
-	var textFont = env.textFont;
-	var f =
-		textFont === undefined
-			? /** @branch PartCodes[if S.textFont = ⊥] */ env.font
-			: /** @branch PartCodes[else of if S.textFont = ⊥] */ Typesetter.applyFontDecls(
-					env.font,
-					withReadValue(context, textFont, (t) => fontDecls(context, t))
-				);
-	var code = TikzUtil.joinTeX(optionalText(context, nf), optionalText(context, env.textFont));
-	const before = [nf, env.textFont, ...codes.begin].filter((x) => x !== undefined);
+	const code = (xs: KeyArg<AST.Tokens>[]) =>
+		xs.length === 1 ? withReadValue(context, xs[0], (t) => t.span) : lexTeX(writtenTexts(context, xs)).span();
+	// (from the last of the codes to the first)
+	const begin: BeforeText = {key: undefined, span: code(codes.begin)};
+	let before = TikzUtil.trim(begin.span.text) === "" ? undefined : begin;
+	if (env.textFont !== undefined) {
+		before = {key: "/tikz/font", span: code([env.textFont]), next: before};
+	}
+	if (nf !== undefined) {
+		before = {key: "/tikz/node font", span: nf.applied?.span ?? code([nf.code]), next: before};
+	}
 	return {
 		name: name,
-		before:
-			before.length === 1
-				? withReadValue(context, before[0], (t) => t.span)
-				: lexTeX(TikzUtil.joinTeX(code, writtenTexts(context, codes.begin))).span(),
-		after:
-			codes.end.length === 1
-				? withReadValue(context, codes.end[0], (t) => t.span)
-				: lexTeX(writtenTexts(context, codes.end)).span(),
+		// (a part without a code has the empty one)
+		before: before ?? begin,
+		after: code(codes.end),
+		incoming: nf?.applied?.incoming ?? env.font,
 		start: env.font,
-		font: f,
 		form: lineForm(Read.textSize(context, env.textWidth)),
 		state: env
 	};
@@ -1291,13 +1431,23 @@ function nodeTextPart(
  * without text width starts again from the state at the start of the text of its part, as \tikz@start@align makes each
  * a group (tikz.code.tex 4231-4241: lineBreak), and a paragraph of text width is one group (lineForm).
  */
+/** @spec TypesetParts */
 function typesetParts(context: DrawingContext, first: NodeTextPart, t: AST.SourceSpan, latex: TextLatex): NodeBoxes {
-	var read = context.typesetter.typeset(first, t, textEvaluation(context), latex);
+	/** @branch TypesetParts[run] */
+	// (the reading of the text by MathJax is a level of the evaluation, Nested; the boxes after it are not. The text is a
+	// place of its own in the picture, where the commands of the pictures are not defined, set once for the whole reading
+	// (WithPlace), and where a print has no output but that of a command of the text: neither the discard of the picture
+	// nor the output of a command outside reaches it)
+	var read = context.evaluation.nested(() =>
+		context.withPlace({kind: "text", origin: "picture"}, () =>
+			context.withOutput(undefined, () => context.typesetter.typeset(first, t, nodeTextEvaluation(context), latex))
+		)
+	);
 	var boxes: {[part: string]: TextBox} = {};
 	const nodeState = context.env;
 	read.parts.forEach(function (p) {
 		boxes[p.part.name] = context.withTextState(p.part.state, () =>
-			textBox(context, p.lines, p.part, read.latex, nodeState)
+			textBox(context, p.lines, p.part, p.spacing, read.latex, nodeState)
 		);
 	});
 	return boxes;
@@ -1306,18 +1456,19 @@ function typesetParts(context: DrawingContext, first: NodeTextPart, t: AST.Sourc
 /**
  * The box of the code c of a character of a text along path (TextAlongPath), and of the text of width, height and
  * depth of pgfmath (section 23): a box of PGF in the state of the context, typeset as the part text of a node is,
- * without the style of the part (\pgfbox and \hbox are no box of a node); its data-latex is latex (none for the text of
- * width, height and depth).
+ * without the style of the part (\pgfbox and \hbox are no box of a node) and the keys of the text of a node around it
+ * (TextReset), whose font it has (Λ.font); its data-latex is latex (none for the text of width, height and depth).
  */
+/** @spec CharBox */
 function charBox(context: DrawingContext, c: ExpansionText, latex: TextLatex = "none"): TextBox {
-	return boxOf(
-		typesetParts(
-			context,
-			nodeTextPart(context, "text", context.env.nodeFont, {begin: [], end: []}),
-			lexTeX(c).span(),
-			latex
-		),
-		"text"
+	/** @branch CharBox[run] */
+	const env = context.env.duplicate();
+	env.textReset();
+	return context.withTextState(env, () =>
+		boxOf(
+			typesetParts(context, nodeTextPart(context, "text", undefined, {begin: [], end: []}), lexTeX(c).span(), latex),
+			"text"
+		)
 	);
 }
 defineTextExtent(charBox);
@@ -1326,13 +1477,15 @@ defineTextExtent(charBox);
  * TextBox(lines, P) (section 28): the box of the part P of a text of a node, its typeset lines laid out in the state of
  * the part (the state of the context): the lines stacked, each at the side of its alignment, the width text width or
  * that of the widest line; text height and text depth set the height and the depth of the box of the part text only
- * (\tikz@fig@continue, tikz.code.tex 4082-4096).
+ * (\tikz@fig@continue, tikz.code.tex 4082-4096). spacing is the font of the distances of the lines (that after the
+ * code of font: Typeset).
  */
 /** @spec TextBox */
 function textBox(
 	context: DrawingContext,
 	all: TypesetLine[],
 	part: NodeTextPart,
+	spacing: Font,
 	latex: string | undefined,
 	node: Env
 ): TextBox {
@@ -1350,22 +1503,24 @@ function textBox(
 		return line.code === undefined;
 	});
 	var cb = before?.w ?? 0;
-	var f = part.font,
-		form = part.form;
+	const form = part.form;
 	var width = Read.textSize(context, env.textWidth);
 	// (the length d of a \\[d], in the font where TikZ reads it: that of the text after a line without text width,
 	// whose group has ended (\egroup, then \pgfmathparse{d}: tikz.code.tex 4231-4241), and that of the paragraph where
 	// it is with text width)
-	var space = function (code: UserText, size: number | undefined): number {
+	var space = function (code: UserText, font: Font): number {
 		return context.group(function () {
-			context.env.font = form.paragraph ? TextCommands.stateFont({size: size, font: f}, f) : f;
+			context.env.font = font;
 			return Read.length(context, Read.textExpr(context, code));
 		});
 	};
 	var extras = typeset.map(function (line) {
-		return line.extra === undefined
+		return line.end?.extra === undefined
 			? /** @branch TextBox[if lines[i] を終える \\ の d = ⊥] */ 0
-			: /** @branch TextBox[else of if lines[i] を終える \\ の d = ⊥] */ space(line.extra, line.size);
+			: /** @branch TextBox[else of if lines[i] を終える \\ の d = ⊥] */ space(
+					line.end.extra,
+					line.end.lengthFont ?? spacing
+				);
 	});
 	var n = typeset.length;
 	var W = 0;
@@ -1380,10 +1535,11 @@ function textBox(
 		(form.paragraph
 			? /** @branch TextBox[if F.paragraph] */ env.align
 			: /** @branch TextBox[else of if F.paragraph] */ env.lineAlign) ?? "left";
-	var e = env.fontMetrics(f).em;
+	const e = spacing.size;
 	// (the options of the output of MathJax: the line leading, and the place of a display, whatever the alignment;
 	// section 39, policy-line-leading and policy-display-align)
 	var out = context.typesetter.outputOptions();
+	var m = TikzUtil.lineMetrics(e, out.lineLeading);
 	// (the height and the depth of a line in the box: a display has the padding of a display of MathJax)
 	var pad = TikzConstants.displayPadding * e;
 	var hs: number[] = [],
@@ -1404,10 +1560,7 @@ function textBox(
 		var s: number;
 		if (!typeset[j - 1].display && !typeset[j].display) {
 			/** @branch TextBox[if lines[i − 1] も lines[i] も display でない] */
-			s =
-				TikzUtil.maxDimension(TikzConstants.lineMinDepth * e, ds[j - 1]) +
-				out.lineLeading * e +
-				TikzUtil.maxDimension(TikzConstants.lineMinHeight * e, hs[j]);
+			s = TikzUtil.maxDimension(m.minDepth, ds[j - 1]) + m.leading + TikzUtil.maxDimension(m.minHeight, hs[j]);
 		} else {
 			/** @branch TextBox[else of if lines[i − 1] も lines[i] も display でない] */
 			s = ds[j - 1] + TikzConstants.displayMargin * e + hs[j];
@@ -1508,9 +1661,10 @@ function textBox(
 
 augment(AST.Path.Node, {
 	/** @spec Path⟦x:(w'node' n)⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦x:(w'node' n)⟧[run] */
-		this.place(context, context.pathEnv.timer, false);
+		place(context, this);
+		return place;
 	},
 	/** @spec Place⟦w'node' n⟧ */
 	place: function (context, timer, inherit) {
@@ -1601,7 +1755,7 @@ function slope(context: DrawingContext, v: Point): number {
 }
 
 /** AutoAnchor(). */
-function autoAnchor(context: DrawingContext): string | undefined {
+function autoAnchor(context: DrawingContext): CompassName | undefined {
 	var env = context.env;
 	if (!env.autoOn || env.tangent === undefined) {
 		return undefined;
@@ -1684,9 +1838,9 @@ function positionAngle(w: PositionWord): Degrees {
  * The anchor of a key of position at the signs s (sx, sy) for the other node, (−sx, −sy) for its own: the point of the
  * compass of those signs, after the level of the key (base west).
  */
-function placementAnchor(pl: Placement, s: number): string {
-	var name = compassName({x: s * pl.sx, y: s * pl.sy});
-	return pl.level === undefined ? name : `${pl.level} ${name}`;
+function placementAnchor(pl: Placement, s: number): NameText {
+	var name = NameText.constant(compassName({x: s * pl.sx, y: s * pl.sy}));
+	return pl.level === undefined ? name : NameText.join(NameText.constant(pl.level), NameText.constant(" "), name);
 }
 
 /**
@@ -1704,7 +1858,7 @@ function positioning(context: DrawingContext, key: keyof typeof placements, v: A
 		/** @branch Positioning[if v = Missing] */
 		return;
 	}
-	// (the amounts of the shift, evaluated in the scope of the macros of their value)
+	// (the amounts of the shift, read from their value and evaluated)
 	var amounts = function (y: AST.AndPair) {
 		var a = Read.eval(context, y.a);
 		return {a: a, b: Read.eval(context, y.b.getOrElse(y.a)), hasB: y.b.isSome()};
@@ -1798,7 +1952,7 @@ Keys.define("/tikz/centered", function (context) {
  * 1036-1044).
  */
 /** @spec OldOf */
-function oldOf(context: DrawingContext, n: string, theta: Degrees): void {
+function oldOf(context: DrawingContext, n: NameText, theta: Degrees): void {
 	/** @branch OldOf[run] */
 	var env = context.env;
 	env.anchor = nameAST("center");
@@ -1822,19 +1976,58 @@ POSITION_WORDS.forEach(function (w) {
 	});
 });
 
-// (alias: another name of the node, with the prefix and the suffix of the names, tikz.code.tex 977-988)
+/**
+ * Alias(n): another name n of the node, with the prefix and the suffix of the names (the key alias, tikz.code.tex
+ * 977-988; the aliases of a node on a chain too).
+ */
+/** @spec Alias */
+export function alias(context: DrawingContext, n: NameText): void {
+	/** @branch Alias[run] */
+	context.env.aliases = context.env.aliases.concat([{kind: "alias", name: ppName(context, n)}]);
+}
+
 Keys.define("/tikz/alias", function (context, v) {
-	context.env.aliases = context.env.aliases.concat([ppName(context, Read.name(context, v))]);
+	alias(context, Read.name(context, v));
 });
 
+// (the sets of nodes of the library graphs, tikzlibrarygraphs.code.tex 81-91: new set makes an empty one, also where one
+// of the name was, and set puts the node in it when the node is made, as alias names it; section 38,
+// issue-graph-sets-picture)
+Keys.define("/tikz/new set", function (context, v) {
+	context.sets = new Map(context.sets).set(Read.name(context, v), []);
+});
+Keys.define("/tikz/set", function (context, v) {
+	const name = Read.name(context, v);
+	nodeSets(context).get(name);
+	context.env.aliases = context.env.aliases.concat([{kind: "set", name}]);
+});
+
+/** The sets of nodes of the picture as a table of names (Lookup: a name that it does not have is Unknown node set). */
+export function nodeSets(context: DrawingContext): NameTable<readonly NameText[]> {
+	return new NameTable("node set", context.sets);
+}
+
 /**
- * AddAliases(r, aliases): the aliases name the node r, as it is now: the record itself, which a matrix moves with its
- * cell (\pgfnodealias copies the macros of the node and gives the names to the callback of the matrix,
- * pgfmoduleshapes.code.tex 377-388).
+ * AddAliases(r, aliases): the aliases stand for the node r from now on: an alias is a name of the node as it is now, the
+ * record itself, which a matrix moves with its cell (\pgfnodealias copies the macros of the node and gives the names to
+ * the callback of the matrix, pgfmoduleshapes.code.tex 377-388), and a set has the name of the node, once, after those
+ * of the nodes put in it before.
  */
-function addAliases(context: DrawingContext, r: NodeRef, aliases: string[]): void {
+/** @spec AddAliases */
+function addAliases(context: DrawingContext, r: NodeRef, aliases: Env["aliases"]): void {
 	aliases.forEach(function (a) {
-		context.nodes.set(a, r.node);
+		switch (a.kind) {
+			case "alias":
+				context.nodes.set(a.name, r.node);
+				break;
+			case "set": {
+				const names = nodeSets(context).get(a.name);
+				context.sets = new Map(context.sets).set(a.name, names.includes(r.name) ? names : [...names, r.name]);
+				break;
+			}
+			default:
+				throw unknownKind(a.kind);
+		}
 	});
 }
 
@@ -1845,11 +2038,11 @@ function addAliases(context: DrawingContext, r: NodeRef, aliases: string[]): voi
  * after it (label, append after command) continues the path, in a path only (outside a path, TikZ draws it nowhere).
  */
 /** @spec LateOptions */
-function lateOptions(context: DrawingContext, n: AST.Name | undefined, keys: List<AST.Options>): void {
+export function lateOptions(context: DrawingContext, n: AST.Name | undefined, keys: List<AST.Options>): void {
 	/** @branch LateOptions[run] */
-	var name: string | undefined,
-		aliases: string[] = [],
-		after: KeyArg<AST.PathValue>[] = [];
+	var name: NameText | undefined,
+		aliases: Env["aliases"] = [],
+		after: After | undefined;
 	var border = context.pathEnv.border;
 	context.groupWithOptionList(function () {
 		var env = context.env;
@@ -1866,9 +2059,11 @@ function lateOptions(context: DrawingContext, n: AST.Name | undefined, keys: Lis
 		keys.foreach(function (o) {
 			Keys.keys(context, o.keys);
 		});
+		// (the begin hook of the libraries, after the keys: tikz.code.tex 4453)
+		nodeBegin(context);
 		name = env.name;
 		aliases = env.aliases;
-		after = env.after;
+		after = collectAfter(context);
 	});
 	if (name === undefined || name === "") {
 		/** @branch LateOptions[if name = ⊥ or name = ""] */
@@ -1883,9 +2078,10 @@ function lateOptions(context: DrawingContext, n: AST.Name | undefined, keys: Lis
 	context.last = ref;
 	if (context.inPath()) {
 		/** @branch LateOptions[if InPath()] */
-		var made = name;
+		var made = name,
+			collected = after!;
 		context.readIntoHost(function () {
-			afterPlacement(context, made, after);
+			afterPlacement(context, made, collected);
 		});
 	}
 }
@@ -1913,7 +2109,7 @@ const labelAngles = new Map<string, Degrees>(POSITION_WORDS.map((w) => [w, posit
  * (ReadAngle); another name is the value of the function without arguments of that name, else a value that is not
  * right (TikZ gives the name to pgfmath as an angle, and stops when it is no function).
  */
-function labelAngle(context: DrawingContext, x: Anchor): number {
+export function labelAngle(context: DrawingContext, x: Anchor): number {
 	switch (x.kind) {
 		case "angle":
 			return x.angle;
@@ -1967,7 +2163,7 @@ const labelKinds = {
  * main node, for the edge of a pin.
  */
 interface LabelSaved extends LastSaved {
-	main: string | undefined;
+	main: NameText | undefined;
 }
 
 /** The last node kept by a node that comes after another and does not become the last node (SaveLast). */
@@ -1987,9 +2183,9 @@ function restoreLast(c: DrawingContext, s: LastSaved): void {
 }
 
 /**
- * LabelNode(v, kind): append after command = {{[current point is local=true, save] node[angle, anchor, every,
- * opts, post] {text} [restore]}}, where save, angle, anchor, post and restore are procedures of TikZJax (one list, as
- * the node[…] of TikZ):
+ * LabelNode(v, kind): an append after command (AfterNative) that runs, as a local path (LocalPath), the elements
+ * [current point is local=true, save] node[angle, anchor, every, opts, post] {text} [restore], where save, angle,
+ * anchor, post and restore are procedures of TikZJax (one list, as the node[…] of TikZ):
  * - anchor sets the anchor not decided yet (Auto, which LabelPlace decides) and turns auto off, as TikZ's
  *   anchor=@auto (\tikz@auto@text) does; anchor=@auto written by the user is not right (@ is outside the names);
  * - save keeps the last node, which restore makes the last node again after a label (\tikz@save@last@fig@name,
@@ -2043,19 +2239,18 @@ function labelNode(context: DrawingContext, l: AST.LabelValue, kind: keyof typeo
 		new AST.Path.Node(new AST.NodeSpec(List.fromArray(items), new AST.ParsedPart(l.text))),
 		new AST.Path.Options(optionsItem(restore))
 	]);
-	context.env.after = context.env.after.concat([
-		new AST.PathValue(List.fromArray<AST.PathElemType>([new AST.Path.Scope(body)]))
-	]);
+	// (a local path of TikZJax, no level of the evaluation: the label node is one, NodeAt)
+	afterNative(context, kind, (c) => localPath(c, body));
 }
 
-/** The key list of one item, the procedure f of TikZJax (Keys.native). */
-function nativeKeys(name: string, f: (context: DrawingContext) => void): AST.KeyList {
+/** The key list of one item, the procedure f of TikZJax (Keys.native), also put by a graph in the options it writes. */
+export function nativeKeys(name: string, f: (context: DrawingContext) => void): AST.KeyList {
 	return new AST.KeyList(List.fromArray<Option<AST.KeyItemType>>([new Option.Some(Keys.native(name, f))]));
 }
 
 /** The name of the last node (Λ.lastNodeName, \tikzlastnode): a label and a pin come after their node. */
-function lastNode(context: DrawingContext): string {
-	return context.env.lastNodeName ?? "";
+function lastNode(context: DrawingContext): NameText {
+	return context.env.lastNodeName ?? NameText.constant("");
 }
 
 /** @spec Key label */
@@ -2092,33 +2287,47 @@ function pinPost(context: DrawingContext, s: LabelSaved): void {
 	labelPlace(context, lastNode(context), env.labelAngle ?? env.pinPosition, env.pinDistance);
 	// (the edge, after the pin node: append after command of the pin node, tikz.code.tex 744-753; the keys of pin edge
 	// that the key keeps, tikz@pre@pin@edge, 666-669, 718)
-	var main = s.main ?? "",
+	var main = s.main ?? NameText.constant(""),
 		e = env.pinEdge;
-	env.after = env.after.concat([
-		new AST.PathValue(
-			List.fromArray<AST.PathElemType>([
-				new AST.Path.Options(
-					optionsItem(
-						nativeKeys("pin edge", function (c) {
-							pinEdge(c, main, e);
-						})
-					)
-				)
-			])
-		)
+	afterNative(context, "pin edge", function (c) {
+		pinEdge(c, main, e);
+	});
+}
+
+/**
+ * The procedure f of TikZJax after the object being made (append after command with ⟪[Native(f)]⟫): a pin edge, a
+ * join of a chain.
+ */
+export function afterNative(context: DrawingContext, name: string, f: (context: DrawingContext) => void): void {
+	context.env.after = context.env.after.concat([
+		new AST.PathValue(List.fromArray<AST.PathElemType>([new AST.Path.Options(optionsItem(nativeKeys(name, f)))]))
 	]);
 }
 
 /**
  * PinEdge(m, e): the edge of a pin, after the pin node, from the main node m to the pin node (\tikzlastnode, which a pin
- * of the pin node does not change, as it changes Γ.last), ⟪(⟨m⟩) edge[every pin edge, ⟨e⟩] (⟨Λ.lastNodeName⟩)⟫ made
- * directly: TikZ's (\tikz@save@last@node) edge[every pin edge, …] (\tikzlastnode), tikz.code.tex 748-750.
+ * of the pin node does not change, as it changes Γ.last): TikZ's (\tikz@save@last@node) edge[every pin edge, …]
+ * (\tikzlastnode), tikz.code.tex 748-750.
  */
 /** @spec PinEdge */
-function pinEdge(context: DrawingContext, m: string, e: KeyArg<AST.KeyList>): void {
+function pinEdge(context: DrawingContext, m: NameText, e: KeyArg<AST.KeyList>): void {
 	/** @branch PinEdge[run] */
-	var at = function (n: string): AST.CoordExpr {
-		return new AST.CoordExpr("", new AST.Coord(Option.empty, new AST.NodeCoord(nameAST(n), Option.empty)));
+	edgeBetween(context, nodeCoordAST(m), lastNode(context), [
+		Code.keys("every pin edge"),
+		Keys.kept("pin edge keys", e)
+	]);
+}
+
+/**
+ * EdgeBetween(m, n, opts): ⟪(⟨m⟩) edge[⟨opts⟩] (⟨n⟩)⟫ made directly, read as elements of the path being read: an edge from
+ * the node of the coordinate m to the node of the name n, with the options opts (the style of the edge and the keys of
+ * the user). The edge of a pin (PinEdge) and the join of a chain (JoinEdge).
+ */
+/** @spec EdgeBetween */
+export function edgeBetween(context: DrawingContext, m: AST.NodeCoord, n: NameText, opts: AST.KeyList[]): void {
+	/** @branch EdgeBetween[run] */
+	var at = function (x: AST.NodeCoord): AST.CoordExpr {
+		return new AST.CoordExpr("", new AST.Coord(Option.empty, x));
 	};
 	pathElements(
 		context,
@@ -2126,9 +2335,9 @@ function pinEdge(context: DrawingContext, m: string, e: KeyArg<AST.KeyList>): vo
 			new AST.Path.Move(at(m)),
 			new AST.Path.Edge(
 				new AST.ToSpec(
-					List.fromArray([optionsItem(Code.keys("every pin edge"), Keys.kept("pin edge keys", e))]),
+					List.fromArray([optionsItem(...opts)]),
 					List.empty,
-					new AST.Target(new AST.ToTargetSpec(new Option.Some(at(lastNode(context))), Option.empty))
+					new AST.Target(new AST.ToTargetSpec(new Option.Some(at(nodeCoordAST(n))), Option.empty))
 				)
 			)
 		])
@@ -2146,7 +2355,7 @@ function pinEdge(context: DrawingContext, m: string, e: KeyArg<AST.KeyList>): vo
 /** @spec LabelPlace */
 function labelPlace(
 	context: DrawingContext,
-	main: string,
+	main: NameText,
 	place: KeyArg<AST.Expr | AST.Name>,
 	distance: KeyArg<AST.Expr>
 ): void {
@@ -2230,7 +2439,7 @@ function labelPlace(
  * AngleAnchor(θ): the anchor of the direction θ, by its integer part (\pgfmathsetcount, tikz.code.tex 919) taken
  * modulo 360 (TikZ adds or subtracts 360 only once, 920-925: section 38 issue-label-angle-turns).
  */
-function angleAnchor(theta: number): CompassName {
+export function angleAnchor(theta: number): CompassName {
 	var t = ((Math.trunc(theta) % 360) + 360) % 360;
 	// (the points of the compass anticlockwise from west, each up to its end; west again from 357 on)
 	var i = ANGLE_ANCHOR_ENDS.findIndex((e) => t < e);
@@ -2281,11 +2490,7 @@ Keys.define("/tikz/fit", function (context, v) {
 			var b = context.pathEnv.border;
 			if (b !== undefined) {
 				/** @branch Key fit[if Ρ.border ≠ ⊥] */
-				var N = b.node;
-				// (the four sides of the compass of the node: the box takes their least and greatest coordinates)
-				COMPASS.filter(isSide).forEach(function (side) {
-					ps.push(Geometry.apply(R, nodeAnchor(context, N, Anchor.named(side.name))));
-				});
+				for (const q of sideAnchors(context, b.node)) ps.push(Geometry.apply(R, q));
 			} else {
 				/** @branch Key fit[else of if Ρ.border ≠ ⊥] */
 				ps.push(Geometry.apply(R, p));
@@ -2399,8 +2604,8 @@ const delimiterSides = {
 } as const;
 
 /**
- * Delimiter(d, side): append after command = {{[save] Native(DelimiterNode(d, side)) [restore]}}, the delimiter after
- * the node, in braces of the path, between the save and the restore of the last node, as a label (LabelNode;
+ * Delimiter(d, side): an append after command (AfterNative) that runs, in a scope of the path (PathScope), the save of
+ * the last node, DelimiterNode(d, side) and the restore: the delimiter after the node, as a label (LabelNode;
  * \tikz@delimiter, tikzlibrarymatrix.code.tex 126-136, keeps \tikz@last@fig@name in \pgfextra before and after the
  * node). The node is made by a procedure, as its text is made where it is read (DelimiterNode).
  */
@@ -2408,32 +2613,14 @@ const delimiterSides = {
 function delimiter(context: DrawingContext, d: AST.Tokens, side: keyof typeof delimiterSides): void {
 	/** @branch Delimiter[run] */
 	var saved: LastSaved = {last: undefined};
-	var body = List.fromArray<AST.PathElemType>([
-		new AST.Path.Options(
-			optionsItem(
-				nativeKeys(side + " delimiter save", function (c) {
-					saveLast(c, saved);
-				})
-			)
-		),
-		new AST.Path.Extra(
-			List.empty.prepend<AST.StmtType>(
-				Keys.native(side + " delimiter", function (c) {
-					delimiterNode(c, d, delimiterSides[side]);
-				})
-			)
-		),
-		new AST.Path.Options(
-			optionsItem(
-				nativeKeys(side + " delimiter restore", function (c) {
-					restoreLast(c, saved);
-				})
-			)
-		)
-	]);
-	context.env.after = context.env.after.concat([
-		new AST.PathValue(List.fromArray<AST.PathElemType>([new AST.Path.Scope(body)]))
-	]);
+	// (a scope of the path that TikZJax makes, no level of the evaluation: the delimiter node is one, NodeAt)
+	afterNative(context, side + " delimiter", function (c) {
+		pathScope(c, function () {
+			saveLast(c, saved);
+			delimiterNode(c, d, delimiterSides[side]);
+			restoreLast(c, saved);
+		});
+	});
 }
 
 /**
@@ -2754,7 +2941,8 @@ function makeCell(
 function cellNode(context: DrawingContext, r: number, c: number, n: AST.CellNode): void {
 	/** @branch CellNode[run] */
 	pathStatement(context, function () {
-		var name = (context.env.matrixName as string) + "-" + TikzUtil.num(r) + "-" + TikzUtil.num(c);
+		var dash = NameText.constant("-");
+		var name = NameText.join(context.env.matrixName!, dash, NameText.number(r), dash, NameText.number(c));
 		node(
 			context,
 			[nameItem(localName(context, name)), ...n.items.toArray()],
@@ -2945,15 +3133,17 @@ Keys.define("/tikz/matrix/inner style/cell", function (c) {
 
 augment(AST.Path.Pic, {
 	/** @spec Path⟦x:(w'pic' p)⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦x:(w'pic' p)⟧[run] */
 		// (a pic on a path is placed as a node on it: pos, sloped and the others use the segment before it)
-		this.place(context, context.pathEnv.timer, false);
+		place(context, this);
+		return place;
 	},
 	/** @spec Place⟦w'pic' p⟧ */
 	place: function (context, timer, inherit) {
 		/** @branch Place⟦w'pic' p⟧[run] */
-		pic(context, this.p, timer, inherit);
+		// (the whole pic, with its codes, is a level of the evaluation: Nested)
+		context.evaluation.nested(() => pic(context, this.p, timer, inherit));
 	},
 	/** @spec Pass⟦w'pic' p⟧ */
 	pass: function (context) {
@@ -2999,8 +3189,8 @@ function picPrefix(context: DrawingContext, of: "prefix" | "pic"): UserText {
 /** @spec Pic */
 function pic(context: DrawingContext, p: AST.PicSpec, timer: Timer | undefined, inherit: boolean = false): void {
 	/** @branch Pic[run] */
-	var name = "",
-		after: KeyArg<AST.PathValue>[] = [],
+	var name = NameText.constant(""),
+		after: After | undefined,
 		behind = false;
 	var left: CallRest | undefined = undefined;
 	const drawings = context.groupWithOptionList(function () {
@@ -3033,13 +3223,15 @@ function pic(context: DrawingContext, p: AST.PicSpec, timer: Timer | undefined, 
 		// (the type given by pic type comes instead of the body: \tikz@node@content, 961, 3838), so that the code of a
 		// key there runs before the transformations and the names of the pic; then the transformations of the node, the
 		// mode of the pic, and the prefix of the names)
-		var contents = env.nodeContents;
-		if (contents === undefined) {
-			/** @branch Pic[if Λ.nodeContents = ⊥] */
+		// (the TeX code of pic type in place of the body, read as a key list where it is used, else the key list of the
+		// body, read when the pic was parsed: NodeContents chooses)
+		const typed = nodeContents(context, undefined);
+		if (typed === undefined) {
+			/** @branch Pic[if NodeContents(⊥) = ⊥] */
 			Keys.keys(context, body, "/tikz/pics/");
 		} else {
-			/** @branch Pic[else of if Λ.nodeContents = ⊥] */
-			withReadValue(context, contents, (t) => Keys.keys(context, Code.read(Code.keylistRule, t.span), "/tikz/pics/"));
+			/** @branch Pic[else of if NodeContents(⊥) = ⊥] */
+			withReadValue(context, typed, (t) => Keys.keys(context, Code.read(Code.keylistRule, t.span), "/tikz/pics/"));
 		}
 		var placed = nodePoint(context, timer !== undefined);
 		placeTransform(context, placed);
@@ -3058,7 +3250,7 @@ function pic(context: DrawingContext, p: AST.PicSpec, timer: Timer | undefined, 
 			Keys.applyKey(context, "/tikz/name prefix", keyText(lexTeX(picPrefix(context, "pic")).span()));
 			name = env.name;
 		}
-		after = env.after;
+		after = collectAfter(context);
 		// (the setup code is in the group of the pic, and each code of a pic is in a scope environment in the
 		// interrupted path, \pgfinterruptpath\pgfscope … \scope[every pic/.try] … \endscope, in the order code,
 		// foreground code, background code: tikz.code.tex 4799-4864; the path of the pic is not changed by them)
@@ -3103,7 +3295,7 @@ function pic(context: DrawingContext, p: AST.PicSpec, timer: Timer | undefined, 
 	keepObject(context, drawings.main, behind);
 	keepObject(context, drawings.fg, false);
 	keepObject(context, drawings.bg, true);
-	afterPlacement(context, name, after);
+	afterPlacement(context, name, after!);
 	if (left !== undefined) {
 		/** @branch Pic[if left ≠ ⊥] */
 		giveRest(context, left);
@@ -3161,7 +3353,9 @@ Keys.define("/tikz/pic actions", function (c) {
 	c.env.addPathModes(c.env.picMode);
 });
 // (the code as written, <stmts-text>, read as statements where it runs; an empty code is no code, and pgfkeys takes the
-// spaces off the value: \ifx\tikz@pic@code\pgfutil@empty, tikz.code.tex 4801-4802, 4824, 4846)
+// spaces off the value: \ifx\tikz@pic@code\pgfutil@empty, tikz.code.tex 4801-4802, 4824, 4846). Running the code that
+// the user gave is a level of the evaluation (Nested), as a cell hook or the code of an operator; the native step that
+// holds it, and the drawing codes of the built-in pics, are not.
 var picCodeKey = function (name: EnvField<"picSetup" | "picCode" | "picBg" | "picFg">, P: string) {
 	var field = fieldOf(name);
 	return function (c: DrawingContext, v: KeyArg<AST.Text<UserText>>): void {
@@ -3170,7 +3364,7 @@ var picCodeKey = function (name: EnvField<"picSetup" | "picCode" | "picBg" | "pi
 				? undefined
 				: List.fromArray<AST.StmtType>([
 						Keys.native(P, function (x) {
-							withReadValue(x, v, (t) => runUserStatements(x, t.span));
+							x.evaluation.nested(() => withReadValue(x, v, (t) => runUserStatements(x, t.span)));
 						})
 					]);
 	};

@@ -20,36 +20,50 @@
 // arguments that a meaning reads (MacroArguments).
 
 import {lexTeX} from "../../input/tikz/TexInput.js";
-import {ParseUtil} from "@mathjax/src/js/input/tex/ParseUtil.js";
-import {illegalState, recursionError, reportMacroProblem, syntaxError, unknownKind} from "../../core/tikz/TikzError.js";
+import {illegalState, notRight, reportMacroProblem, syntaxError, unknownKind} from "../../core/tikz/TikzError.js";
+import {NameTable} from "../../core/tikz/NameTable.js";
 import {Option} from "../../fp/Option.js";
 import {Work} from "../../fp/Work.js";
 import {List} from "../../fp/List.js";
 import {AST} from "../../input/tikz/TikzNodes.js";
-import type {ReadingScope} from "../../input/tikz/TikzNodes.js";
-import {LET_VARIABLES, TikzParser, keyValueCapture, readsUnexpanded, ruleOf} from "../../input/tikz/TikzParser.js";
-import {Degrees, MadeText, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
-import {printNumber} from "../../util/tikz/NumberFormat.js";
-import type {CodeText, ExpansionText, PointValue} from "../../util/tikz/TikzUtil.js";
-import {Code, fieldOf} from "./Env.js";
+import {
+	LET_VARIABLES,
+	TikzParser,
+	fontArity,
+	keyValueCapture,
+	readsUnexpanded,
+	ruleOf
+} from "../../input/tikz/TikzParser.js";
+import {dateForms} from "../../util/tikz/CalendarDates.js";
+import type {DateForm} from "../../util/tikz/CalendarDates.js";
+import type {Decimal, PrintedNumber} from "../../util/tikz/NumberFormat.js";
+import {Degrees, NameText, TeXBuilder, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
+import type {ExpansionText, MadeText, NameCode, PointValue} from "../../util/tikz/TikzUtil.js";
+import {Code, nodeCoordAST} from "./Env.js";
 import {CONCEPT} from "./ColorNames.js";
-import {objectIri} from "./Shapes.js";
-import {makeMeaningText, openMeaningText} from "./MeaningText.js";
-import type {MeaningText} from "./MeaningText.js";
-import type {ComputedTextExtent, KeyText, MadeKeyValue} from "./Repositories.js";
+import {writeMade} from "./MadeText.js";
+import {makeMeaningText, meaningLength, openMeaningText} from "./MeaningText.js";
+import type {MeaningSource, MeaningText} from "./MeaningText.js";
+import type {ComputedTextExtent, KeyText, MadeArgument, MadeKeyValue} from "./Repositories.js";
 import {codeArgument, keyPart, keyText} from "./Repositories.js";
 import type {
+	DefinedScope,
 	DefinitionResult,
 	Env,
-	EnvField,
+	FontKeyValue,
+	GivenArgument,
 	NumberValue,
 	KeyArg,
+	MathVariable,
 	Meaning,
 	MeaningArgs,
+	MeaningContext,
 	PgfValue,
-	ToEnd
+	ToEnd,
+	WrittenArguments
 } from "./Env.js";
 import type {Anchor} from "./NodeShapes.js";
+import type {ObjectId} from "./Objects.js";
 import type {DrawingContext} from "./DrawingContext.js";
 import type {Parser} from "../../fp/Parsers.js";
 
@@ -77,10 +91,15 @@ function withoutArguments(m: Meaning): boolean {
 	return m.args.kind === "parameters" && m.args.text === "";
 }
 
+/** The TeX code of a definition of the user, as the text of a meaning, with its source range. */
+function writtenCode(code: AST.Text<UserText>): MeaningSource {
+	return {kind: "written", text: code.text, span: code.span};
+}
+
 /** A replacement that preserves the tokens of the definition preserves their source range. */
-function substitutedBody(code: AST.Text<UserText>, args: UserText[]) {
+function substitutedBody(code: AST.Text<UserText>, args: UserText[]): MeaningSource {
 	const text = TikzUtil.macroBody(code.text, args);
-	return text === code.text ? code : {text};
+	return text === code.text ? writtenCode(code) : {kind: "written", text: text};
 }
 
 /**
@@ -94,7 +113,7 @@ function substitutedBody(code: AST.Text<UserText>, args: UserText[]) {
 /** @spec UserMeaning */
 export function userMeaning(p: string, code: AST.Text<UserText>, d: AST.Text<UserText> | undefined): Meaning {
 	/** @branch UserMeaning[run] */
-	const body = makeMeaningText(code);
+	const body = makeMeaningText(writtenCode(code));
 	if (d === undefined) {
 		/** @branch UserMeaning[if d = ⊥] */
 		return meaning({
@@ -113,7 +132,7 @@ export function userMeaning(p: string, code: AST.Text<UserText>, d: AST.Text<Use
 		omitted: {kind: "parameters", text: q},
 		type: undefined,
 		body,
-		default: makeMeaningText(d),
+		default: makeMeaningText(writtenCode(d)),
 		emit: function (context, a, o) {
 			return makeMeaningText(substitutedBody(code, defaultFirst(o, d.text, a)));
 		}
@@ -148,15 +167,17 @@ function fixed(t: MeaningText): Meaning {
 /** @spec ValueText */
 export function valueText(v: number, type: "number" | "length"): MadeText {
 	/** @branch ValueText[run] */
-	return MadeText.of(type === "number" ? TikzUtil.num(v) : TikzUtil.texNum(v) + "pt");
+	return type === "number"
+		? writeMade({kind: "number", x: v, unit: "", writing: "num"})
+		: writeMade({kind: "number", x: v, unit: "pt", writing: "texnum"});
 }
 
 /**
  * PointText(p) of the notation (section 17): the text of the point p, x and y written by the writing (\the\pgf@x,\the\pgf@y
  * by default). Only a text: the point itself stays the value that TikZJax uses.
  */
-function pointText(p: PointValue, writing: AST.Writing = "texnum"): MadeText {
-	return MadeText.of(AST.written(p.x, writing) + "pt," + AST.written(p.y, writing) + "pt");
+export function pointText(p: PointValue, writing: AST.Writing = "texnum"): MadeText {
+	return writeMade({kind: "point", p: p, writing: writing});
 }
 
 /**
@@ -165,20 +186,7 @@ function pointText(p: PointValue, writing: AST.Writing = "texnum"): MadeText {
  * 964-987), with the unit u after it.
  */
 export function pgfmathText(r: PgfValue, u: AST.MadeUnit): MadeText {
-	switch (r.kind) {
-		case "number":
-			return MadeText.of((r.t ?? TikzUtil.texNum(r.v)) + u);
-		case "text":
-			return MadeText.of(r.t + u);
-		case "array":
-			return MadeText.of(
-				r.items
-					.map(function (w) {
-						return "{" + pgfmathText(w, "") + "}";
-					})
-					.join("") + u
-			);
-	}
+	return writeMade({kind: "pgfmath", r: r, unit: u});
 }
 
 /**
@@ -193,19 +201,19 @@ export function pgfmathValue(r: NumberValue): number {
 
 /**
  * A value that a place of section 20 gives a macro (the table of the places that set a meaning): a number or a length
- * (ValueText), the value of an expression (PgfmathText), a text of the input (a variable of \foreach and of plot, a
+ * (ValueText), the value of an expression (PgfmathText), a number in the number format (PrintedText), a text of the input (a variable of \foreach and of plot, a
  * macro of remember), or the IRI of an object of the picture (ObjectIri of section 21, # and its id). Its meaning is
  * Fixed of the text that TikZ writes (valueMeaning).
  */
 export type MacroValue =
 	| {kind: "number" | "length"; v: number}
 	| {kind: "pgfmath"; r: PgfValue}
+	| {kind: "printed"; n: PrintedNumber}
 	| {kind: "text"; t: UserText}
-	| {kind: "objectIri"; id: string};
-
+	| {kind: "objectIri"; id: ObjectId};
 /** The text of ObjectIri(i) of section 21 (Shapes.ts objectIri), the IRI of the object of the local id i. */
-function objectIriText(id: string): MadeText {
-	return MadeText.of(objectIri(id));
+function objectIriText(id: ObjectId): MadeText {
+	return writeMade({kind: "objectIri", id: id});
 }
 
 /**
@@ -216,16 +224,26 @@ function objectIriText(id: string): MadeText {
  * exported, MEANING_EXPORTS).
  */
 function valueMeaning(x: MacroValue): Meaning {
+	return fixed(makeMeaningText(macroValueText(x)));
+}
+
+/**
+ * The text of the value x of a place, with its source (valueMeaning, and the value of a variable of \tikzmath:
+ * SetMathVariable).
+ */
+function macroValueText(x: MacroValue): MeaningSource {
 	switch (x.kind) {
 		case "number":
 		case "length":
-			return fixed(makeMeaningText({text: valueText(x.v, x.kind)}));
+			return {kind: "value", text: valueText(x.v, x.kind)};
 		case "pgfmath":
-			return fixed(makeMeaningText({text: pgfmathText(x.r, "")}));
+			return {kind: "value", text: pgfmathText(x.r, "")};
+		case "printed":
+			return {kind: "value", text: printedText(x.n)};
 		case "text":
-			return fixed(makeMeaningText({text: x.t}));
+			return {kind: "written", text: x.t};
 		case "objectIri":
-			return fixed(makeMeaningText({text: objectIriText(x.id)}));
+			return {kind: "value", text: objectIriText(x.id)};
 		default:
 			throw unknownKind(x);
 	}
@@ -238,7 +256,7 @@ function valueMeaning(x: MacroValue): Meaning {
 export function setMathResult(
 	context: DrawingContext,
 	m: AST.MathSet | AST.MathCommand | AST.BaseCommand | AST.GenerateRandom | AST.RandomInteger,
-	x: Exclude<MacroValue, {kind: "text" | "objectIri"}>
+	x: Exclude<MacroValue, {kind: "printed" | "text" | "objectIri"}>
 ): void {
 	context.env.setMeaning(m.macro.getOrElse("\\pgfmathresult"), valueMeaning(x));
 }
@@ -248,7 +266,15 @@ export function setRandomItem(context: DrawingContext, m: AST.RandomItem, t: Use
 	context.env.setMeaning(m.macro.getOrElse("\\pgfmathresult"), valueMeaning({kind: "text", t: t}));
 }
 
-/** A variable of \foreach (Assign) and a macro of remember (section 36): the text of an item of the input. */
+/** \pgfmathprintnumberto (section 23): the macro of m gets the text of the number n, as \pgfmathprintnumber puts it. */
+export function setPrintedNumber(context: DrawingContext, m: AST.PrintNumberTo, n: PrintedNumber): void {
+	context.env.setMeaning(m.macro, valueMeaning({kind: "printed", n: n}));
+}
+
+/**
+ * A variable of \foreach (Assign), a macro of remember and a macro of assign once and of assign without its value
+ * (section 36, LoopAssignment): a text of the input, or a text expanded.
+ */
 export function setLoopVariable(context: DrawingContext, name: string, t: UserText): void {
 	context.env.setMeaning(name, valueMeaning({kind: "text", t: t}));
 }
@@ -258,9 +284,150 @@ export function setLoopCount(context: DrawingContext, b: AST.LoopCount, n: numbe
 	context.env.setMeaning(b.m, valueMeaning({kind: "number", v: n}));
 }
 
-/** The macro of evaluate (section 36), the variable without as: the value of its expression. */
-export function setLoopEvaluate(context: DrawingContext, b: AST.LoopEvaluate, r: PgfValue): void {
-	context.env.setMeaning(b.macro.getOrElse(b.v), valueMeaning({kind: "pgfmath", r: r}));
+/** The macro of an assignment of evaluate (section 36, LoopAssignment): the value of its expression. */
+export function setLoopEvaluate(context: DrawingContext, name: string, r: PgfValue): void {
+	context.env.setMeaning(name, valueMeaning({kind: "pgfmath", r: r}));
+}
+
+/**
+ * MathMeaning(n, v) (section 20): the meaning of the name n of a variable v of \tikzmath, which keeps v. A variable
+ * without a value is undefined where it is used, as in TikZ (ReportMacroProblem); an indexed variable reads one
+ * argument, its index, read where it is used (MathIndex), whose item is looked up in the version of its table (Lookup
+ * of the kind index: an index that the table does not have is the error UnknownName, tikzlibrarymath.code.tex
+ * 400-405). One meaning for every form of the value, whose emit tells the form, as the meaning of SetLetMeanings gives
+ * its text or the error of an undefined name.
+ */
+/** @spec MathMeaning */
+function mathMeaning(n: string, v: MathVariable): Meaning {
+	/** @branch MathMeaning[run] */
+	const value = v.value;
+	// (the one place outside of the emit that tells the form of the value: an indexed variable reads its index)
+	const p =
+		value.kind === "indexed"
+			? /** @branch MathMeaning[if v.value = indexed(_)] */ "#1"
+			: /** @branch MathMeaning[else of if v.value = indexed(_)] */ "";
+	return meaning({
+		args: parameters(p),
+		omitted: undefined,
+		type: undefined,
+		variable: v,
+		emit: function (context: DrawingContext, a: UserText[]) {
+			switch (value.kind) {
+				case "none":
+					/** @branch MathMeaning[case v.value: none] */
+					throw reportMacroProblem(n, "undefined");
+				case "one":
+					/** @branch MathMeaning[case v.value: one(t)] */
+					return value.text;
+				case "indexed": /** @branch MathMeaning[case v.value: indexed(T)] */ {
+					const k = meaningReads().mathIndex(context, Code.read(TikzParser.mathIndex, lexTeX(a[0]).span()));
+					return new NameTable("index", value.items).get(k, n + "{" + k + "}");
+				}
+				default:
+					throw unknownKind(value);
+			}
+		}
+	});
+}
+
+/**
+ * SetVariable(x, d, t) (section 20): the variable x (AST.MathVar: the name, and the index) gets the text t, with the
+ * type d: without an index, the value t; with one, a new version of the table of the variable now (an empty table when
+ * its meaning has none) with the item of the index, read now (MathIndex; tikzlibrarymath.code.tex 329-334), set to t.
+ * The version before stays as it is, for a \let that copied it.
+ */
+/** @spec SetVariable */
+function setVariable(context: DrawingContext, x: AST.MathVar, d: AST.MathDeclared | undefined, t: MeaningText): void {
+	/** @branch SetVariable[run] */
+	if (x.index.isSome()) {
+		/** @branch SetVariable[if x.index ≠ None] */
+		const now = context.meaning(x.name)?.variable?.value;
+		const items = new Map(now !== undefined && now.kind === "indexed" ? now.items : []);
+		items.set(meaningReads().mathIndex(context, x.index.get), t);
+		context.env.setMeaning(x.name, mathMeaning(x.name, {declared: d, value: {kind: "indexed", items: items}}));
+	} else {
+		/** @branch SetVariable[else of if x.index ≠ None] */
+		context.env.setMeaning(x.name, mathMeaning(x.name, {declared: d, value: {kind: "one", text: t}}));
+	}
+}
+
+/**
+ * SetMathVariable(x, v) (section 20): an assignment of \tikzmath to a variable that is no coordinate (MathAssign of
+ * section 23): the variable gets the text of the value v, as \pgfmathsetmacro and \pgfmathtruncatemacro give it
+ * (MathSetValue), and keeps the type of its declaration.
+ */
+/** @spec SetMathVariable */
+export function setMathVariable(
+	context: DrawingContext,
+	x: AST.MathVar,
+	v: Exclude<MacroValue, {kind: "printed" | "text" | "objectIri"}>
+): void {
+	/** @branch SetMathVariable[run] */
+	setVariable(context, x, context.meaning(x.name)?.variable?.declared, makeMeaningText(macroValueText(v)));
+}
+
+/**
+ * SetMathCoordinate(x, p) (section 20): an assignment of \tikzmath to a coordinate (MathAssign of section 23): the
+ * variable gets the text of the point p (PointText), and the variables of its name with x and y after it (\cx, \cy,
+ * with the same index) the lengths of its x and y, which have no type (tikzlibrarymath.code.tex 409-420).
+ */
+/** @spec SetMathCoordinate */
+export function setMathCoordinate(context: DrawingContext, x: AST.MathVar, p: PointValue): void {
+	/** @branch SetMathCoordinate[run] */
+	setVariable(context, x, "coordinate", makeMeaningText({kind: "value", text: pointText(p)}));
+	setVariable(
+		context,
+		new AST.MathVar(x.name + "x", x.index),
+		undefined,
+		makeMeaningText({kind: "value", text: valueText(p.x, "length")})
+	);
+	setVariable(
+		context,
+		new AST.MathVar(x.name + "y", x.index),
+		undefined,
+		makeMeaningText({kind: "value", text: valueText(p.y, "length")})
+	);
+}
+
+/**
+ * SetMathLet(x, t) (section 20): let of \tikzmath (section 23): the text t up to the ; expanded (ExpandTokens, as \edef:
+ * tikzlibrarymath.code.tex 299-302), a text of the user. Without an index, the name gets the definition of the expanded
+ * text (UserMeaning, without the type of a declaration); with one, the item of the index gets the expanded text
+ * (364-372).
+ */
+/** @spec SetMathLet */
+export function setMathLet(context: DrawingContext, x: AST.MathVar, s: AST.SourceSpan): void {
+	/** @branch SetMathLet[run] */
+	// (the expanded text keeps the range written, as the body of \edef: Define of section 21)
+	const expanded = new AST.Text<UserText>(s.withText(expandTokens(context, AST.writtenTextOf({span: s}))));
+	if (x.index.isSome()) {
+		/** @branch SetMathLet[if x.index ≠ None] */
+		setVariable(context, x, context.meaning(x.name)?.variable?.declared, makeMeaningText(writtenCode(expanded)));
+	} else {
+		/** @branch SetMathLet[else of if x.index ≠ None] */
+		context.env.setMeaning(x.name, userMeaning("", expanded, undefined));
+	}
+}
+
+/**
+ * DeclareMathVariable(n, d) (section 20): a declaration of the type d of \tikzmath (section 23): the name n gets the
+ * type, and keeps the value of its variable now (a declaration changes no value: tikzlibrarymath.code.tex 73-123); a
+ * name that has no variable now gets one without a value.
+ */
+/** @spec DeclareMathVariable */
+export function declareMathVariable(context: DrawingContext, n: string, d: AST.MathDeclared): void {
+	/** @branch DeclareMathVariable[run] */
+	const v = context.meaning(n)?.variable;
+	context.env.setMeaning(
+		n,
+		mathMeaning(n, {
+			declared: d,
+			value:
+				v !== undefined
+					? /** @branch DeclareMathVariable[if v ≠ ⊥] */ v.value
+					: /** @branch DeclareMathVariable[else of if v ≠ ⊥] */ {kind: "none"}
+		})
+	);
 }
 
 /** The variable of plot (the value of variable, a name of the input; section 26): a sample, a number or an item of samples at. */
@@ -286,7 +453,7 @@ export function setFunctionArgument(context: DrawingContext, name: string, r: Pg
  * CurieText): the IRI of the object of the id (ObjectIri), its CURIE (\edef#1{\tikzrdfhashmark…},
  * tikzlibraryrdf.code.tex 49-59). Gives the text, which the engine remembers as issued (Γ.curies).
  */
-export function setRdfCurie(context: DrawingContext, name: string, id: string): MadeText {
+export function setRdfCurie(context: DrawingContext, name: string, id: ObjectId): MadeText {
 	context.env.setMeaning(name, valueMeaning({kind: "objectIri", id: id}));
 	return objectIriText(id);
 }
@@ -307,7 +474,8 @@ export function setIntersectionTotal(context: DrawingContext, total: string, n: 
 
 /**
  * LetDefinition(l) (section 21, the case of \let of Define): the name gets the meaning of the other name now, looked
- * up once by Γ.meaning (ResolveMeaning in the picture and on the page, TextMeaning in a node text) and copied by
+ * up once by Γ.meaning (ResolveMeaning in the picture and on the page, TextMeaning in a text reading: a node text or a
+ * group of print) and copied by
  * FixMeaning; a name without a meaning of the picture is copied by nothing, in the picture as on the page: after
  * \let\ma\alpha, which copies a command of MathJax, \ma keeps in the picture the value it had before, and is a name
  * without a meaning when it had none (section 38, issue-macros-in-picture).
@@ -325,8 +493,9 @@ export function letDefinition(context: DrawingContext, l: AST.Let): DefinitionRe
 
 /**
  * The value that the page gives MathJax for a definition of a macro (PageValue): a declaration with its own body, its
- * parameter text and the default of its first argument; or a meaning without arguments whose text is fixed now, which
- * MathJaxEdef writes (its emit).
+ * parameter text and the default of its first argument; a meaning without arguments whose text is fixed now, which
+ * MathJaxEdef writes (its emit); or a variable of \tikzmath, without an index (the text of its value, empty for a
+ * declaration alone) or indexed.
  */
 export type PageValue =
 	| {
@@ -335,19 +504,40 @@ export type PageValue =
 			readonly body: MeaningText;
 			readonly first: MeaningText | undefined;
 	  }
-	| {readonly kind: "fixed"; readonly meaning: Meaning};
+	| {readonly kind: "fixed"; readonly meaning: Meaning}
+	| {readonly kind: "mathValue"; readonly text: MeaningText}
+	| {readonly kind: "indexed"; readonly meaning: Meaning};
 
 /**
  * PageValue(r) (section 21): how the page gives MathJax the definition r of a macro that TikZJax made, decided once:
- * a declaration with its own body (\def, \newcommand, \edef expanded: body), or a meaning without arguments whose text
- * is fixed (a computed value, a text that \let fixed: fixed). A meaning that takes its arguments by a rule or is a
- * register (the built-in meanings \pgfkeysvalueof, \pgflinewidth, \year …) has no value outside of a picture: its \let
- * on the page is not usable there (section 38, issue-let-builtin-page).
+ * a variable of \tikzmath, whose meaning keeps the type of its declaration for the pictures after it: without an index,
+ * the \def of the text of its value, or of no text for a declaration alone (mathValue), and an indexed one, a macro of
+ * the user that reads its index (indexed); a declaration with its own body (\def, \newcommand, \edef expanded: body),
+ * or a meaning without arguments whose text is fixed (a computed value, a text that \let fixed: fixed). A meaning that
+ * takes its arguments by a rule or is a register (the built-in meanings \pgfkeysvalueof, \pgflinewidth, \year …) has no
+ * value outside of a picture: its \let on the page is not usable there (section 38, issue-let-builtin-page).
  */
 /** @spec PageValue */
 export function pageValue(r: Extract<DefinitionResult, {kind: "defined"}>): PageValue {
 	/** @branch PageValue[run] */
 	var m = r.meaning;
+	if (m.variable !== undefined) {
+		/** @branch PageValue[if r.meaning.variable ≠ ⊥] */
+		const value = m.variable.value;
+		switch (value.kind) {
+			case "none":
+				/** @branch PageValue[case r.meaning.variable.value: none] */
+				return {kind: "mathValue", text: makeMeaningText({kind: "written", text: UserText.constant("")})};
+			case "one":
+				/** @branch PageValue[case r.meaning.variable.value: one(t)] */
+				return {kind: "mathValue", text: value.text};
+			case "indexed":
+				/** @branch PageValue[case r.meaning.variable.value: indexed(_)] */
+				return {kind: "indexed", meaning: m};
+			default:
+				throw unknownKind(value);
+		}
+	}
 	if (m.body !== undefined && m.args.kind === "parameters") {
 		/** @branch PageValue[if r.meaning.body ≠ ⊥] */
 		return {kind: "body", params: m.args.text, body: m.body, first: m.default};
@@ -363,13 +553,13 @@ export function pageValue(r: Extract<DefinitionResult, {kind: "defined"}>): Page
  * FixMeaning(m) (section 21): the meaning that \let copies. It is a procedure of this module, which makes the meanings:
  * a text without arguments is its text now, as the \let of TeX copies the body of a macro now (\let\saved\tikzlastnode);
  * a number, a length and a meaning with an argument are the meaning itself, the same register (section 38,
- * issue-let-builtin-text).
+ * issue-let-builtin-text); a variable of \tikzmath is the meaning itself too, with the type of its declaration.
  */
 /** @spec FixMeaning */
 function fixMeaning(context: DrawingContext, m: Meaning | undefined): Meaning | undefined {
 	/** @branch FixMeaning[run] */
-	if (m !== undefined && withoutArguments(m) && m.type === undefined) {
-		/** @branch FixMeaning[if m ≠ ⊥ and m.args = "" and m.type = ⊥] */
+	if (m !== undefined && withoutArguments(m) && m.type === undefined && m.variable === undefined) {
+		/** @branch FixMeaning[if m ≠ ⊥ and m.args = "" and m.type = ⊥ and m.variable = ⊥] */
 		Work.expansions++;
 		return fixed(m.emit(context, [], false));
 	}
@@ -397,7 +587,7 @@ export function setLetMeanings(context: DrawingContext, L: LetValues): void {
 					var t = L.get(c + a[0]);
 					if (t !== undefined) {
 						/** @branch SetLetMeanings[if (c, a) ∈ L] */
-						return makeMeaningText({text: t});
+						return makeMeaningText({kind: "value", text: t});
 					} else {
 						/** @branch SetLetMeanings[else of if (c, a) ∈ L] */
 						throw reportMacroProblem(c + a[0], "undefined");
@@ -450,36 +640,24 @@ export function withLetValues(L: LetValues, vars: [string, string, LetValue][]):
 	return out;
 }
 
-/** The text of an anchor after the name of a node: its name, or its angle by Num (\tikz@@to@or@edge@coordinate). */
-function anchorText(a: Anchor): string {
-	switch (a.kind) {
-		case "named":
-			return a.name;
-		case "angle":
-			return TikzUtil.num(a.angle);
-		default:
-			throw unknownKind(a);
-	}
-}
-
 /**
  * EndText(e): the text of an end of a to (\tikztostart, \tikztotarget): the target as written, the name of a node and
- * its anchor after a ".", an angle by Num, as TikZ writes them (\tikz@@to@or@edge@coordinate), or the point by
- * PointText.
+ * the text of its anchor (AnchorText), as TikZ writes them (\tikz@@to@or@edge@coordinate), or the point by PointText.
+ * The target is a text of the user, and the others are the texts of values (MeaningSource).
  */
 /** @spec EndText */
-function endText(e: ToEnd): ExpansionText {
+export function endText(env: Env, e: ToEnd): MeaningSource {
 	/** @branch EndText[run] */
 	switch (e.kind) {
 		case "text":
 			/** @branch EndText[case e: text] */
-			return e.text;
+			return {kind: "written", text: e.text};
 		case "node":
 			/** @branch EndText[case e: node] */
-			return MadeText.of(e.ref.name + (e.anchor === undefined ? "" : "." + anchorText(e.anchor)));
+			return {kind: "value", text: writeMade({kind: "node", name: e.ref.name, anchor: e.anchor, unit: env.trigFormat})};
 		case "point":
 			/** @branch EndText[case e: point] */
-			return pointText(e.p);
+			return {kind: "value", text: pointText(e.p)};
 		default:
 			throw unknownKind(e);
 	}
@@ -489,7 +667,7 @@ function endText(e: ToEnd): ExpansionText {
  * A value that TikZJax computed, given to a key (⟨e⟩ of ⟪c⟫ in a key value, section 17): the AST that the rule of the
  * key gives for it or a text extent setting, and its text as TikZ writes the value (its numbers by
  * Num, by TeXNum where TikZ writes them with \the, or by SciNum where TikZ gives a float of the fpu), which only the expansion puts into a text (MadeText: \pgfkeysvalueof,
- * and a code of the user that replaced the code of the key, which takes the text: CodeValue of Keys). Both are made here
+ * and a code of the state, which takes the text as its argument: CodeValue of Keys). Both are made here
  * from the value itself, as the meanings write the values that TikZ gives as texts: no AST is written back as a text.
  */
 export type Made<V extends MadeKeyValue["value"] = MadeKeyValue["value"]> = MadeKeyValue<V>;
@@ -498,7 +676,39 @@ export type Made<V extends MadeKeyValue["value"] = MadeKeyValue["value"]> = Made
 export const Made = {
 	// (⟪⟨x⟩u⟫: a number or a length)
 	number: function (x: number, u: AST.MadeUnit = "", write: AST.Writing = "num"): Made<AST.Expr> {
-		return {kind: "made", value: AST.numberExpr(x, u), text: MadeText.of(AST.written(x, write) + u)};
+		return {
+			kind: "made",
+			value: AST.numberExpr(x, u),
+			text: writeMade({kind: "number", x: x, unit: u, writing: write})
+		};
+	},
+	// (the decimal number d ≥ 0 with the zeros up to the places digits after the period, as TikZ gives the mantissa of a
+	// number to the keys of sci generic: digits and a period only; no built-in key receives it, so it has no value of
+	// the AST)
+	decimal: function (d: Decimal, places: number): MadeArgument {
+		const empty = UserText.constant("");
+		return {
+			kind: "made",
+			text: writeMade({
+				kind: "printed",
+				number: {
+					n: {kind: "fixed", value: d, places: places},
+					writing: {
+						decimalSeparator: UserText.constant("."),
+						thousandsSeparator: empty,
+						minThousandsExponent: 0,
+						sepInFractionals: false,
+						skipZeroPeriod: false,
+						showPositive: false,
+						retainUnitMantissa: true,
+						decimalMark: empty,
+						exponentMark: empty,
+						fractionCommand: empty
+					},
+					assumeMath: true
+				}
+			})
+		};
 	},
 	// (x°: the angle of TikZJax itself of x degrees, Degrees, which a key of an angle reads as x degrees in any trig
 	// format: ReadAngle; its text, which a code of the user that replaced the code of the key takes, is the number)
@@ -507,12 +717,10 @@ export const Made = {
 	},
 	// (a length that reads an extent of the text box when the node assigns its dimensions)
 	textExtent: function (offset: number, scale: number, extent: "h" | "d"): Made<ComputedTextExtent> {
-		const register = extent === "h" ? "\\the\\ht" : "\\dp";
-		const coefficient = scale === 1 ? "" : String(scale).replace(/^0\./, ".");
 		return {
 			kind: "made",
 			value: {reading: "text-extent", evaluate: (_read, box) => offset - scale * box[extent]},
-			text: MadeText.of(AST.written(offset, "texnum") + "pt-" + coefficient + register + "\\pgfnodeparttextbox")
+			text: writeMade({kind: "textExtent", offset: offset, scale: scale, extent: extent})
 		};
 	},
 	// (⟪(⟨p.x⟩pt,⟨p.y⟩pt)⟫: a point of the canvas, not rounded; its text written by the writing)
@@ -520,12 +728,27 @@ export const Made = {
 		return {
 			kind: "made",
 			value: AST.pointCoord(p),
-			text: MadeText.of("(" + pointText(p, write) + ")")
+			text: writeMade({kind: "coordinate", p: p, writing: write})
 		};
 	},
-	// (a name made of its parts, each a constant or a text of the input)
-	name: function <S extends string>(...parts: CodeText<S>[]): Made<AST.Name> {
-		return {kind: "made", value: new AST.Name(List.fromArray<string>(parts)), text: MadeText.of(parts.join(""))};
+	// (a name made of its parts, each a constant or a name)
+	name: function <S extends string>(...parts: NameCode<S>[]): Made<AST.Name> {
+		var names = parts.map((part) => NameText.constant(part));
+		return {
+			kind: "made",
+			value: new AST.Name(List.fromArray(names)),
+			text: writeMade({kind: "name", name: NameText.join(...names)})
+		};
+	},
+	// (⟪of ⟨n⟩⟫: the position of the keys of positioning at the node of the name n, shifted by the node distance; a
+	// chain places its node so, \tikzset{<direction>=of \tikzchainprevious}, tikzlibrarychains.code.tex 163)
+	position: function (n: NameText): Made<AST.Position> {
+		var target = new AST.Coord(Option.empty, nodeCoordAST(n));
+		return {
+			kind: "made",
+			value: new AST.Position(Option.empty, new Option.Some<AST.Captured<AST.CoordType>>(target)),
+			text: writeMade({kind: "position", name: n})
+		};
 	},
 	// (⟪⟨CONCEPT⟩⟫: the concept color of mindmap, a color of the state whose name the input cannot write; TikZ writes
 	// the macro of the color, \tikz@concept@color, tikzlibrarymindmap.code.tex 245)
@@ -533,7 +756,7 @@ export const Made = {
 		return {
 			kind: "made",
 			value: new AST.ColorExpr(List.empty, CONCEPT, List.empty, Option.empty),
-			text: MadeText.of("tikz@concept@color")
+			text: writeMade({kind: "concept"})
 		};
 	}
 };
@@ -544,83 +767,159 @@ export const Made = {
  * both kinds hold their texts in the field text.
  */
 /** @spec MadeText */
-export function madeText(v: KeyText | Made): ExpansionText {
+export function madeText(v: KeyText | MadeArgument): ExpansionText {
 	/** @branch MadeText[run] */
 	return v.text;
 }
 
 /** @spec RegisterText */
-export function registerText(env: Env, g: Meaning): MadeText {
+export function registerText(context: MeaningContext, g: Meaning): MadeText {
 	/** @branch RegisterText[run] */
 	if (g.type === undefined || g.value === undefined) {
 		throw reportMacroProblem("\\the", "not usable at this place");
 	}
-	return valueText(g.value(env), g.type);
+	return valueText(g.value(context), g.type);
 }
 
 /**
- * The meaning of a register of TikZ, PGF or TeX (a number or a length) whose value value(Λ) is read where it is used,
- * as the register is (\let\w\pgflinewidth is the same register).
+ * The meaning of a register of TikZ, PGF or TeX (a number or a length) whose value value(context) is read where it is
+ * used, in the context in which the meaning gives its text, as the register is (\let\w\pgflinewidth is the same
+ * register).
  */
-function register(type: "number" | "length", value: (env: Env) => number): Meaning {
+function register(type: "number" | "length", value: (context: MeaningContext) => number): Meaning {
 	return meaning({
 		args: parameters(""),
 		omitted: undefined,
 		type: type,
 		value: value,
 		emit: function (context) {
-			return makeMeaningText({text: valueText(value(context.env), type)});
+			return makeMeaningText({kind: "value", text: valueText(value(context), type)});
 		}
 	});
 }
 
-/** A row of a register: its meaning where the state has its value, none elsewhere. */
+/** A row of a register of a field of the state: its meaning where the state has its value, none elsewhere. */
 function registerRow(
 	type: "number" | "length",
 	value: (env: Env) => number | undefined
 ): (env: Env) => Meaning | undefined {
-	var m = register(type, function (env) {
-		return value(env) as number;
+	var m = register(type, function (context) {
+		return value(context.env) as number;
 	});
 	return function (env) {
 		return value(env) === undefined ? undefined : m;
 	};
 }
 
-/** A row of a text: the text of the state now (Fixed), none where the state has none. */
-function textRow(text: (env: Env) => ExpansionText | undefined): (env: Env) => Meaning | undefined {
+/** The meaning of \baselineskip: a length in every state. */
+const baselineSkip = register("length", function (context) {
+	var lines = TikzUtil.lineMetrics(context.env.fontMetrics().em, context.typesetter.outputOptions().lineLeading);
+	return lines.baselineSkip;
+});
+
+/**
+ * GetKeyValue(\m, s): the macro \m made the text s of the value of a key as it is now (.get, \pgfkeysgetvalue that
+ * \lets the macro to the value: pgfkeys.code.tex 173-176, 878), Fixed: a value given to the key later does not change
+ * it, and the macros in it are expanded where \m is.
+ */
+/** @spec GetKeyValue */
+export function getKeyValue(env: Env, m: string, s: MeaningSource): void {
+	/** @branch GetKeyValue[run] */
+	env.setMeaning(m, fixed(makeMeaningText(s)));
+}
+
+/** A row of a text: the text of the state now, with its source (Fixed), none where the state has none. */
+function textRow(text: (env: Env) => MeaningSource | undefined): (env: Env) => Meaning | undefined {
 	return function (env) {
 		var t = text(env);
 		// (the text of the state is the value of the built-in meaning, read where the name is expanded)
-		return t === undefined ? undefined : fixed(makeMeaningText({text: t}));
+		return t === undefined ? undefined : fixed(makeMeaningText(t));
+	};
+}
+
+/** A row of a name of the standard fonts (\rmdefault): its text in LaTeX, in every state. */
+function defaultRow(text: UserText): BuiltinRow {
+	return textRow(() => ({kind: "written", text: text}));
+}
+
+/**
+ * A row of a name: the text of the name n of the state now (Fixed), none where the state has none: the node made last,
+ * the parent and the child of a tree, the suggested name of a day of a calendar, the names of the node of a graph
+ * being made. A name is the key of a table (the nodes), which TikZ keeps as the text of a macro.
+ */
+function nameRow(name: (env: Env) => NameText | undefined): (env: Env) => Meaning | undefined {
+	return function (env) {
+		var n = name(env);
+		return n === undefined
+			? undefined
+			: fixed(makeMeaningText({kind: "value", text: writeMade({kind: "name", name: n})}));
 	};
 }
 
 /**
- * A row of a name: the text of the name that the field f of the state holds now (Fixed), none where the state has none:
- * the node made last, the parent and the child of a tree, the suggested name of a day of a calendar. A name is the key
- * of a table (the nodes), which TikZ keeps as the text of a macro.
+ * A row of a form of a date: the text of the date of the day of a calendar of the state now in the form, none outside a
+ * day. Its name is \% with the two letters of the form (TikZ \lets \% to \pgfcalendarshorthand in a day,
+ * tikzlibrarycalendar.code.tex 363, which puts the macro of its two letters).
  */
-function nameRow(
-	name: EnvField<"lastNodeName" | "treeParent" | "treeChild" | "dayName">
-): (env: Env) => Meaning | undefined {
-	var f = fieldOf(name);
-	return function (env) {
-		var n = env[f];
-		return n === undefined ? undefined : fixed(makeMeaningText({text: MadeText.of(n)}));
-	};
+function dateRow(form: DateForm): (env: Env) => Meaning | undefined {
+	return textRow(function (env) {
+		return env.calDay === undefined
+			? undefined
+			: {kind: "value", text: writeMade({kind: "date", day: env.calDay, form: form})};
+	});
 }
 
 /** A row of a point: the meaning of the point of the state now (PointText), none where the state has none. */
 function pointRow(point: (env: Env) => PointValue | undefined): (env: Env) => Meaning | undefined {
 	return function (env) {
 		var p = point(env);
-		return p === undefined ? undefined : fixed(makeMeaningText({text: pointText(p)}));
+		return p === undefined ? undefined : fixed(makeMeaningText({kind: "value", text: pointText(p)}));
 	};
 }
 
-/** KeyValueText(a), which Keys gives (defineKeyValueText: Keys reads the keys, and imports this module). */
-var keyValueTextOf: ((context: DrawingContext, a: UserText) => ExpansionText) | undefined = undefined;
+/** The keys of the anchors of the ends of the edges of a graph (GraphAnchorOf). */
+export type GraphAnchorKey = "/tikz/graphs/left anchor" | "/tikz/graphs/right anchor";
+
+/** The keys of the lists of the nodes of a graph (GraphList). */
+export type GraphListKey = "/tikz/graphs/V" | "/tikz/graphs/W";
+
+/** The list of the nodes of a graph (GraphList): its text as it is written, and its values as \foreach reads them. */
+export interface GraphNodeList {
+	readonly text: UserText;
+	readonly values: readonly UserText[];
+}
+
+/**
+ * The readings that the meanings use when they are made or give their texts: procedures of the layers above, which read
+ * the keys and the values (Keys, WithReadValue) and import this module. Evaluation.ts, which loads those layers, gives
+ * them (defineMeaningReads).
+ */
+export interface MeaningReads {
+	// KeyValueText(a): the text of the value of the key of the name a, with its source (\pgfkeysvalueof)
+	keyValueText(context: DrawingContext, a: UserText): MeaningSource;
+	// PrintNumber(ks, e): the number of the expression e in the number format with the keys ks (\pgfmathprintnumber)
+	printNumber(context: DrawingContext, ks: AST.KeyList, e: AST.Captured<AST.Expr>): PrintedNumber;
+	// LineAnchor(v): the anchor of the value v of Λ.parentAnchor or Λ.childAnchor, none for no value and for border
+	// (\tikzparentanchor, \tikzchildanchor)
+	lineAnchor(context: DrawingContext, v: KeyArg<AST.Expr | AST.Name> | undefined): Anchor | undefined;
+	// GraphAnchorOf(P): the anchor of the value of left anchor or right anchor of a graph, none for an empty value
+	// (\tikzgraphleftanchor, \tikzgraphrightanchor)
+	graphAnchorOf(context: DrawingContext, P: GraphAnchorKey): Anchor | undefined;
+	// GraphList(P): the list of the nodes of a graph, its text as written and its values (\tikzgraphV, \tikzgraphVnum)
+	graphList(context: DrawingContext, P: GraphListKey): GraphNodeList;
+	// MathIndex(i): the name of the item of the index i of a variable of \tikzmath (MathMeaning, SetVariable)
+	mathIndex(context: DrawingContext, i: AST.Captured<AST.Text>): string;
+}
+
+var meaningReadsGiven: MeaningReads | undefined = undefined;
+
+/** The readings that Evaluation.ts gave (MeaningReads). */
+function meaningReads(): MeaningReads {
+	if (meaningReadsGiven === undefined) {
+		throw illegalState("MeaningReads is not given");
+	}
+	return meaningReadsGiven;
+}
 
 /** The meaning of \pgfkeysvalueof: its argument is a <tex-argument>, and it puts the value of that key. */
 const keyValueMeaning: Meaning = meaning({
@@ -628,44 +927,36 @@ const keyValueMeaning: Meaning = meaning({
 	omitted: undefined,
 	type: undefined,
 	emit: function (context: DrawingContext, a: UserText[]) {
-		if (keyValueTextOf === undefined) {
-			throw illegalState("KeyValueText is not given");
-		}
-		return makeMeaningText({text: keyValueTextOf(context, a[0])});
+		return makeMeaningText(meaningReads().keyValueText(context, a[0]));
 	}
 });
 
 /**
- * MathArgument(a), which Keys gives (defineMathArgument: reading a value, WithReadValue, imports this module): the
- * number of the argument a of a command of pgfmath, read as the expression of \pgfmathparse (<math-arg>).
- */
-var mathArgumentOf: ((context: DrawingContext, a: UserText) => number) | undefined = undefined;
-
-/**
- * \pgfmathprintnumber{x}: the number x, read as the expression of \pgfmathparse (MathArgument: its macros with their
- * values), in the default format (PrintedText).
+ * \pgfmathprintnumber[o]{x}: the number x, read as the expression of \pgfmathparse (<math-arg>: its macros with their
+ * values), in the number format of the state with the options o (PrintNumber, PrintedText; pgfmathfloat.code.tex
+ * 1632-1665). Its arguments are those of a macro of \newcommand whose first argument may be omitted (UserMeaning).
  */
 const printNumberMeaning: Meaning = meaning({
-	args: argumentRule(TikzParser.texArgument),
-	omitted: undefined,
+	args: parameters("[#1]#2"),
+	omitted: {kind: "parameters", text: "#2"},
 	type: undefined,
-	emit: function (context: DrawingContext, a: UserText[]) {
-		if (mathArgumentOf === undefined) {
-			throw illegalState("MathArgument is not given");
-		}
-		return makeMeaningText({text: printedText(mathArgumentOf(context, a[0]))});
+	emit: function (context: DrawingContext, a: UserText[], o: boolean) {
+		const [options, number] = defaultFirst(o, UserText.constant(""), a);
+		const keys = Code.read(Code.keylistRule, lexTeX(options).span());
+		const x = Code.read(TikzParser.mathArg, lexTeX(number).span());
+		return makeMeaningText({kind: "value", text: printedText(meaningReads().printNumber(context, keys, x))});
 	}
 });
 
 /**
- * PrintedText(x): the text that \pgfmathprintnumber puts for the number x in its default format (PrintNumber), TeX
- * code of math in \ensuremath, as TikZ puts it (\pgfutilensuremath, pgfmathfloat.code.tex 1646-1653): math in both
- * modes, wherever the text is put (TikZJax gives MathJax \ensuremath: TextCommands.ensureMath).
+ * PrintedText(n): the text that \pgfmathprintnumber puts for the number n (PrintNumber), TeX code of math, in
+ * \ensuremath, as TikZ puts it (\pgfutilensuremath, pgfmathfloat.code.tex 1646-1665): math in both modes, wherever the
+ * text is put (TikZJax gives MathJax \ensuremath: TextCommands.ensureMath); with assume math mode, without it.
  */
 /** @spec PrintedText */
-function printedText(x: number): MadeText {
+function printedText(n: PrintedNumber): MadeText {
 	/** @branch PrintedText[run] */
-	return MadeText.of("\\ensuremath{" + printNumber(x) + "}");
+	return writeMade({kind: "printed", number: n});
 }
 
 /** The date on which the picture is drawn (\year, \month, \day). */
@@ -702,16 +993,139 @@ function keyListText(l: AST.KeyList): UserText {
 }
 
 /**
- * The built-in meanings (section 20, the table of the built-in meanings): for each name, its meaning in the state Λ,
- * or undefined where the state gives it none (\tikztostart out of a to).
+ * A row of the built-in meanings: the meaning of a name in the state Λ and the picture Γ, or undefined where the state
+ * gives it none.
  */
-const BUILTIN_MEANINGS: Record<string, (env: Env) => Meaning | undefined> = {
-	"\\tikzlastnode": nameRow("lastNodeName"),
+export type BuiltinRow = (env: Env, picture: DrawingContext) => Meaning | undefined;
+
+/**
+ * A row of a text of the picture: the text that the picture holds now, with its source (Fixed), none where it holds none
+ * (the count of the chains, which TikZ defines globally with \xdef).
+ */
+export function pictureTextRow(text: (picture: DrawingContext) => MeaningSource | undefined): BuiltinRow {
+	return function (_env, picture) {
+		var t = text(picture);
+		return t === undefined ? undefined : fixed(makeMeaningText(t));
+	};
+}
+
+/**
+ * A row of a name of the picture: the name of a node that the picture holds now (Fixed), none where it holds none, as
+ * nameRow for a name of Λ: a name that a library keeps for the whole picture, as TikZ keeps it by \xdef (the nodes
+ * before and now of the chains).
+ */
+export function pictureNameRow(name: (picture: DrawingContext) => NameText | undefined): BuiltinRow {
+	return function (_env, picture) {
+		var n = name(picture);
+		return n === undefined
+			? undefined
+			: fixed(makeMeaningText({kind: "value", text: writeMade({kind: "name", name: n})}));
+	};
+}
+
+/**
+ * AnchorText(a): the text of the anchor a after the name of a node (\tikzparentanchor, \tikzchildanchor and the end of a
+ * to): empty for none, else "." and the name of the anchor or its angle by Num (\def\tikzparentanchor{.#1},
+ * tikz.code.tex 1373-1374). The angle is in the unit of Λ.trigFormat, in which the coordinate of the text reads it.
+ */
+/** @spec AnchorText */
+function anchorText(env: Env, a: Anchor | undefined): MadeText {
+	/** @branch AnchorText[run] */
+	return writeMade({kind: "anchor", anchor: a, unit: env.trigFormat});
+}
+
+/**
+ * A row of a value that a key holds: a meaning without arguments in every state, whose emit reads the value that the
+ * state holds then (a reading of MeaningReads, with WithReadValue) and gives its text. Looking the name up reads
+ * nothing: only emit reads the value, as register reads its value.
+ */
+function keptValueRow(text: (context: DrawingContext) => MeaningSource): BuiltinRow {
+	var m = meaning({
+		args: parameters(""),
+		omitted: undefined,
+		type: undefined,
+		emit: function (context: DrawingContext) {
+			return makeMeaningText(text(context));
+		}
+	});
+	return function () {
+		return m;
+	};
+}
+
+/** A row of the anchor of the parent or the child of a tree (\tikzparentanchor, \tikzchildanchor): AnchorText of LineAnchor. */
+function treeAnchorRow(value: (env: Env) => KeyArg<AST.Expr | AST.Name> | undefined): BuiltinRow {
+	return keptValueRow((context) => ({
+		kind: "value",
+		text: anchorText(context.env, meaningReads().lineAnchor(context, value(context.env)))
+	}));
+}
+
+/**
+ * A row of the anchor of an end of the edges of a graph (\tikzgraphleftanchor, \tikzgraphrightanchor,
+ * tikzlibrarygraphs.code.tex 46-55): AnchorText of GraphAnchorOf.
+ */
+function graphAnchorRow(P: GraphAnchorKey): BuiltinRow {
+	return keptValueRow((context) => ({
+		kind: "value",
+		text: anchorText(context.env, meaningReads().graphAnchorOf(context, P))
+	}));
+}
+
+/** A row of the list of the nodes of a graph of the key P (\tikzgraphV, \tikzgraphW): its text as written (GraphList). */
+function graphListRow(P: GraphListKey): BuiltinRow {
+	return keptValueRow((context) => ({kind: "written", text: meaningReads().graphList(context, P).text}));
+}
+
+/** A row of the number of the values of the list of the key P (\tikzgraphVnum, \tikzgraphWnum: GraphList). */
+function graphCountRow(P: GraphListKey): BuiltinRow {
+	return keptValueRow((context) => ({
+		kind: "value",
+		text: writeMade({
+			kind: "number",
+			x: meaningReads().graphList(context, P).values.length,
+			unit: "",
+			writing: "num"
+		})
+	}));
+}
+
+/** Adds the rows of the built-in meanings of a library (section 20, the table of the built-in meanings). */
+export function defineBuiltinMeanings(rows: Record<string, BuiltinRow>): void {
+	Object.assign(BUILTIN_MEANINGS, rows);
+}
+
+/**
+ * The built-in meanings (section 20, the table of the built-in meanings): for each name, its meaning in the state Λ
+ * (and the picture Γ), or undefined where the state gives it none (\tikztostart out of a to).
+ */
+const BUILTIN_MEANINGS: Record<string, BuiltinRow> = {
+	// (the names of the standard fonts of LaTeX, which the declarations of the fonts read where they act: Fonts.ts;
+	// fonttext.ltx 86-113)
+	"\\encodingdefault": defaultRow(UserText.constant("OT1")),
+	"\\familydefault": defaultRow(UserText.constant("\\rmdefault")),
+	"\\seriesdefault": defaultRow(UserText.constant("\\mddefault")),
+	"\\shapedefault": defaultRow(UserText.constant("n")),
+	"\\rmdefault": defaultRow(UserText.constant("cmr")),
+	"\\sfdefault": defaultRow(UserText.constant("cmss")),
+	"\\ttdefault": defaultRow(UserText.constant("cmtt")),
+	"\\bfdefault": defaultRow(UserText.constant("b")),
+	"\\mddefault": defaultRow(UserText.constant("m")),
+	"\\itdefault": defaultRow(UserText.constant("it")),
+	"\\sldefault": defaultRow(UserText.constant("sl")),
+	"\\scdefault": defaultRow(UserText.constant("sc")),
+	"\\updefault": defaultRow(UserText.constant("up")),
+	"\\tikzlastnode": nameRow((env) => env.lastNodeName),
+	// (the name of the unknown key in the code of the key .unknown of its path, Λ.unknownKeyName; none elsewhere, where
+	// the name is usable in some places only: Limited)
+	"\\pgfkeyscurrentname": textRow(function (env) {
+		return env.unknownKeyName === undefined ? undefined : {kind: "written", text: env.unknownKeyName};
+	}),
 	"\\tikztostart": textRow(function (env) {
-		return env.toStart === undefined ? undefined : endText(env.toStart);
+		return env.toStart === undefined ? undefined : endText(env, env.toStart);
 	}),
 	"\\tikztotarget": textRow(function (env) {
-		return env.toTarget === undefined ? undefined : endText(env.toTarget);
+		return env.toTarget === undefined ? undefined : endText(env, env.toTarget);
 	}),
 	"\\tikzinputsegmentfirst": pointRow(function (env) {
 		return env.inputSegment?.first;
@@ -725,8 +1139,10 @@ const BUILTIN_MEANINGS: Record<string, (env: Env) => Meaning | undefined> = {
 	"\\tikzinputsegmentsupportb": pointRow(function (env) {
 		return env.inputSegment?.supportb;
 	}),
-	"\\tikzparentnode": nameRow("treeParent"),
-	"\\tikzchildnode": nameRow("treeChild"),
+	"\\tikzparentnode": nameRow((env) => env.treeParent),
+	"\\tikzchildnode": nameRow((env) => env.treeChild),
+	"\\tikzparentanchor": treeAnchorRow((env) => env.parentAnchor),
+	"\\tikzchildanchor": treeAnchorRow((env) => env.childAnchor),
 	"\\tikznumberofchildren": registerRow("number", function (env) {
 		return env.childCount;
 	}),
@@ -736,23 +1152,52 @@ const BUILTIN_MEANINGS: Record<string, (env: Env) => Meaning | undefined> = {
 	"\\tikztreelevel": registerRow("number", function (env) {
 		return env.treeLevel;
 	}),
+	// (the registers of level distance and sibling distance, which the keys set when they are used: tikz.code.tex
+	// 1376-1377)
+	"\\tikzleveldistance": registerRow("length", function (env) {
+		return env.levelDistance;
+	}),
+	"\\tikzsiblingdistance": registerRow("length", function (env) {
+		return env.siblingDistance;
+	}),
 	// (no pic text is the empty text: TikZJax does not compare \tikzpictext with \relax, it reads Λ.picText)
 	"\\tikzpictext": textRow(function (env) {
-		return env.picText === undefined ? UserText.constant("") : keptText(env.picText, (t) => t.writtenText());
+		const text = env.picText === undefined ? UserText.constant("") : keptText(env.picText, (t) => t.writtenText());
+		return {kind: "written", text: text};
 	}),
 	"\\tikzpictextoptions": textRow(function (env) {
-		return keptText(env.picTextOptions, keyListText);
+		return {kind: "written", text: keptText(env.picTextOptions, keyListText)};
 	}),
+	// (the names of the node of a graph being made, in its statement only: \let in \tikz@lib@graph@node@opt@normal,
+	// tikzlibrarygraphs.code.tex 1063-1066; the text as written, the names as the graph makes them)
+	"\\tikzgraphnodetext": textRow(function (env) {
+		return env.gNode === undefined
+			? undefined
+			: {kind: "written", text: keptText(env.gNode.text, (t) => t.writtenText())};
+	}),
+	"\\tikzgraphnodename": nameRow((env) => env.gNode?.name),
+	"\\tikzgraphnodepath": nameRow((env) => env.gNode?.path),
+	"\\tikzgraphnodefullname": nameRow((env) => env.gNode?.full),
+	"\\tikzgraphleftanchor": graphAnchorRow("/tikz/graphs/left anchor"),
+	"\\tikzgraphrightanchor": graphAnchorRow("/tikz/graphs/right anchor"),
+	// (the lists of V and W as the user wrote them, and the numbers of their values: V/.code and W/.code,
+	// tikzlibrarygraphs.code.tex 2388-2399)
+	"\\tikzgraphV": graphListRow("/tikz/graphs/V"),
+	"\\tikzgraphVnum": graphCountRow("/tikz/graphs/V"),
+	"\\tikzgraphW": graphListRow("/tikz/graphs/W"),
+	"\\tikzgraphWnum": graphCountRow("/tikz/graphs/W"),
 	"\\pgfmatrixcurrentrow": registerRow("number", function (env) {
 		return env.matrixRow;
 	}),
 	"\\pgfmatrixcurrentcolumn": registerRow("number", function (env) {
 		return env.matrixColumn;
 	}),
-	"\\pgfcalendarsuggestedname": nameRow("dayName"),
+	"\\pgfcalendarsuggestedname": nameRow((env) => env.dayName),
+	// (the rows \%d-, \%d0 …: PictureMacros looks \% up with the two letters after it)
+	...Object.fromEntries(dateForms.map((f): [string, BuiltinRow] => ["\\%" + f, dateRow(f)])),
 	// (the text of the month as written: \% makes the date of the day now when the node text is read)
 	"\\tikzmonthtext": textRow(function (env) {
-		return keptText(env.monthText, (t) => t.writtenText());
+		return {kind: "written", text: keptText(env.monthText, (t) => t.writtenText())};
 	}),
 	"\\pgflinewidth": registerRow("length", function (env) {
 		return env.lw;
@@ -762,6 +1207,11 @@ const BUILTIN_MEANINGS: Record<string, (env: Env) => Meaning | undefined> = {
 	"\\pgfsnakesegmentamplitude": registerRow("length", function (env) {
 		return env.decoAmplitude;
 	}),
+	// (the distance of the baselines of two lines of MathJax in the font of Λ: LineMetrics, with the line leading of the
+	// output options; section 39, policy-baselineskip)
+	"\\baselineskip": function () {
+		return baselineSkip;
+	},
 	"\\year": registerRow("number", function () {
 		return today().getFullYear();
 	}),
@@ -779,18 +1229,13 @@ const BUILTIN_MEANINGS: Record<string, (env: Env) => Meaning | undefined> = {
 	}
 };
 
-/** Keys gives KeyValueText (the meaning of \pgfkeysvalueof reads the keys). */
-export function defineKeyValueText(f: (context: DrawingContext, a: UserText) => ExpansionText): void {
-	keyValueTextOf = f;
-}
-
-/** Keys gives MathArgument (the meaning of \pgfmathprintnumber reads a value with WithReadValue). */
-export function defineMathArgument(f: (context: DrawingContext, a: UserText) => number): void {
-	mathArgumentOf = f;
+/** Evaluation.ts gives the readings of the meanings, when it has loaded the layers (MeaningReads). */
+export function defineMeaningReads(r: MeaningReads): void {
+	meaningReadsGiven = r;
 }
 
 /** @spec ResolveMeaning */
-export function resolveMeaning(env: Env, n: string): Meaning | undefined {
+export function resolveMeaning(env: Env, n: string, picture: DrawingContext): Meaning | undefined {
 	// (the definition of the scope first: a built-in name that the user defines again is that definition to the end of
 	// the group; macro-design.md, rule 4)
 	/** @branch ResolveMeaning[run] */
@@ -809,7 +1254,7 @@ export function resolveMeaning(env: Env, n: string): Meaning | undefined {
 	if (row !== undefined) {
 		/** @branch ResolveMeaning[if n が上の「組み込みの意味」の表の名前で、表がその時点の値を決める] */
 		// (the row gives the meaning, or none where it has no value now)
-		return row(env);
+		return row(env, picture);
 	}
 	return undefined;
 }
@@ -830,33 +1275,48 @@ export function expandedText(context: DrawingContext, t: UserText): UserText {
 }
 
 /**
- * ExpandTokens(s, asked): the TeX code s with its macros expanded, as \edef does: the text of each meaning (a number or
- * a length is its value; the names looked up by Γ.meaning), read again with the text after it; a name without a meaning
- * stays as written.
- * \noexpand keeps the next token where the user asked for expansion (asked: the body of \edef, the value of
- * .expanded), and is not usable elsewhere; \the is usable before a number or a length only. The groups are read with
+ * ExpandTokens(s, asked) expands the macros in s, as \edef does: the text of each meaning (a number or a length is its
+ * value; the names looked up by Γ.meaning), read again with the text after it; a name without a meaning stays as
+ * written.
+ * When asked is true, \noexpand preserves the next token
+ * through this expansion. Otherwise it reports a name
+ * that is not usable at this place.
+ * See section 20, sem-asked.
+ * \the is usable before a number or a length only. The groups are read with
  * a stack of their own, not with that of JavaScript (section 39, policy-macro-recursion). The value of a meaning may
  * be the text of a computed value (MadeText), which becomes a part of the text here, as TeX puts the text of a
  * register: only where the user wrote the name of such a meaning (the meanings are made in Macros.ts only).
+ * The value of node font (fontKey, FontDecls) keeps the arguments of its declarations as TeX cuts them before it
+ * expands them (\fontfamily\sfdefault, \fontsize\s{14}): each is put in a group here.
  */
 /** @spec ExpandTokens */
-export function expandTokens(context: DrawingContext, s: UserText, asked: boolean = false): UserText {
+export function expandTokens(
+	context: DrawingContext,
+	s: UserText,
+	asked: boolean = false,
+	fontKey?: FontKeyValue
+): UserText {
 	/** @branch ExpandTokens[run] */
-	// (the names looked up as the place looks them up: ResolveMeaning, or TextMeaning in a text of a node: Γ.meaning)
+	// (the names looked up as the place looks them up: ResolveMeaning, or TextMeaning in a text reading, a node text or
+	// a group of print: Γ.meaning)
 	const meaning = context.meaning;
-	// (the expansions of macros in the text, counted up to the option maxMacros of MathJax, as a parser of MathJax counts
-	// those of its text: section 39, policy-macro-recursion)
-	var count = 0;
+	// (whether no meaning has been expanded yet: the first expansion of a whole value of node font gives the text that
+	// its error names; the texts of the expansions are counted by putExpansion, not here: section 39,
+	// policy-macro-recursion)
+	let first = true;
 	// (the groups being read, the outermost first: the text before each, the text after it, and whether it is closed)
-	var groups: {out: string; rest: UserText; closed: boolean}[] = [];
-	var out = "";
+	var groups: {out: TeXBuilder; rest: UserText; closed: boolean}[] = [];
+	var out = new TeXBuilder();
 	for (;;) {
 		if (s === "") {
 			var g = groups.pop();
 			if (g === undefined) {
-				return UserText.of(out);
+				return UserText.of(out.finish());
 			}
-			out = g.out + "{" + out + (g.closed ? "}" : "");
+			g.out.append("{");
+			g.out.append(out.finish());
+			if (g.closed) g.out.append("}");
+			out = g.out;
 			s = g.rest;
 			continue;
 		}
@@ -876,9 +1336,11 @@ export function expandTokens(context: DrawingContext, s: UserText, asked: boolea
 						: "the alone"
 					: m !== undefined
 						? "meaning"
-						: tk.kind === "group"
-							? "group"
-							: "other";
+						: cs !== undefined && fontKey !== undefined && groups.length === 0 && fontArity(cs) > 0
+							? "declaration"
+							: tk.kind === "group"
+								? "group"
+								: "other";
 		switch (x) {
 			case "noexpand":
 				/** @branch ExpandTokens[case x: \noexpand と次のトークン y] */
@@ -887,12 +1349,12 @@ export function expandTokens(context: DrawingContext, s: UserText, asked: boolea
 					throw reportMacroProblem("\\noexpand", "not usable at this place");
 				}
 				// (the next token as it is: \noexpand\x in the body of \edef)
-				out = TikzUtil.joinTeX(out, next.kind === "group" ? rest.substring(0, next.end) : next.text);
+				out.join(next.kind === "group" ? rest.substring(0, next.end) : next.text);
 				s = UserText.of(rest.substring(next.end));
 				break;
 			case "the":
 				/** @branch ExpandTokens[case x: \the と、meaning の型が数か長さの次の名前 g] */
-				out = TikzUtil.joinTeX(out, registerText(context.env, reg as Meaning));
+				out.join(registerText(context, reg as Meaning));
 				s = UserText.of(rest.substring(next.end));
 				break;
 			case "the alone":
@@ -901,53 +1363,96 @@ export function expandTokens(context: DrawingContext, s: UserText, asked: boolea
 			case "meaning":
 				/** @branch ExpandTokens[case x: 制御綴り c で meaning(c) = m ≠ ⊥] */
 				var u = m as Meaning;
-				var a = macroArguments(tk.text, u, UserText.of(s.substring(tk.text.length)));
+				var a = macroArguments(tk.text, u, {kind: "written", text: UserText.of(s.substring(tk.text.length))});
 				Work.expansions++;
 				var body = u.emit(context, a.args, a.omitted);
-				var k = u.type === "length" && u.value !== undefined ? COEFFICIENT.exec(out) : null;
+				var k =
+					u.type === "length" && u.value !== undefined ? out.cutEnd(COEFFICIENT, (c) => c.index + c[1].length) : null;
 				var scaled: MadeText | undefined = undefined;
 				if (k !== null) {
 					/** @branch ExpandTokens[if m.type が長さで、out が係数の数 n で終わる] */
 					// (a number before a length is one length, that number times it: .5\pgflinewidth)
-					out = out.substring(0, k.index + k[1].length);
-					scaled = valueText(Number(k[2]) * u.value!(context.env), "length");
+					scaled = valueText(Number(k[2]) * u.value!(context), "length");
 				}
-				count++;
-				if (count > context.typesetter.maxMacros()) {
-					/** @branch ExpandTokens[if c > MathJax の maxMacros] */
-					throw recursionError();
+				// (the value read on with the text after it, its text counted: Charge)
+				s = UserText.of(putExpansion(context, scaled ?? openMeaningText(body), a.rest));
+				if (fontKey !== undefined && first && groups.length === 0 && out.length === 0 && TikzUtil.trim(a.rest) === "") {
+					/** @branch ExpandTokens[if first and I ≠ ⊥ and 組の外 and out = "" and Trim(r) = ""] */
+					fontKey.span = fontKey.span.withText(s);
 				}
-				// (the value read on with the text after it, joined by the TeX input of MathJax, with its limit maxBuffer)
-				s = UserText.of(ParseUtil.addArgs(context.typesetter.joiningParser, scaled ?? openMeaningText(body), a.rest));
+				first = false;
+				break;
+			case "declaration":
+				/** @branch ExpandTokens[case x: 制御綴り c で I ≠ ⊥、out が組の外、FontArity(c) > 0] */
+				const n = fontArity(tk.text);
+				let given = "",
+					end = 0;
+				for (let i = 0; i < n; i++) {
+					const argument = TikzUtil.texArgument(rest, end);
+					if (argument === undefined || argument.end > rest.length) {
+						/** @branch ExpandTokens[if 引数が n 個ない] */
+						throw notRight(fontKey!.key, fontKey!.span.text);
+					}
+					given += "{" + argument.text + "}";
+					end = argument.end;
+				}
+				out.join(tk.text);
+				s = UserText.of(given + rest.substring(end));
 				break;
 			case "group":
 				/** @branch ExpandTokens[case x: '{' u '}'] */
 				groups.push({out: out, rest: rest, closed: tk.end <= s.length});
-				out = "";
+				out = new TeXBuilder();
 				s = UserText.of(tk.text);
 				break;
 			default:
 				/** @branch ExpandTokens[case x: ほか] */
 				// (a name without a meaning stays as written: the rule that reads it gives SyntaxError)
-				out = tk.kind === "space" ? out + " " : TikzUtil.joinTeX(out, tk.text);
+				if (tk.kind === "space") {
+					out.append(" ");
+				} else {
+					out.join(tk.text);
+				}
 				s = rest;
 		}
 	}
 }
 
 /**
+ * The text of an expansion body joined with the input rest after it, as JoinTeX joins them (a space between them when
+ * body ends with a control word and rest starts with a letter): the text that ExpandTokens and ExpandStatement read
+ * on. The body and the space are counted (Charge of section 20); rest is no expansion and is not.
+ */
+/** @spec PutExpansion */
+export function putExpansion(context: DrawingContext, body: ExpansionText, rest: UserText): string {
+	/** @branch PutExpansion[run] */
+	const joined: string = TikzUtil.joinTeX<string>(body, rest);
+	context.evaluation.charge(joined.length - rest.length);
+	return joined;
+}
+
+/**
  * ReadAt(v): a written value v, its whole text expanded (as \edef) and read again by the rule of its place
- * (ReadRequired), the errors naming its key (WithReadValue calls it for the written values alone).
+ * (ReadRequired), the errors naming its key (WithReadValue calls it for the written values alone). The argument of a
+ * \fontsize in a value of font or node font names that key and its whole value (Env.fontArgument).
  */
 /** @spec ReadAt */
 export function readAt<T>(context: DrawingContext, v: AST.WrittenValue<T>): T {
 	/** @branch ReadAt[run] */
-	return readRequired(context, v.rule, v.t.span.withText(expandTokens(context, v.t.writtenText())), keyOf(v.key));
+	const argument = context.env.fontArgument;
+	const input = argument?.operand === v ? argument.input : undefined;
+	return readRequired(
+		context,
+		v.rule,
+		v.t.span.withText(expandTokens(context, v.t.writtenText())),
+		input?.key ?? keyOf(v.key),
+		input?.span
+	);
 }
 
 /**
  * ReadWholeMacro(u, f): the value of the macro u, written alone at its place, expanded once and read by the rule of the
- * place, then f of it, while the name is in use (a whole macro in itself is the recursion error of MathJax). The whole
+ * place, then f of it, as a level of the evaluation (Nested: a whole macro in itself stops by the depth). The whole
  * value of a key is read again by the procedure that reads a value written there (ReadKeyValue: the same rule, empty
  * value and errors), so that a whole macro means what its value means written, for every key; there a number or a
  * length is its value, and at the places of the pieces of the picture it is not usable. The value at another place is
@@ -966,8 +1471,8 @@ export function readWholeMacro<T extends AST.KeyValueShape, S>(
 	// (a call with arguments is written at every place but the list of \foreach, the place "list" of <whole-macro>)
 	const calls = u.place !== "list";
 	const open = u.stoppedCall();
-	// (the whole value of a key that begins with a name without a meaning: the name takes no arguments; ExpandTokens
-	// reads \the\pgflinewidth, and an undefined name is the error of the value written, below)
+	// (the whole value of a key that begins with a name without a meaning (mark=\nomk{.5}): the name takes no arguments,
+	// and is the error of the value written, below)
 	const bare = whole && open !== undefined && context.meaning(u.name) === undefined;
 	const c = bare
 		? /** @branch ReadWholeMacro[if bare] */ undefined
@@ -1002,16 +1507,16 @@ export function readWholeMacro<T extends AST.KeyValueShape, S>(
 	}
 	// (the text of the meaning, put in place of the macro: an expansion, which puts the text of a computed value too)
 	Work.expansions++;
-	const v = openMeaningText(m.emit(context, c.args, c.omitted), "range");
+	const emitted = m.emit(context, c.args, c.omitted);
+	// (its text counted, once, before it is read again: Charge)
+	context.evaluation.charge(meaningLength(emitted));
+	const v = openMeaningText(emitted, "range");
 	var a = whole
 		? /** @branch ReadWholeMacro[if whole] */ readKeyValue(P!, u.rule, keyValuePart(v))
 		: /** @branch ReadWholeMacro[else of if whole] */ Code.read(u.rule, v, {key: P, rule: u.rule, text: v});
 	const around = context.inValue;
-	// (the name in use: the macro, and the argument of a built-in meaning that a rule reads, which names what the value
-	// is of: \pgfkeysvalueof{k} puts the macro of the key k, \csname pgfk@k\endcsname, pgfkeys.code.tex 194, so that a
-	// key whose value is another key's is read, and a key that reaches itself stops)
-	const named = usedName(u.name, m.args.kind === "rule" ? c.args : []);
-	const r = inUse(context, "whole macro", named, function () {
+	// (the use of the value is a level of the evaluation: a value that uses its macro again stops by the depth, Nested)
+	const r = context.evaluation.nested(function () {
 		// (the open calls in the value are read in it, a level of its own: the levels of the value read the text after
 		// them, and what is left at its end is an error of the value, EndReading)
 		context.inValue = true;
@@ -1110,10 +1615,10 @@ function readCall(
 				throw reportMacroProblem(n, "not usable at this place");
 			}
 		}
-		const a = macroArguments(n, m, UserText.constant(""));
+		const a = macroArguments(n, m, {kind: "written", text: UserText.constant("")});
 		return {meaning: m, args: a.args, omitted: a.omitted, next: undefined};
 	}
-	var a = macroArguments(n, m, AST.writtenTextOf({span: t}));
+	var a = macroArguments(n, m, {kind: "written", text: AST.writtenTextOf({span: t})});
 	return {meaning: m, args: a.args, omitted: a.omitted, next: restOf(t, a.rest)};
 }
 
@@ -1230,12 +1735,20 @@ export function restOf(span: AST.SourceSpan, rest: UserText): AST.SourceSpan {
 }
 
 /**
- * ReadRequired(R, s, P): the text s, expanded already, read again by the rule R in the stage of reading again
+ * ReadRequired(R, s, P, w): the text s, expanded already, read again by the rule R in the stage of reading again
  * (ParseContext.reread: the rules that ReadRequired names are read as it says), or SyntaxError where
- * it stops: a name left in s had no meaning when it was expanded. P is the key whose value s is (undefined where there is none).
+ * it stops. ReadRequired may receive names preserved by \noexpand.
+ * SyntaxError checks the meaning of the name where reading stopped. P is the key whose value s is (undefined where there is
+ * none), and reported the text that the error says, s unless s is a part of the value of the key.
  */
 /** @spec ReadRequired */
-export function readRequired<T>(context: DrawingContext, R: () => Parser<T>, span: AST.SourceSpan, P?: string): T {
+export function readRequired<T>(
+	context: DrawingContext,
+	R: () => Parser<T>,
+	span: AST.SourceSpan,
+	P?: string,
+	reported: AST.SourceSpan = span
+): T {
 	/** @branch ReadRequired[run] */
 	var r = Code.reading(R, span, true);
 	if (r.kind === "stop") {
@@ -1244,53 +1757,22 @@ export function readRequired<T>(context: DrawingContext, R: () => Parser<T>, spa
 			function (n) {
 				return context.meaning(n) !== undefined;
 			},
-			{key: P, rule: R, text: span}
+			{key: P, rule: R, text: reported}
 		);
 	}
 	return r.value;
 }
 
 /**
- * InUse(kind, n, e): e while the name n of the kind is in use (the name of a key that \pgfkeysvalueof expands, an arrow
- * tip whose meaning is expanded, a whole macro), with the names in use around it; a name used in itself is the
- * recursion error of MathJax (section 39, policy-macro-recursion).
+ * DefinedHere(): the definitions here (Λ.V, the variables of the loops among them), for an object of a path that is
+ * placed when the groups of its place have ended (the labels of the line of a child in a layout, which a \foreach may
+ * give).
  */
-/** @spec InUse */
-export function inUse<T>(context: DrawingContext, kind: string, n: string, e: () => T): T {
-	/** @branch InUse[run] */
-	var env = context.env;
-	var key = kind + " " + n;
-	if (env.namesInUse.toArray().indexOf(key) >= 0) {
-		/** @branch InUse[if (kind, n) ∈ Λ.namesInUse] */
-		throw recursionError();
-	}
-	return env.bind({namesInUse: env.namesInUse.prepend(key)}, e);
-}
-
-/**
- * The name in use of a whole macro (named of ReadWholeMacro): the name n, with the arguments a that name what its value
- * is of (those of a built-in meaning that a rule reads: the key of \pgfkeysvalueof), each in braces; compared only.
- */
-function usedName(n: string, a: readonly UserText[]): string {
-	return (
-		n +
-		a
-			.map(function (x) {
-				return "{" + x + "}";
-			})
-			.join("")
-	);
-}
-
-/**
- * Here(): the scope of the names in use here (Λ.namesInUse), to which a later part of a use, or what was given here and
- * is placed later, comes back: run with these names in use, and no other (WithReadValue of section 20).
- */
-/** @spec Here */
-export function readingScope(context: DrawingContext): ReadingScope {
-	/** @branch Here[run] */
-	const names = context.env.namesInUse;
-	return (run) => context.env.bind({namesInUse: names}, run);
+/** @spec DefinedHere */
+export function definitionScope(context: DrawingContext): DefinedScope {
+	/** @branch DefinedHere[run] */
+	const {V} = context.env;
+	return (run) => context.env.bind({V}, run);
 }
 
 /**
@@ -1440,15 +1922,36 @@ export function keyOf(k: Option<string>): string | undefined {
 		: /** @branch KeyOf[else of if k = Some(P)] */ undefined;
 }
 
+/**
+ * MacroArguments(n, m, source): the arguments of the macro n of the meaning m, from where its call gives them: the text
+ * after the macro, whose rest is left (written), or the one argument that TikZJax gives it (given), a name that stays a
+ * name here: ExpandStatement puts it into the text of the macro.
+ */
+export function macroArguments(
+	n: string,
+	m: Meaning,
+	a: WrittenArguments
+): {args: UserText[]; rest: UserText; omitted: boolean};
+export function macroArguments(n: string, m: Meaning, a: GivenArgument): {args: NameText[]; omitted: boolean};
 /** @spec MacroArguments */
 export function macroArguments(
 	n: string,
 	m: Meaning,
-	t: UserText
-): {args: UserText[]; rest: UserText; omitted: boolean} {
+	source: WrittenArguments | GivenArgument
+): {args: UserText[]; rest: UserText; omitted: boolean} | {args: NameText[]; omitted: boolean} {
 	/** @branch MacroArguments[run] */
-	var r = TikzUtil.afterName(n, t);
 	const params = m.args;
+	if (source.kind === "given") {
+		/** @branch MacroArguments[if a が ⟨given x⟩] */
+		// (the one mandatory argument of the definition: #1, or #2 after a first argument with a default)
+		const mandatory = params.kind === "rule" ? undefined : (m.omitted ?? params).text.trim();
+		if (mandatory !== (m.omitted === undefined ? "#1" : "#2")) {
+			/** @branch MacroArguments[if m の必須の引数が 1 つでない] */
+			throw reportMacroProblem(n, "arguments do not match");
+		}
+		return {args: [source.name], omitted: m.omitted !== undefined};
+	}
+	var r = TikzUtil.afterName(n, source.text);
 	if (params.kind === "rule") {
 		/** @branch MacroArguments[if m.args が規則 R] */
 		// (the argument of a built-in meaning: the key of \pgfkeysvalueof, the register of let; each rule reads one

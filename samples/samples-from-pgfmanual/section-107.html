@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§107　Matrices | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§107　Matrices</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=1153">PGF/TikZ 3.1.12 · PDF p. 1153</a></header>
+<nav><a href="index.html#section.107">目次</a> <a href="section-106.html">← §106　Nodes and Shapes</a> <a href="section-108.html">§108　Coordinate, Canvas, and Nonlinear Transformations →</a></nav>
+<p>7 組　掲載ページ</p>
+<nav class="pages"><a href="#p1153">1153</a><a href="#p1154">1154</a><a href="#p1156">1156</a><a href="#p1157">1157</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p1153"><a href="../../references/pgfmanual-3.1.12.pdf#page=1153">PDF p. 1153</a></div>
+<article id="p1153-ex-1">
+<h2><a href="#p1153-ex-1">p. 1153 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[x=3mm,y=3mm,fill=blue!50]
+  \def\atorig#1{\node[black] at (0,0) {\tiny #1};}
+
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{}
+    {
+      \fill (0,-3)  rectangle (1,1);\atorig1 \pgfmatrixnextcell
+      \fill (-1,0)  rectangle (1,1);\atorig2 \pgfmatrixnextcell
+      \fill (-1,-2) rectangle (0,0);\atorig3 \pgfmatrixnextcell
+      \fill (-1,-1) rectangle (0,3);\atorig4 \\
+      \fill (-1,0)  rectangle (4,1);\atorig5 \pgfmatrixnextcell
+      \fill (0,-1)  rectangle (1,1);\atorig6 \pgfmatrixnextcell
+      \fill (0,0)   rectangle (1,4);\atorig7 \pgfmatrixnextcell
+      \fill (-1,-1) rectangle (0,0);\atorig8 \\
+    }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1153">原図（PDF p. 1153）</a></h3>
+<img width="138" alt="PDF p. 1153 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1154"><a href="../../references/pgfmanual-3.1.12.pdf#page=1154">PDF p. 1154</a></div>
+<article id="p1154-ex-1">
+<h2><a href="#p1154-ex-1">p. 1154 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{}
+    {
+      \node {a}; \pgfmatrixnextcell \node {b}; \pgfmatrixendrow
+      \node {c}; \pgfmatrixnextcell \node {d}; \pgfmatrixendrow
+    }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1154">原図（PDF p. 1154）</a></h3>
+<img width="49" alt="PDF p. 1154 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEoAAABRCAIAAAD6o6d+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAADu0lEQVR4nO3ZeUgUURwH8PEAj0zFKw1TWPGvjA5R8mK3PFAQkeyvPAKpwJT1CEWN1Ra8bZUwUfcf11VX09wUiwKPFCpFF28UMXEVD/BmV/QPr342siz0T+5szLzpwZdh3g8c5sP83pu3I3F4uLG//5OVOTk5IA4OlHt7Clbm+FiNecgG81AO5qEczEM5mIdyMA/lYB7KwTyUg3n/Ph0db8PDub6+t+rqCljIU6mGpqc7zcxMRKJ0FvLIODnZM5G3sNCVk5NQWJgKx8TERysrfazi8XjejY0l5HlZWYa7u+v29gB7eNbWl8PCAsjztbV+giA0Wh14UmmhUJiUmfkkO/vZ8vJX+nmwKqyunjUkHEdG3puampSXZ+rG8/S8PjAgI4ft7RVubtfGxz/QzANVVtbThw9DcnOfNzeLgKdbjwGPz4/RrkRFhfj736GTt7jYzeE4R0eH7+4OkhVzc1OdeQJBgnZFLBZCq1N5gFR5sJYYGBiQzQnZ2vphZGQEvNnZT1JpEUVeS0sZ8GSyUtp48DIwNjZaX/9GDmH/4eLiVFCQolC0NjW9psiDZQZ4fX0S2nhLSz2hof5crldDQ3FlpaC1tVwiyXd0tEtKuvAL8E9eSkqcra3V5uZ32nhklMpuWPE0Hk2vXpQXHOy7s3M+h2FWQ6W+vpjKjTFoUwZb6snJ9tTUOGgEeLVAU8jlbyhek0E8Mmr18NiYfG7us16uxjiefoN5KAfzUA7moRzMQzmYh3IwD+UwlBcf/yAw8G5AgCc7efALnc+PsbS8xAje7u6gUJiUnBwrEJx9h+/traUurK7OZQRve3vAx+cm/Momh0NDzc7OV+bnv7CEB0/Mzs56Y+P8Y1lFxUtDQ8Ph4Xcs4XE4zjyet3Zlba1fh+tAFxQXp0EXwLGm5lVVVQ79PFgDCIKIjY2geB8LC10eHu6gIoejo23e3jfo50FsbKxCQ/0p3kdExD0u10u7AmsVI3iRkfddXa+q1cOaCszDCy2e8OigBUpKXmgXRaJ0RvBmZj5aWJiLxUJNBSaPQtH691fo7KwEXm1tPhN5EMD4+d1OS3ssk5Xm5fHb2i72+XVwsAl4sFQylEdmaalnYqJdhz+EXYG9vQ3sB7SL0ALM4lGJVFrk4GCrVHaTQ5i9Xl4eZmYm2lMaYR4EGjsoyAfmsESSn5ERD4GOhV01nf/f03umpjqgyfd+L6djY3I4V6mG2MPTbzAP5WAeysE8lIN5KAfzUA7moRzMQzmYh3L+A97JycHRkYqVOT09+gVHkz2RbQAlZQAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1156"><a href="../../references/pgfmanual-3.1.12.pdf#page=1156">PDF p. 1156</a></div>
+<article id="p1156-ex-1">
+<h2><a href="#p1156-ex-1">p. 1156 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[every node/.style=draw]
+  \pgfsetmatrixcolumnsep{1mm}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{\let\&amp;=\pgfmatrixnextcell}
+  {
+    \node {8}; \&amp;[2mm] \node{1}; \&amp;[-1mm] \node {6}; \\
+    \node {3}; \&amp;      \node{5}; \&amp;       \node {7}; \\
+    \node {4}; \&amp;      \node{9}; \&amp;       \node {2}; \\
+  }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1156">原図（PDF p. 1156）</a></h3>
+<img width="77" alt="PDF p. 1156 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1156-ex-2">
+<h2><a href="#p1156-ex-2">p. 1156 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[every node/.style=draw]
+  \pgfsetmatrixcolumnsep{1mm}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{\let\&amp;=\pgfmatrixnextcell}
+  {
+    \node {8}; \&amp;[2mm] \node(a){1}; \&amp;[1cm,between origins] \node(b){6}; \\
+    \node {3}; \&amp;      \node   {5}; \&amp;                      \node   {7}; \\
+    \node {4}; \&amp;      \node   {9}; \&amp;                      \node   {2}; \\
+  }
+  \draw [&lt;-&gt;,red,thick,every node/.style=] (a.center) -- (b.center)
+        node [above,midway] {11mm};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1156">原図（PDF p. 1156）</a></h3>
+<img width="103" alt="PDF p. 1156 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1156-ex-3">
+<h2><a href="#p1156-ex-3">p. 1156 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[every node/.style=draw]
+  \pgfsetmatrixcolumnsep{1cm,between origins}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{\let\&amp;=\pgfmatrixnextcell}
+  {
+    \node (a) {8}; \&amp; \node (b) {1}; \&amp;[between borders] \node (c) {6}; \\
+    \node     {3}; \&amp; \node     {5}; \&amp;                  \node     {7}; \\
+    \node     {4}; \&amp; \node     {9}; \&amp;                  \node     {2}; \\
+  }
+  \begin{scope}[every node/.style=]
+    \draw [&lt;-&gt;,red,thick] (a.center) -- (b.center) node [above,midway] {10mm};
+    \draw [&lt;-&gt;,red,thick] (b.east) -- (c.west) node [above,midway]
+    {10mm};
+  \end{scope}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1156">原図（PDF p. 1156）</a></h3>
+<img width="125" alt="PDF p. 1156 の原図（例 3）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1157"><a href="../../references/pgfmanual-3.1.12.pdf#page=1157">PDF p. 1157</a></div>
+<article id="p1157-ex-1">
+<h2><a href="#p1157-ex-1">p. 1157 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \def\pgfmatrixemptycode{\node{empty};}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{\let\&amp;=\pgfmatrixnextcell}
+  {
+    \node {a}; \&amp;           \&amp; \node {b}; \\
+               \&amp; \node{c}; \&amp; \node {d}; \&amp; \\
+  }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1157">原図（PDF p. 1157）</a></h3>
+<img width="169" alt="PDF p. 1157 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1157-ex-2">
+<h2><a href="#p1157-ex-2">p. 1157 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \def\pgfmatrixbegincode{\node[draw]\bgroup}
+  \def\pgfmatrixendcode{\egroup;}
+  \pgfmatrix{rectangle}{center}{mymatrix}
+    {\pgfusepath{}}{\pgfpointorigin}{\let\&amp;=\pgfmatrixnextcell}
+  {
+    a \&amp; b \&amp; c \\
+    d \&amp;   \&amp; e \\
+  }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1157">原図（PDF p. 1157）</a></h3>
+<img width="67" alt="PDF p. 1157 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABSCAIAAAAto+azAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAFeklEQVR4nO3ae0xTVxwH8BYyGDaiEhbnxLEg46EghEWGiBuBIczBkIcQwcGQdghYGCAiYJHiwIHINoSxBjAIg20I85ECm8zhoPKwE41mAZSYiPiA4guQ/aXZL7vLTWPqanuvHFp+yfeP3sOlPfdzT889p+dwnj79e2ZmGKM2AMV58mRqevpPjNoAFGIhFmIhls4EsRALsYgHsRALsYiHDNbExLmbN39nJXfvduo5lli8095+paenK8OsW+fk67te/7GOHPmC+fsMDEjnKJZCIYuJCWIlLGK5uzszr095uYhlrFu3zjo62nR11TGMlZUFi1guLvaRkf5M6nP0aMGWLb7sY0EfwfwKV61ayS5Wamo0kzfp6/sRsRALsehERwd6e7vBmACx1GPBYDUhYauZ2SJ9xnr0qK+oKC0/P7mg4HNoHRcvNmuHBSkr28siVnd3PZ8fkpX1WWamQCSKv3+/hzzWnj18oTCSet3T08DjmfT3NxHHamg4uHz5UjiHOoyNDU5MjCCPFRDgaWrKm5qSU4dOTrZxcWFksWDaaG6+GFo6XbJs2WvBwT7kseBP1A2ETufKlRMwqg4K+oAJ1tBQS16eEJKc/Mnx46VaYFVX7+dwOO3tVXTJ+LgMugvyWJOT52HGEBTkvXv3dlBwdXUMDPTSGsvY2Cg7O+7hw144vHev28vr3bS0TzXFgn8BrMFBqdrrIvA1XL3aemTkDHUIk1smWHCRyj+8wOMCSlpaKjTCKi5Oh/+C2czcwpLLf4JqHTv2FV3i5uZEYR04kKIFloGBwTOFlpZvhIX5aYQFBFwuVyLJVS5sbf2OMBb0C4B16lQ5dTg8/Iuzs52fnwe8zs1NZAULnhjQcjXCguzYEW5jY0kPF27fPpuUtI0wFnRY0A0DweHD2XV1hSUlGZcu/QxPIoEgtLOzlhUsW9u3fHzcNcWCisHd8vBwqawUQ6AfvHPnD8JYVMbGunp7f7h2rY06VChkDx70qjxTU6zR0Q4jo1eUBwEviEWTwaDvf3591tXpDoVlYmJ88mQZXQKtY80aW5X0OjndYRertDQLvtEwf4KHBoy5o6I+ho9WefJ8x6ID/TE8Z1XO5hBLmyCWvmDhggUuhb2EpTAWo/+LrOxi6fnyvVAYCX0zzPsYxs7OKiODr+cbQ/j8EHhwMP/I06erGD6/SEXnsS5fPkH9psokjY0l8wKrqelrf//3a2u/1DowRWd/6DBnsebioBSxEIsollT6bUCAJwysq6v3I5aa0yYnzw8OSnk8k8LCVMR6oRqsWPE6YukYVkPDwZSUqPz85NjYYJXrYIj1X3Jy4qHrpFa2R0c7LCyWqlypJYAlk32flLRt376EoqK0CxeaiGPJ5Y2Ghob0aiZk166YDRveIY916FD62rUOMK2lDsXinQsWvEoWSySK53A416//Ci2LSk1N/sKFPMJY0KbgHgIBXQI1I44VHv4hl8stK9urnMpKMWEsgSB0yRJTenMWFTOzRWSx0tO3Q8uamDin9h1mFcvNzcna+s1nColjtbVJlHdgUJm9jSHPw4LxOnTncw0LEhHxka/venoD240bv83expDnYRUXp0OfBVVRLjQ15RHHgq4zM1OwadN7FRU55eWijIzYsbEuwlhQJweHt2FQQ5fU1xfBVyAvT0gWiwq0rP7+JpVMBLAgIyNnQkI2wli5ufkbGGdJJLnwNTQ3XxwaupE4ltqQGcGPj8vgHsJEevrf7YBDQy0KhQyxGAWxEEtHsBIStjJZeWxvr5ovWB0dNcxXtlVuFNZDrNmMZlibN3sx37ICo0T9xxoYkDLfnEXl6tVW4lf+crEwiIVYiEU8iIVYiEU8iIVYiEU8iKUx1szjx39h1Aag/gG8I0owSsUDRgAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.107">目次</a> <a href="section-106.html">← §106　Nodes and Shapes</a> <a href="section-108.html">§108　Coordinate, Canvas, and Nonlinear Transformations →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

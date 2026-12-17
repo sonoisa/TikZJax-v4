@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§55　Fixed Point Arithmetic Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§55　Fixed Point Arithmetic Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=688">PGF/TikZ 3.1.12 · PDF p. 688</a></header>
+<nav><a href="index.html#section.55">目次</a> <a href="section-054.html">← §54　Fitting Library</a> <a href="section-056.html">§56　Floating Point Unit Library →</a></nav>
+<p>1 組　掲載ページ</p>
+<nav class="pages"><a href="#p689">689</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p689"><a href="../../references/pgfmanual-3.1.12.pdf#page=689">PDF p. 689</a></div>
+<article id="p689-ex-1">
+<h2><a href="#p689-ex-1">p. 689 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepgflibrary{fixedpointarithmetic}
+\begin{tikzpicture}[fixed point arithmetic={scale results=10^-6}]
+\draw [help lines] grid (3,2);
+\draw (0,0) -- (2,2);
+\draw [red, line width=4pt] (*1.0e6,0) -- (*3.0e6,*2.0e6);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=689">原図（PDF p. 689）</a></h3>
+<img width="125" alt="PDF p. 689 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.55">目次</a> <a href="section-054.html">← §54　Fitting Library</a> <a href="section-056.html">§56　Floating Point Unit Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

@@ -33,7 +33,9 @@
 import {error} from "../../../../core/tikz/TikzError.js";
 import {Option} from "../../../../fp/Option.js";
 import {AST} from "../../../../input/tikz/TikzNodes.js";
+import {dateOf} from "../../../../util/tikz/CalendarDates.js";
 import {Geometry} from "../../../../util/tikz/Geometry.js";
+import {NameText} from "../../../../util/tikz/TikzUtil.js";
 import {Env, Code} from "../../Env.js";
 import type {KeyArg} from "../../Env.js";
 import type {DrawingContext} from "../../DrawingContext.js";
@@ -42,7 +44,7 @@ import {Read, withReadValue} from "../../Read.js";
 import {giveRest} from "../../Macros.js";
 import type {CallRest} from "../../Macros.js";
 import {augment, inPicture} from "../Kinds.js";
-import {dateOf, texNumber} from "../Values.js";
+import {texNumber} from "../Values.js";
 import {atPoint, localName, scanAt, startAt} from "../Coordinates.js";
 import {scopeEnv} from "../Scopes.js";
 import {pathStatement} from "../PathUses.js";
@@ -72,7 +74,7 @@ type DayCode = (context: DrawingContext, j: number, d0: number) => void;
 
 /** The fields of the calendars (section 36). */
 interface CalendarEnvFields {
-	calName: string;
+	calName: NameText;
 	dates: KeyArg<AST.DateRange> | undefined;
 	// the conditions of the calendar (if …), in their order
 	calIfs: AST.CalendarIf[];
@@ -95,7 +97,7 @@ declare module "../../Env.js" {
 
 Env.initializers.push(function (env) {
 	var calendar: CalendarEnvFields = {
-		calName: "",
+		calName: NameText.constant(""),
 		calIfs: [],
 		dates: undefined,
 		beforeDay: [],
@@ -180,7 +182,7 @@ function calendar(context: DrawingContext, c: AST.Calendar): void {
 			},
 			(s) => s.end
 		).rest;
-		env.calName = env.name !== undefined ? env.name : "";
+		env.calName = env.name ?? NameText.constant("");
 		var at = atPoint(context, {x: 0, y: 0});
 		if (env.dates === undefined) {
 			/** @branch Calendar⟦w'\calendar' items ';'⟧[if Λ.dates = ⊥] */
@@ -206,11 +208,20 @@ function calendar(context: DrawingContext, c: AST.Calendar): void {
 				function () {
 					var e = context.env;
 					var dt = dateOf(day);
-					var iso = dt.y + "-" + (dt.m < 10 ? "0" : "") + dt.m + "-" + (dt.d < 10 ? "0" : "") + dt.d;
+					var dash = NameText.constant("-"),
+						twoDigits = (x: number) => NameText.join(NameText.constant(x < 10 ? "0" : ""), NameText.number(x));
 					e.dayName =
 						e.calName === ""
-							? /** @branch Calendar⟦w'\calendar' items ';'⟧[if calName = ""] */ ""
-							: /** @branch Calendar⟦w'\calendar' items ';'⟧[else of if calName = ""] */ e.calName + "-" + iso;
+							? /** @branch Calendar⟦w'\calendar' items ';'⟧[if calName = ""] */ NameText.constant("")
+							: /** @branch Calendar⟦w'\calendar' items ';'⟧[else of if calName = ""] */ NameText.join(
+									e.calName,
+									dash,
+									NameText.number(dt.y),
+									dash,
+									twoDigits(dt.m),
+									dash,
+									twoDigits(dt.d)
+								);
 					// (the day now, which \% of a node text reads: the texts of the day and of the month are node texts as
 					// written, \tikzdaytext and \tikzmonthtext, tikzlibrarycalendar.code.tex 74, 79, 86-87)
 					e.calDay = day;
@@ -223,13 +234,14 @@ function calendar(context: DrawingContext, c: AST.Calendar): void {
 							: /** @branch Calendar⟦w'\calendar' items ';'⟧[else of if Cond(it.cond, j)] */ ci.otherwise;
 						if (a.isSome()) {
 							/** @branch Calendar⟦w'\calendar' items ';'⟧[if a ≠ ⊥] */
+							// (the branch chosen for the day runs as a body of control, without a level of the evaluation)
 							context.statements(a.get);
 						}
 					});
 					pathStatement(context, function () {
 						// (the name of a day is made from the full name of the calendar: without the prefix of the names,
 						// SetName gives it the prefix once, as to the default names of the children)
-						var n = context.env.dayName as string;
+						var n = context.env.dayName!;
 						var nodeItems: AST.NodeItemType[] =
 							n !== ""
 								? /** @branch Calendar⟦w'\calendar' items ';'⟧[if n ≠ ""] */ [nameItem(localName(context, n))]

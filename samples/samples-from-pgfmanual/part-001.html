@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>部扉　I Tutorials and Guidelines | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>部扉　I Tutorials and Guidelines</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=30">PGF/TikZ 3.1.12 · PDF p. 30</a></header>
+<nav><a href="index.html#part.1">目次</a> <a href="section-002.html">§2　Tutorial: A Picture for Karl&#x27;s Students →</a></nav>
+<p>1 組　掲載ページ</p>
+<nav class="pages"><a href="#p30">30</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p30"><a href="../../references/pgfmanual-3.1.12.pdf#page=30">PDF p. 30</a></div>
+<article id="p30-ex-1">
+<h2><a href="#p30-ex-1">p. 30 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \draw[thick,rounded corners=8pt]
+  (0,0) -- (0,2) -- (1,3.25) -- (2,2) -- (2,0) -- (0,2) -- (2,2) -- (0,0) -- (2,0);</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=30">原図（PDF p. 30）</a></h3>
+<img width="85" alt="PDF p. 30 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#part.1">目次</a> <a href="section-002.html">§2　Tutorial: A Picture for Karl&#x27;s Students →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

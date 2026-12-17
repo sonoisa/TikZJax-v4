@@ -36,7 +36,6 @@
 
 import type {Point, Segment, PathData} from "../../util/tikz/Geometry.js";
 import {Geometry} from "../../util/tikz/Geometry.js";
-import {NameTable} from "../../core/tikz/NameTable.js";
 import {Colors} from "../../util/tikz/Colors.js";
 import type {Color} from "../../util/tikz/Colors.js";
 import {TikzConstants} from "../../util/tikz/TikzConstants.js";
@@ -424,18 +423,12 @@ function libraryPatterns(): [string, PatternDeclaration][] {
 	return old.concat(meta);
 }
 
-/** The patterns of the page (Π.patterns): Lookup(name) and Define(name, declaration). */
+/**
+ * The patterns of the page (Π.patterns): Lookup(name) and Define(name, declaration). A name that no pattern has is
+ * UnknownName, as \pgfsetfillpattern stops (Undefined pattern).
+ */
 export class PatternRepository extends PageRepository<PatternDeclaration> {
-	// (Lookup: a name that no pattern has is UnknownName, as \pgfsetfillpattern stops: Undefined pattern)
-	readonly table: NameTable<PatternDeclaration>;
-
 	constructor() {
-		super(libraryPatterns());
-		var self = this;
-		this.table = new NameTable<PatternDeclaration>("pattern", {
-			get: function (n) {
-				return self.entry(n);
-			}
-		});
+		super("pattern", libraryPatterns());
 	}
 }

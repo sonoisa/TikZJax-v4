@@ -165,8 +165,8 @@ export function targetOf(p: PartOf): ObjectTarget | undefined {
 	/** @branch TargetOf[run] */
 	const animations = p.specs.animations.get(p.part) ?? [];
 	const attributes = p.specs.attributes.get(p.part) ?? [];
-	if (animations.length === 0 && attributes.length === 0 && (p.part !== "object" || p.id === undefined)) {
-		/** @branch TargetOf[if a = [] and attributes = [] and (part ≠ object or id = ⊥)] */
+	if (animations.length === 0 && attributes.length === 0 && p.id === undefined) {
+		/** @branch TargetOf[if a = [] and attributes = [] and id = ⊥] */
 		return undefined;
 	}
 	return {id: p.id, part: p.part, attributes, animations};
@@ -191,14 +191,19 @@ export function openTarget(context: DrawingContext, p: PartOf, f: () => void): v
 	context.group(function () {
 		const env = context.env;
 		const state = env.outState;
+		// CanvasScope consumes the transform when it encloses the target. A pending
+		// canvas is inside the target and must also map its motion to the parent.
+		const canvas = env.canvas;
 		const {group} = context.childSequence(function () {
 			env.startBox();
 			f();
 		});
+		const animations = t.animations.map((a) => {
+			if (a.attribute === "viewBox") return {...a, view: p.specs.view};
+			return canvas && a.canvas ? {...a, canvas: Geometry.compose(canvas, a.canvas)} : a;
+		});
 		context.emit(
-			new Shape.Target(t.id, t.part, new Shape.Group([group], Geometry.identity, state), t.attributes, [
-				...t.animations
-			])
+			new Shape.Target(t.id, t.part, new Shape.Group([group], Geometry.identity, state), t.attributes, animations)
 		);
 	});
 }
@@ -402,10 +407,12 @@ export function scopeEnv(context: DrawingContext, keys: () => void, body: () => 
 			useOptions(context, []);
 			canvasScope(context, function () {
 				transparencyGroup(context, function () {
-					idScope(context, claimId(context, "scope"), function () {
-						withHooks(context, context.env.atBeginScope, body, function () {
-							return context.env.atEndScope;
-						});
+					idScope(context, claimId(context, "scope"), function (specs) {
+						context.env.bind({viewTracks: specs}, () =>
+							withHooks(context, context.env.atBeginScope, body, function () {
+								return context.env.atEndScope;
+							})
+						);
 					});
 				});
 			});
@@ -464,7 +471,7 @@ export function hookKey(
 
 /**
  * CodeHook(v): the item of a list of codes that runs the code v of the user (a value of <stmts-text>, read where it
- * runs, in the scope of its macros).
+ * runs), each run a level of the evaluation (Nested).
  */
 /** @spec CodeHook */
 function codeHook(v: KeyArg<AST.Text<UserText>>): Hook {
@@ -473,9 +480,33 @@ function codeHook(v: KeyArg<AST.Text<UserText>>): Hook {
 		kind: "run",
 		run: function (hc) {
 			var context = hc as DrawingContext;
-			withReadValue(context, v, (code) => runUserStatements(context, code.span));
+			context.evaluation.nested(() => withReadValue(context, v, (code) => runUserStatements(context, code.span)));
 		}
 	};
+}
+
+/**
+ * AddScopeHooks(w): the start Enter⟨w⟩ added to the codes of the start of a scope and the end Leave⟨k⟩ to those of its
+ * end, by the key in use (spy scope, on background layer, the layout keys, meet and slice: their codes of the start and
+ * the end of the scope), k the name of the key as written, which the error of an end that did not begin names; at the
+ * end of the scope the code of the key is over, so that its name is taken when it adds them (Keys.current).
+ */
+/** @spec AddScopeHooks */
+export function addScopeHooks(
+	context: DrawingContext,
+	around: (context: DrawingContext, rest: () => void) => void
+): void {
+	/** @branch AddScopeHooks[run] */
+	var env = context.env;
+	env.atBeginScope = env.atBeginScope.concat([
+		{
+			kind: "enter",
+			around: function (hc, rest) {
+				around(hc as DrawingContext, rest);
+			}
+		}
+	]);
+	env.atEndScope = env.atEndScope.concat([{kind: "leave", key: Keys.current(context).written}]);
 }
 
 /**
@@ -504,9 +535,9 @@ export function withHooks<T>(context: DrawingContext, begin: Hook[], body: () =>
 }
 
 /**
- * RunHooks(q, inside): the codes of q taken from its start and run (Stmts). A start (of the background layer of on
- * background layer, of a layout) runs the codes after it, up to its end, inside what it starts; an end that has no
- * start is an error (TikZ stops at \endpgfonlayer).
+ * RunHooks(q, inside): the codes of q taken from its start and run (Stmts). A start (Enter, which a key adds with its
+ * end) runs the codes after it, up to its end, inside the procedure of the key; an end that has no start is an error
+ * (TikZ stops too, as the code of the end of the key ends what it did not begin).
  */
 /** @spec RunHooks */
 function runHooks(context: DrawingContext, q: HookQueue, inside: boolean): void {
@@ -530,15 +561,12 @@ function runHooks(context: DrawingContext, q: HookQueue, inside: boolean): void 
 				});
 				break;
 			case "leave":
-				/** @branch RunHooks[case: Leave] */
+				/** @branch RunHooks[case: Leave⟨k⟩] */
 				if (inside) {
 					/** @branch RunHooks[if inside] */
 					return;
 				}
-				throw error(
-					"on background layer and the layouts are written in the options of a scope (here it " +
-						"would end what it did not begin)"
-				);
+				throw error(h.key + " is written in the options of a scope (here it would end what it did not begin)");
 		}
 	}
 }

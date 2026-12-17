@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§92　Parser Module | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§92　Parser Module</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=1025">PGF/TikZ 3.1.12 · PDF p. 1025</a></header>
+<nav><a href="index.html#section.92">目次</a> <a href="section-091.html">← §91　Extended Color Support</a> <a href="part-008.html">部扉　VIII Mathematical and Object-Oriented Engines →</a></nav>
+<p>3 組　掲載ページ</p>
+<nav class="pages"><a href="#p1025">1025</a><a href="#p1028">1028</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p1025"><a href="../../references/pgfmanual-3.1.12.pdf#page=1025">PDF p. 1025</a></div>
+<article id="p1025-ex-1">
+<h2><a href="#p1025-ex-1">p. 1025 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepgfmodule{parser}
+\newcount\mycount
+\pgfparserdef{myparser}{initial}{the letter a}%
+{\advance\mycount by 1\relax}%
+\pgfparserdef{myparser}{initial}{the letter b}%
+{} % do nothing
+\pgfparserdef{myparser}{initial}{the letter c}%
+{\pgfparserswitch{final}}% done!
+
+\pgfparserparse{myparser}aabaabababbbbbabaabcccc
+There are \the\mycount\ a's.</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1025">原図（PDF p. 1025）</a></h3>
+<img width="122" alt="PDF p. 1025 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1028"><a href="../../references/pgfmanual-3.1.12.pdf#page=1028">PDF p. 1028</a></div>
+<article id="p1028-ex-1">
+<h2><a href="#p1028-ex-1">p. 1028 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepgfmodule{parser}
+\mycount=0
+% using the shortcut syntax of just placing ; after the state
+\pgfparserdef{different letters}{all};{\pgfparserswitch{final}}%
+\pgfparserdefunknown{different letters}{all}%
+  {\pgfparserdef{different letters}{all}\pgfparsertoken{}\advance\mycount1}%
+\pgfparserdeffinal{different letters}%
+  {\the\mycount\ different letters found}%
+% don't throw errors for unknown letters
+\pgfparserset{different letters/silent=true}%
+
+\pgfparserparse{different letters}udiaternxqlchudiea;</code></pre>
+<p class="input-note">異なる文字の種類を数えるための <samp>\mycount</samp> を <samp>\newcount</samp> で宣言しています。TikZJax はこのカウントレジスタの宣言に対応していません。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\usepgfmodule{parser}
+\newcount\mycount
+\mycount=0
+% using the shortcut syntax of just placing ; after the state
+\pgfparserdef{different letters}{all};{\pgfparserswitch{final}}%
+\pgfparserdefunknown{different letters}{all}%
+  {\pgfparserdef{different letters}{all}\pgfparsertoken{}\advance\mycount1}%
+\pgfparserdeffinal{different letters}%
+  {\the\mycount\ different letters found}%
+% don't throw errors for unknown letters
+\pgfparserset{different letters/silent=true}%
+
+\pgfparserparse{different letters}udiaternxqlchudiea;</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1028">原図（PDF p. 1028）</a></h3>
+<img width="153" alt="PDF p. 1028 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1028-ex-2">
+<h2><a href="#p1028-ex-2">p. 1028 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepgfmodule{parser}
+% using the long syntax of \pgfparserdef
+\pgfparserdef{arguments}{initial}{the letter a}[d()]
+  {\pgfparserifmark{#1}{\textcolor{red}{\textit{use}}}{\textbf{#1}} }%
+% using the shortcut syntax
+\pgfparserdef{arguments}{initial}t[m]{\texttt{#1} }%
+\pgfparserdef{arguments}{initial}c[t*O{blue}m]
+  {\pgfparserifmark{#1}{#3}{\textcolor{#2}{#3}}}%
+\pgfparserdef{arguments}{all};{\pgfparserswitch{final}}%
+
+\pgfparserparse{arguments}t{nobody}a(will)ac[green]{P}c*{arse}c{r};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1028">原図（PDF p. 1028）</a></h3>
+<img width="144" alt="PDF p. 1028 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.92">目次</a> <a href="section-091.html">← §91　Extended Color Support</a> <a href="part-008.html">部扉　VIII Mathematical and Object-Oriented Engines →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

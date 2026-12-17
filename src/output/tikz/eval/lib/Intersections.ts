@@ -37,7 +37,7 @@ import {List} from "../../../../fp/List.js";
 import {Option} from "../../../../fp/Option.js";
 import {AST, isMissing} from "../../../../input/tikz/TikzNodes.js";
 import {TikzParser, coordinateNode} from "../../../../input/tikz/TikzParser.js";
-import {TikzUtil} from "../../../../util/tikz/TikzUtil.js";
+import {NameText, TikzUtil} from "../../../../util/tikz/TikzUtil.js";
 import {Geometry} from "../../../../util/tikz/Geometry.js";
 import type {Point, PathData} from "../../../../util/tikz/Geometry.js";
 import {Env, Code} from "../../Env.js";
@@ -47,7 +47,7 @@ import type {DrawingContext} from "../../DrawingContext.js";
 import {Keys} from "../../Keys.js";
 import {Read, withReadValue} from "../../Read.js";
 import {setIntersectionTotal} from "../../Macros.js";
-import {foreachTexts} from "../Values.js";
+import {foreachValues} from "../Values.js";
 import {setName} from "../Coordinates.js";
 import {nodeShape} from "../ShapeKeys.js";
 
@@ -105,11 +105,11 @@ function nameIntersections(c: DrawingContext, v: KeyArg<AST.KeyList>): void {
 	// (the empty name is the name intersection, and the empty total no total: 94-103)
 	const given =
 		x.name === undefined
-			? /** @branch Key name intersections[if x.name = ⊥] */ ""
+			? /** @branch Key name intersections[if x.name = ⊥] */ NameText.constant("")
 			: /** @branch Key name intersections[else of if x.name = ⊥] */ Read.name(c, x.name);
 	const name =
 		given === ""
-			? /** @branch Key name intersections[if nm = ""] */ "intersection"
+			? /** @branch Key name intersections[if nm = ""] */ NameText.constant("intersection")
 			: /** @branch Key name intersections[else of if nm = ""] */ given;
 	const total =
 		x.total === undefined
@@ -140,18 +140,22 @@ function nameIntersections(c: DrawingContext, v: KeyArg<AST.KeyList>): void {
 	for (var k = 0; k < pts.length; k++) {
 		// (the name of an intersection has the prefix of the names, as the key name gives it: SetName)
 		var ixName = c.group(function () {
-			setName(c, name + "-" + TikzUtil.num(k + 1));
-			return c.env.name as string;
+			setName(c, NameText.join(name, NameText.constant("-"), NameText.number(k + 1)));
+			return c.env.name!;
 		});
 		// (a coordinate node shifted to the point in the canvas: \path[reset cm]\pgfextra{\pgftransformshift{…}}
 		// coordinate (…), tikzlibraryintersections.code.tex 107-108)
 		var M = Geometry.shift(pts[k]);
-		c.defineNode(ixName, {shape: "coordinate", sh: nodeShape(c, "coordinate", {text: emptyBox()}, true).place(M), M: M});
+		c.defineNode(ixName, {
+			shape: "coordinate",
+			sh: nodeShape(c, "coordinate", {text: emptyBox()}, true).place(M),
+			M: M
+		});
 	}
 	if (x.by !== undefined) {
 		/** @branch Key name intersections[if x.by ≠ ⊥] */
 		// (the values of the list, as of \foreach: \foreach\tikz@intersect@name[count=…] in \tikz@intersect@by)
-		withReadValue(c, x.by, (by) => foreachTexts(c, by.items)).forEach(function (value, i) {
+		withReadValue(c, x.by, (by) => foreachValues(c, by.items)).forEach(function (value, i) {
 			var index = i + 1;
 			if (index > pts.length) {
 				/** @branch Key name intersections[if k > |pts|] */

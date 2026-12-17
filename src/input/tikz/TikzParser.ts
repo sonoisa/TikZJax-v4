@@ -22,13 +22,14 @@ import {List} from "../../fp/List.js";
 import {Option} from "../../fp/Option.js";
 import type {Pair} from "../../fp/Pair.js";
 import {Parsers, SourceText, StringReader} from "../../fp/Parsers.js";
-import type {Parser, Lazy, LazyLike, ResultOf} from "../../fp/Parsers.js";
+import type {Parser, Lazy, LazyLike, ResultOf, SyntaxIssue} from "../../fp/Parsers.js";
 import {AST, NOVALUE} from "./TikzNodes.js";
 import type {EffectsCharacter, NoValue, TextTikzCommand} from "./TikzNodes.js";
 import {KEYS_READ_UNEXPANDED} from "./KeyReadings.js";
 import {readSource} from "./TexInput.js";
 import {TikzConstants} from "../../util/tikz/TikzConstants.js";
 import {GD_NAMES, gdKind} from "../../util/tikz/GraphDrawingDeclarations.js";
+import {FOLDING_FACE_NAMES} from "../../util/tikz/FoldingDeclarations.js";
 import type {GdKind, GdName, GdType} from "../../util/tikz/GraphDrawingDeclarations.js";
 import {
 	ARC_END_WORDS,
@@ -52,7 +53,8 @@ import type {
 	Side
 } from "../../util/tikz/ShapeKeyDeclarations.js";
 import {lineCaps, lineJoins} from "../../util/tikz/GraphicValues.js";
-import {TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
+import {QUOTED_CHARACTER_NAMES} from "../../util/tikz/QuotedCharacters.js";
+import {NameText, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
 import type {Constant, Degrees} from "../../util/tikz/TikzUtil.js";
 import {defineBooleanRule, defineGrammarWords} from "../../core/tikz/TikzError.js";
 
@@ -214,6 +216,23 @@ function textRange(rule: Parser<string>): Parser<AST.SourceSpan> {
 }
 
 /**
+ * t:R ⇒ AST.Name([t]): the name of the text that R reads, as written: the text of its value, at the end of the range
+ * read, after the white space that a terminal symbol skips.
+ */
+function nameOf(R: Parser<string>): Parser<AST.Name> {
+	return R.spanned().to(function ({result, span}) {
+		const length = span.text.length;
+		const written = span.part(length - result.length, length);
+		return new AST.Name(List.fromArray([NameText.input(AST.writtenTextOf({span: written}))]));
+	});
+}
+
+/** t:~/…/ ⇒ AST.Graph.QuotedText(t): the characters that the regular expression reads in quotes. */
+function quotedText(characters: RegExp): Parser<AST.Graph.QuotedText> {
+	return textRange(regex(characters)).to((range) => new AST.Graph.QuotedText(range));
+}
+
+/**
  * w'at' c:<coord-expr> ⇒ AST.NodeItem.At(c): the at of a node, a pic, a \coordinate and a calendar, which keeps the range
  * of the input that c is read from: the item uses the key at with c as written (PlacementItem).
  */
@@ -263,7 +282,7 @@ function mathSet(command: "pgfmathsetmacro" | "pgfmathsetlengthmacro" | "pgfmath
  * counts of <arg>(<base-digits>) and of <arg>(<math-arg>).
  */
 function baseCommand(command: AST.BaseCommandName, digits: number, numbers: number): Parser<AST.BaseCommand> {
-	var ds: Parser<List<AST.Captured<AST.Text<UserText>>>> = success(List.empty);
+	var ds: Parser<List<AST.Captured<AST.Digits>>> = success(List.empty);
 	for (var i = 0; i < digits; i++) {
 		ds = ds.and(fun(p.arg(p.baseDigits))).to(function (xd) {
 			return xd.head.append(xd.tail);
@@ -427,10 +446,12 @@ declare module "../../fp/Parsers.js" {
 		 */
 		stops?: Set<number>;
 		/**
-		 * The indexes where a path ended without its ';' (unended: <unended-path>), which SyntaxError tells as a path
-		 * that TikZ gives up. A mark of the parse, made by the text read alone.
+		 * The indexes where the parse marked a syntax error, with its kind (markSyntaxIssue): where a path ended without
+		 * its ';' (unended: <unended-path>), and where a statement of a keyword of \tikzmath could not be read
+		 * (<math-keyword-stmt>), which SyntaxError tells by the kind. Of the whole reading: a mark in a part read up to
+		 * its ';' (X until ';') counts too. A mark of the parse, made by the text read alone.
 		 */
-		unended?: Set<number>;
+		syntaxIssues?: Map<number, SyntaxIssue>;
 		/** The text that the reading reads (readSource), which an open call in it holds: its value, for its errors. */
 		reading?: AST.SourceSpan;
 	}
@@ -490,13 +511,20 @@ function readingOf<T>(x: Parser<T>): Parser<T> {
 	});
 }
 /**
+ * The mark of a syntax error of the kind issue at the index at of the reading (ParseContext.syntaxIssues), which
+ * SyntaxError tells where the parse stops there.
+ */
+function markSyntaxIssue(input: StringReader, at: number, issue: SyntaxIssue): void {
+	(input.context.syntaxIssues ??= new Map()).set(at, issue);
+}
+/**
  * unended of the notation (chapter 1): it reads nothing, marks the position as the place where a path ended without its
  * ';', and fails there, so that the failure of the parse at that place is told as such (SyntaxError).
  */
 function unended(): Parser<never> {
 	return new Parsers.Parser<never>(function (input) {
 		const at = Parsers._handleWhiteSpace(input);
-		(input.context.unended ??= new Set()).add(at);
+		markSyntaxIssue(input, at, {kind: "unendedPath"});
 		return Parsers.failure("a path without its `;'").apply(input.drop(at - input.offset));
 	});
 }
@@ -505,6 +533,87 @@ function stopped(): Parser<undefined> {
 		return input.context.stops?.has(Parsers._handleWhiteSpace(input)) === true
 			? Parsers.success(undefined).apply(input)
 			: Parsers.failure("a reading that did not stop").apply(input);
+	});
+}
+
+/** The rules of the statements that a word of \tikzmath starts (the column rule of the table of the words, section 23). */
+export type MathWordRule =
+	| "math-let"
+	| "math-for"
+	| "math-if"
+	| "math-function"
+	| "math-return"
+	| "math-print"
+	| "math-declare";
+
+/** A row of the table of the words of \tikzmath: the word, the rule of its statement, and the type of a declaration. */
+export type MathWord =
+	| {readonly word: string; readonly rule: Exclude<MathWordRule, "math-declare">; readonly type?: undefined}
+	| {readonly word: string; readonly rule: "math-declare"; readonly type: AST.MathDeclared};
+
+/**
+ * The words that start a statement of \tikzmath, in the order of the table of the words of section 23, which a test
+ * compares with this one (test/tikz-unit/macro-rules.test.mjs): <math-head> and <math-keyword-stmt> are made of it. int
+ * is integer, and point is coordinate (tikzlibrarymath.code.tex 424-445).
+ */
+export const mathWords: readonly MathWord[] = [
+	{word: "let", rule: "math-let"},
+	{word: "for", rule: "math-for"},
+	{word: "if", rule: "math-if"},
+	{word: "function", rule: "math-function"},
+	{word: "return", rule: "math-return"},
+	{word: "print", rule: "math-print"},
+	{word: "integer", rule: "math-declare", type: "integer"},
+	{word: "int", rule: "math-declare", type: "integer"},
+	{word: "real", rule: "math-declare", type: "real"},
+	{word: "coordinate", rule: "math-declare", type: "coordinate"},
+	{word: "point", rule: "math-declare", type: "coordinate"}
+];
+
+/** The alternatives of the rows of the table of the words of \tikzmath, in its order: f makes that of a row. */
+function mathWordChoice<T>(f: (row: MathWord) => Parser<T>): Parser<T> {
+	return mathWords.map(f).reduce((a, b) => a.or(() => b));
+}
+
+/** A body of a statement of \tikzmath (for, if, function), kept as written: <arg>(<raw-text>('')). */
+function mathBody(): Parser<AST.SourceSpan> {
+	return p.arg(fun(textRange(p.rawText(""))));
+}
+
+/**
+ * <math-keyword-stmt> until ';' of <math-plain-stmt> (section 23): after a word of the table of the words, the
+ * statement of the word, read up to the first ';' out of braces in a reading of its own. Where it cannot be read, the
+ * place where that reading failed farthest is marked as the syntax error of the word (markSyntaxIssue): after print,
+ * where no '{' follows the spaces after it, its text not in braces, else the statement that does not fit the word. The
+ * failure kept is the farther of that one and those before the statement (that one at the same place), as the
+ * reading around goes on with it.
+ */
+function keywordStatement(): Parser<AST.StmtType> {
+	const statement = readingOf(Parsers.within(semicolonEnd, "`;'", p.mathKeywordStmt));
+	return new Parsers.Parser<AST.StmtType>(function (input): ReturnType<Parser<AST.StmtType>["apply"]> {
+		const head = p.mathHead().apply(input);
+		if (head.isNoSuccess()) {
+			return head;
+		}
+		const context = input.context;
+		const around = context.lastNoSuccess;
+		context.lastNoSuccess = undefined;
+		const result = statement.apply(input);
+		if (result.isNoSuccess()) {
+			const failure = context.lastNoSuccess ?? result;
+			const word = head.get();
+			const braced = input.source.charAt(Parsers._handleWhiteSpace(head.next)) === "{";
+			markSyntaxIssue(
+				input,
+				failure.next.offset,
+				word === "print" && !braced ? {kind: "printBraces"} : {kind: "mathKeyword", word}
+			);
+			context.lastNoSuccess =
+				around !== undefined && failure.next.pos().isLessThan(around.next.pos()) ? around : failure;
+			return result;
+		}
+		context.lastNoSuccess = around;
+		return result;
 	});
 }
 
@@ -671,6 +780,29 @@ var grammar = {
 		});
 	}),
 
+	// <pgfdeclarefading> ::= n:<table-name-arg> b:<arg>(<fading-body>)    ⇒ AST.DeclareFading(n, b.keys, b.shading)
+	// (\pgfdeclarefading#1#2, pgfcoretransparency.code.tex 108-111; #2 has this one form: section 38,
+	// issue-fading-declaration)
+	pgfdeclarefading: memo(function (): Parser<AST.DeclareFading> {
+		return p
+			.tableNameArg()
+			.and(fun(p.arg(p.fadingBody)))
+			.to(function (nb) {
+				return new AST.DeclareFading(nb.head, nb.tail.keys, nb.tail.shading);
+			});
+	}),
+	// <fading-body> ::= w'\tikzset' k:<arg>(<keylist>('')) w'\pgfuseshading' s:<table-name-arg> ⇒ {keys: k, shading: s}
+	fadingBody: memo(function (): Parser<{keys: AST.KeyList; shading: AST.Captured<AST.Text>}> {
+		return p
+			.word("\\tikzset")
+			.andr(fun(p.arg(() => p.keylist(""))))
+			.andl(fun(p.word("\\pgfuseshading")))
+			.and(p.tableNameArg)
+			.to(function (ks) {
+				return {keys: ks.head, shading: ks.tail};
+			});
+	}),
+
 	// <tikzdeclarepattern> ::= keys:<arg>(<keylist>(''))    ⇒ AST.DeclarePattern(keys)
 	// (\tikzdeclarepattern#1: the keys under /tikz/patterns/, tikzlibrarypatterns.meta.code.tex 63-81)
 	tikzdeclarepattern: memo(function (): Parser<AST.DeclarePattern> {
@@ -832,11 +964,88 @@ var grammar = {
 			});
 	}),
 
-	// <open-stmt> ::= <stmt-in>(<stmts-open>, <stmts-end>, <open-path-end>)
+	// <open-stmt> ::= <stmt-in>(<stmts-open>, <stmts-end>, <open-path-end>, <if-stmts>, <macro-head>(<stmts-open>, <stmts-end>))
 	//     (the input after a macro statement there is read as statements whose last path can end without ';' too; a
 	//     path whose reading stopped at an open call ends with ';' or at the end of the body, as the last path written)
 	openStmt: memo(function (): Parser<AST.StmtType> {
-		return p.stmtIn(p.stmtsOpen, p.stmtsEnd, p.openPathEnd);
+		return p.stmtIn(p.stmtsOpen, p.stmtsEnd, p.openPathEnd, p.ifStmts, () => p.macroHead(p.stmtsOpen, p.stmtsEnd));
+	}),
+
+	// The code of a key, which TeX runs where the key is used (pgfkeys.code.tex 422-430, 804): statements and the text
+	// that it typesets there (<key-other-stmt>):
+	// <key-body> ::= <stmt-in>(<key-body>, <stmts-end>, <path-end>, <key-if-stmts>, <key-other-stmt>(<key-body>, <stmts-end>))*
+	keyBody: memo(function (): Parser<List<AST.StmtType>> {
+		return rep(p.stmtIn(p.keyBody, p.stmtsEnd, p.pathEnd, p.keyIfStmts, () => p.keyOtherStmt(p.keyBody, p.stmtsEnd)));
+	}),
+
+	// <key-if-stmts> ::= <stmt-in>(<key-if-stmts>, <if-end>, <path-end>, <key-if-stmts>, <key-other-stmt>(<key-if-stmts>, <if-end>))*
+	//     (the statements of a branch of a conditional in the code of a key)
+	keyIfStmts: memo(function (): Parser<List<AST.StmtType>> {
+		return rep(p.stmtIn(p.keyIfStmts, p.ifEnd, p.pathEnd, p.keyIfStmts, () => p.keyOtherStmt(p.keyIfStmts, p.ifEnd)));
+	}),
+
+	// <key-body-open> ::= body:<key-open-stmt>* last:<open-path-stmt>?    ⇒ [...body, ...last]
+	//     (the body of a macro statement in the code of a key: the statements of a macro statement (<stmts-open>), and
+	//     the text of the code of a key)
+	keyBodyOpen: memo(function (): Parser<List<AST.StmtType>> {
+		return rep(p.keyOpenStmt)
+			.and(fun(opt(p.openPathStmt)))
+			.to(function (bl) {
+				return bl.head.concat(listOf<AST.StmtType>(bl.tail));
+			});
+	}),
+
+	// <key-open-stmt> ::= <stmt-in>(<key-body-open>, <stmts-end>, <open-path-end>, <key-if-stmts>, <key-other-stmt>(<key-body-open>, <stmts-end>))
+	keyOpenStmt: memo(function (): Parser<AST.StmtType> {
+		return p.stmtIn(p.keyBodyOpen, p.stmtsEnd, p.openPathEnd, p.keyIfStmts, () =>
+			p.keyOtherStmt(p.keyBodyOpen, p.stmtsEnd)
+		);
+	}),
+
+	// <key-other-stmt>(B, E) ::= !<font-head> <key-head>(B, E) | <key-prose>(E)
+	//     (in the code of a key, a statement that is no command of the language: a control sequence, whose meaning
+	//     tells where it is used whether it stands for statements or begins a text (Stmt⟦AST.KeyHead⟧), or a text)
+	keyOtherStmt: memoArg(function (B: () => Parser<List<AST.StmtType>>, E: () => Parser<string>): Parser<AST.StmtType> {
+		return or(not(p.fontHead).andr(fun(p.keyHead(B, E))), p.keyProse(E));
+	}),
+
+	// <key-head>(B, E) ::= c:<head-call>(E)    ⇒ AST.OpenStmt(AST.KeyHead(c.name, c.rest), B)
+	keyHead: memoArg(function (B: () => Parser<List<AST.StmtType>>, E: () => Parser<string>): Parser<AST.OpenStmt> {
+		return p.headCall(E).to(function (c) {
+			return new AST.OpenStmt(new AST.KeyHead(c.name, c.rest, c.span), B);
+		});
+	}),
+
+	// <key-prose>(E) ::= t:<prose-text>(E)    ⇒ AST.KeyProse(t)
+	keyProse: memoArg(function (E: () => Parser<string>): Parser<AST.KeyProse> {
+		return textRange(p.proseText(E)).to(function (t) {
+			return new AST.KeyProse(t);
+		});
+	}),
+
+	// <prose-text>(E) ::= &/\S/ parts:( <raw-group> | !<stmt-word> !E <tex-token> | ~/\s*[^{}\\&\s][^{}\\&]*/ )+    ⇒ Join(parts)
+	//     (a text of the code of a key, as written: up to a word that begins a statement, a word E that ends the
+	//     statements, or a '}' that closes the group around; its groups, its control sequences and its math are kept
+	//     whole, a command of the text with its arguments; a run of characters has one that is not a space, so that
+	//     the spaces before E are no text)
+	proseText: memoArg(function (E: () => Parser<string>): Parser<string> {
+		return guard(regexLit(/^\S/))
+			.andr(
+				fun(
+					rep1(
+						or(
+							p.rawGroup,
+							not(p.stmtWord)
+								.andr(fun(not(E())))
+								.andr(p.texToken),
+							regex(/^\s*[^{}\\&\s][^{}\\&]*/)
+						)
+					)
+				)
+			)
+			.to(function (parts) {
+				return parts.mkString("");
+			});
 	}),
 
 	// The scopes library: braces of statements that start with options are \scope[options] … \endscope, wherever they
@@ -932,71 +1141,103 @@ var grammar = {
 	//          | w'\tikzset' t:<tikzset> ⇒ t | w'\tikzstyle' t:<tikzstyle> ⇒ t | w'\def' d:<def> ⇒ d
 	//          | w'\newcommand' d:<newcommand> ⇒ d | w'\renewcommand' d:<newcommand> ⇒ d
 	//          | w'\pgfkeysalso' k:<keys-also> ⇒ k
-	//          | w'\pgfkeys' k:<pgfkeys> ⇒ k | w'\pgfset' k:<pgfset> ⇒ k
+	//          | w'\pgfkeys' k:<pgfkeys> ⇒ k | w'\pgfset' k:<pgfset> ⇒ k | w'\tikzgraphsset' k:<tikzgraphsset> ⇒ k
 	//          | <if-stmt>
 	//          | w'\breakforeach' ⇒ AST.BreakForeach()
 	//          | w'\pgfmathparse' m:<pgfmathparse> ⇒ m | w'\pgfmathsetmacro' m:<pgfmathsetmacro> ⇒ m
 	//          | w'\pgfmathsetlengthmacro' m:<pgfmathsetlengthmacro> ⇒ m | w'\pgfmathtruncatemacro' m:<pgfmathtruncatemacro> ⇒ m
+	//          | w'\pgfmathprintnumberto' n:<pgfmathprintnumberto> ⇒ n
 	//          | w'\colorlet' c:<colorlet> ⇒ c | w'\definecolor' c:<definecolor> ⇒ c
 	//          | w'\pgfmathsetseed' s:<pgfmathsetseed> ⇒ s
+	//          | w'\tikzmath' m:<tikzmath> ⇒ m
+	//          | w'\tikz' p:<tikz> ⇒ AST.PictureStmt(p)
+	//          | w'\begin' <arg>(w'tikzpicture') p:<tikzpicture> ⇒ AST.PictureStmt(p)
+	//          | w'\tikzgraphforeachcolorednode' f:<tikzgraphforeachcolorednode> ⇒ f
 	//          | w'\begin' <arg>(w'tikzfadingfrompicture') f:<tikzfadingfrompicture> ⇒ f
 	//          | w'\tikzfading' f:<tikzfading> ⇒ f
+	//          | w'\pgfdeclarefading' f:<pgfdeclarefading> ⇒ f
 	//          | w'\tikzdeclarepattern' d:<tikzdeclarepattern> ⇒ d
 	//          | w'\pgfresetboundingbox' ⇒ AST.ResetBoundingBox()
 	//          | <arrow-stmt>
-	//          | cmd:<font-decl> ⇒ AST.FontDecl(cmd)
+	//          | <font-decl>
 	//          | cmd:( w'\makeatletter' | w'\makeatother' | w'\relax' | ';' ) ⇒ AST.Nop(cmd)
 	// (a ; that ends no statement is a character of the picture, which TikZ leaves out: Missing character)
-	// <stmt> ::= <stmt-in>(<stmts>, <stmts-end>, <path-end>)
+	// <stmt> ::= <stmt-in>(<stmts>, <stmts-end>, <path-end>, <if-stmts>, <macro-head>(<stmts>, <stmts-end>))
 	stmt: memo(function (): Parser<AST.StmtType> {
-		return p.stmtIn(p.stmts, p.stmtsEnd, p.pathEnd);
+		return p.stmtIn(p.stmts, p.stmtsEnd, p.pathEnd, p.ifStmts, () => p.macroHead(p.stmts, p.stmtsEnd));
 	}),
 
-	// <stmt-in>(B, E, T) ::= s:<plain-stmt>(T) !stopped ⇒ s | s:<plain-stmt>(T) stopped ⇒ AST.OpenStmt(s, B)
-	//                      | <macro-stmt>(B, E)
+	// <stmt-in>(B, E, T, I, H) ::= s:<plain-stmt>(T, I) !stopped ⇒ s | s:<plain-stmt>(T, I) stopped ⇒ AST.OpenStmt(s, B)
+	//                            | H
 	//     (a statement of a body read by B, whose words E end it, and which ends a path by T: a statement whose reading
 	//     stopped at an open call holds B, which reads the statements after the text that the call and the statement
 	//     read, AST.OpenStmt; the first two choices are read here as one, the statement once with the mark after it, as
-	//     the statement of each level of nested scopes is read once in both)
+	//     the statement of each level of nested scopes is read once in both. I reads the branches of a conditional, and
+	//     H the statements that are no command of the language: a macro statement in a picture (<macro-head>), a macro
+	//     statement or a text in the code of a key (<key-other-stmt>); E is that of H)
 	stmtIn: memoArg(function (
 		B: () => Parser<List<AST.StmtType>>,
 		E: () => Parser<string>,
-		T: () => Parser<unknown>
+		T: () => Parser<unknown>,
+		I: () => Parser<List<AST.StmtType>>,
+		H: () => Parser<AST.StmtType>
 	): Parser<AST.StmtType> {
 		return or(
 			p
-				.plainStmt(T)
+				.plainStmt(T, I)
 				.and(fun(opt(stopped)))
 				.to(function (so): AST.StmtType {
 					return so.tail.isSome() ? new AST.OpenStmt(so.head, B) : so.head;
 				}),
-			p.macroStmt(B, E)
+			fun(H())
 		);
 	}),
 
-	// <macro-stmt>(B, E) ::= !( <stmt-word> | '\\' ) name:<cs-name> rest:<stmts-rest>(E) stop
-	//                          ⇒ AST.OpenStmt(AST.MacroStmt(name, rest), B)
-	//     (a macro in the place of a statement: not a word that begins another statement (a path too), nor one that
-	//     ends the statements; the statements after it are kept as they are written: the macro reads its arguments
-	//     from them (ExpandStatement), and the rest is read by the rule B of the body around it, <stmts>, <stmts-open>
-	//     or <if-stmts> (AST.OpenStmt). The rest ends before the words E that end that body: \else and \fi end it only
-	//     in a branch of a conditional (<if-stmts>), so \iftrue … \fi elsewhere is the error of \iftrue)
-	macroStmt: memoArg(function (B: () => Parser<List<AST.StmtType>>, E: () => Parser<string>): Parser<AST.OpenStmt> {
+	// <macro-head>(B, E) ::= !<font-head> <macro-stmt>(B, E, <stmts-open>)
+	//     (a declaration of the font without its arguments is no macro)
+	macroHead: memoArg(function (B: () => Parser<List<AST.StmtType>>, E: () => Parser<string>): Parser<AST.StmtType> {
+		return not(p.fontHead).andr(fun(p.macroStmt(B, E, p.stmtsOpen)));
+	}),
+
+	// <head-call>(E) ::= !( <stmt-word> | '\\' ) name:<cs-name> rest:<stmts-rest>(E) stop    ⇒ { name, rest }
+	//     (a control sequence in the place of a statement, and the statements after it as they are written: not a word
+	//     that begins another statement (a path too), nor one that ends the statements; the rest ends before the words E
+	//     that end the body around: \else and \fi end it only in a branch of a conditional (<if-stmts>), so \iftrue … \fi
+	//     elsewhere is the error of \iftrue. The range of the call is that of the name to the end of the rest)
+	headCall: memoArg(function (
+		E: () => Parser<string>
+	): Parser<{readonly name: string; readonly rest: AST.SourceSpan; readonly span: AST.SourceSpan}> {
 		return not(or(p.stmtWord(), lit("\\\\")))
 			.andr(fun(p.csName().spanned()))
 			.and(fun(p.stmtsRest(E).spanned()))
 			.andl(stop)
-			.to(function (nr) {
-				const {head, tail} = nr;
-				return new AST.OpenStmt(
-					new AST.MacroStmt(head.result, tail.span, tail.span.input.span(head.span.trim().start, tail.span.end)),
-					B
-				);
+			.to(function ({head, tail}) {
+				return {
+					name: head.result,
+					rest: tail.span,
+					span: tail.span.input.span(head.span.trim().start, tail.span.end)
+				};
 			});
 	}),
 
-	// <plain-stmt>(T): the alternatives of <stmt> but the macro statement, where a path ends by T (<path-stmt>(T))
-	plainStmt: memoArg(function (T: () => Parser<unknown>): Parser<AST.StmtType> {
+	// <macro-stmt>(B, E, M) ::= c:<head-call>(E)    ⇒ AST.OpenStmt(AST.MacroStmt(c.name, c.rest, M), B)
+	//     (a macro in the place of a statement: the macro reads its arguments from the statements after it
+	//     (ExpandStatement), and the rest is read by the rule B of the body around it, <stmts>, <stmts-open>, <if-stmts>
+	//     or <math-stmts> (AST.OpenStmt). The tokens that the macro puts are read by the rule M of the statements that
+	//     it stands for: <stmts-open> in a picture, <math-stmts> in \tikzmath)
+	macroStmt: memoArg(function (
+		B: () => Parser<List<AST.StmtType>>,
+		E: () => Parser<string>,
+		M: () => Parser<List<AST.StmtType>>
+	): Parser<AST.OpenStmt> {
+		return p.headCall(E).to(function (c) {
+			return new AST.OpenStmt(new AST.MacroStmt(c.name, c.rest, c.span, M), B);
+		});
+	}),
+
+	// <plain-stmt>(T, I): the alternatives of <stmt> but the statements that are no command of the language, where a
+	// path ends by T (<path-stmt>(T)) and I reads the branches of a conditional (<if-stmt>(I))
+	plainStmt: memoArg(function (T: () => Parser<unknown>, I: () => Parser<List<AST.StmtType>>): Parser<AST.StmtType> {
 		return or(
 			p.pathStmt(T),
 			p.scopeEnv,
@@ -1018,12 +1259,14 @@ var grammar = {
 			p.word("\\pgfkeysalso").andr(p.keysAlso),
 			p.word("\\pgfkeys").andr(p.pgfkeys),
 			p.word("\\pgfset").andr(p.pgfset),
+			p.word("\\tikzgraphsset").andr(p.tikzgraphsset),
 			p.word("\\pgfmathparse").andr(p.pgfmathparse),
 			p.word("\\pgfmathsetmacro").andr(p.pgfmathsetmacro),
 			p.word("\\pgfmathsetlengthmacro").andr(p.pgfmathsetlengthmacro),
 			p.word("\\pgfmathtruncatemacro").andr(p.pgfmathtruncatemacro),
+			p.word("\\pgfmathprintnumberto").andr(p.pgfmathprintnumberto),
 			...mathStatements(),
-			p.ifStmt(),
+			p.ifStmt(I),
 			p.word("\\breakforeach").to(function (): AST.StmtType {
 				return new AST.BreakForeach();
 			}),
@@ -1033,11 +1276,22 @@ var grammar = {
 			p.word("\\colorlet").andr(p.colorlet),
 			p.word("\\definecolor").andr(p.definecolor),
 			p.word("\\pgfmathsetseed").andr(p.pgfmathsetseed),
+			p.word("\\tikzmath").andr(p.tikzmath),
+			p
+				.word("\\tikz")
+				.andr(p.tikz)
+				.to((pic): AST.StmtType => new AST.PictureStmt(pic)),
+			p
+				.beginEnd("\\begin", "tikzpicture")
+				.andr(p.tikzpicture)
+				.to((pic): AST.StmtType => new AST.PictureStmt(pic)),
+			p.word("\\tikzgraphforeachcolorednode").andr(p.tikzgraphforeachcolorednode),
 			p.word("\\usetikzlibrary").andr(p.usetikzlibrary),
 			p.word("\\usepgflibrary").andr(p.usepgflibrary),
 			p.word("\\usegdlibrary").andr(p.usegdlibrary),
 			p.beginEnd("\\begin", "tikzfadingfrompicture").andr(p.tikzfadingfrompicture),
 			p.word("\\tikzfading").andr(p.tikzfading),
+			p.word("\\pgfdeclarefading").andr(p.pgfdeclarefading),
 			p.word("\\tikzdeclarepattern").andr(p.tikzdeclarepattern),
 			p.word("\\datavisualization").andr(p.dvStmt),
 			p.word("\\pgfresetboundingbox").to(function (): AST.StmtType {
@@ -1046,6 +1300,7 @@ var grammar = {
 			p.word("\\pgfdeclarelayer").andr(p.pgfdeclarelayer),
 			p.word("\\pgfsetlayers").andr(p.pgfsetlayers),
 			p.arrowStmt,
+			p.spyStmt,
 			p.fontDecl,
 			or(p.word("\\makeatletter"), p.word("\\makeatother"), p.word("\\relax"), lit(";")).to(function (cmd) {
 				return new AST.Nop(cmd);
@@ -1112,6 +1367,30 @@ var grammar = {
 		);
 	}),
 
+	// <spy-stmt> ::= w'\spy' o:<options>? w'on' c:<coord-expr>
+	//                 e:( x:<spy-rest> ⇒ AST.ParsedPart(x) | stopped ⇒ AST.AfterCall(<spy-rest>) ) ⇒ AST.Spy(o, c, e)
+	//     (\spy of a spy scope: \tikz@lib@spy@parse@opta[#1]on#2in node#3;, tikzlibraryspy.code.tex 70-78; c keeps the
+	//     range of the input that it is read from, as the at of a node)
+	spyStmt: memo(function (): Parser<AST.StmtType> {
+		return p
+			.word("\\spy")
+			.andr(fun(opt(p.options)))
+			.andl(fun(p.word("on")))
+			.and(() => p.coordExpr().spanned())
+			.and(fun(following(p.spyRest)))
+			.to(function (x): AST.StmtType {
+				return new AST.Spy(x.head.head, new AST.NodeItem.At(x.head.tail.result, x.head.tail.span), x.tail);
+			});
+	}),
+	// <spy-rest> ::= w'in' w'node' items:<node-items> ';' ⇒ items
+	spyRest: memo(function (): Parser<List<AST.NodeItemType>> {
+		return p
+			.word("in")
+			.andr(fun(p.word("node")))
+			.andr(p.nodeItems)
+			.andl(flit(";"));
+	}),
+
 	// <arrow-stmt> ::= cmd:( w'\arrowreversed' | w'\arrow' ) o:<options>? t:<arg>(<raw-text>('')) ⇒ AST.Arrow(cmd, o, t)
 	//     (\arrow and \arrowreversed of the code of a mark: \tikz@lib@dec@doarrowhead[#1]#2,
 	//     tikzlibrarydecorations.markings.code.tex 13-29)
@@ -1124,28 +1403,96 @@ var grammar = {
 			});
 	}),
 
-	// <font-decl> ::= cmd:/\\(Tiny|tiny|…|rm)(?![A-Za-z])/ ⇒ cmd    (the declarations of the size, those of the size
-	// commands of MathJax, and of the family), with the AST.FontDecl(cmd) of <stmt>
+	// <font-head> ::= /\\(Tiny|tiny|…|rm|fontencoding|…|usefont)(?![A-Za-z])/
+	//     (the word of a declaration of the font: the sizes of the size commands of MathJax, the declarations of an axis
+	//     of the font, and those that select the font, fontArguments)
+	fontHead: memo(function (): Parser<string> {
+		const names = [
+			...TikzConstants.sizeNames,
+			...selectionCommands,
+			"bfseries",
+			"mdseries",
+			"itshape",
+			"slshape",
+			"upshape",
+			"scshape",
+			"ttfamily",
+			"sffamily",
+			"rmfamily",
+			"normalfont",
+			"bf",
+			"it",
+			"tt",
+			"sf",
+			"rm"
+		];
+		return regexLit(new RegExp("^\\\\(" + names.join("|") + ")(?![A-Za-z])"));
+	}),
+
+	// <font-name> ::= <written-first>(<text-value>(<table-name>), '') within Arg(<tex-argument>)
+	//     (the name of an encoding, a family, a series or a shape in an argument of a declaration of the font)
+	fontName: memo(function (): Parser<AST.Captured<AST.Text>> {
+		return withinArgument(fun(p.writtenFirst(textRule(p.tableName), "")), p.texArgument);
+	}),
+
+	// <font-length> ::= <math-arg> within Arg(<tex-argument>)
+	//     (a length in an argument of \fontsize)
+	fontLength: memo(function (): Parser<AST.Captured<AST.Expr>> {
+		return withinArgument(p.mathArg, p.texArgument);
+	}),
+
+	// <font-decl> ::= cmd:<font-head>, and the arguments that FontArity(cmd) counts:
+	//                 for 0: ⇒ AST.FontDecl(cmd, simple(cmd))
+	//                 for 1: value:<font-name> ⇒ AST.FontDecl(cmd, axis(cmd, value))
+	//                 for 2: size:<font-length> skip:<font-length> ⇒ AST.FontDecl(cmd, size(size, skip))
+	//                 for 4: encoding:<font-name> family:<font-name> series:<font-name> shape:<font-name>
+	//                        ⇒ AST.FontDecl(cmd, use(encoding, family, series, shape))
 	fontDecl: memo(function (): Parser<AST.FontDecl> {
-		return regexLit(
-			/^\\(Tiny|tiny|scriptsize|SMALL|Small|footnotesize|small|normalsize|large|Large|LARGE|huge|Huge|HUGE|bfseries|mdseries|itshape|slshape|upshape|scshape|ttfamily|sffamily|rmfamily|normalfont|bf|it|tt|sf|rm)(?![A-Za-z])/
-		).to(function (cmd) {
-			return new AST.FontDecl(cmd);
+		return p.fontHead().into(function (cmd): Parser<AST.FontDecl> {
+			switch (fontArity(cmd)) {
+				case 0:
+					return success(new AST.FontDecl(cmd, {kind: "simple", name: cmd}));
+				case 1:
+					return p.fontName().to((value) => new AST.FontDecl(cmd, {kind: "axis", name: cmd, value: value}));
+				case 2:
+					return p
+						.fontLength()
+						.and(p.fontLength)
+						.to((ss) => new AST.FontDecl(cmd, {kind: "size", size: ss.head, skip: ss.tail}));
+				case 4:
+					return p
+						.fontName()
+						.and(p.fontName)
+						.and(p.fontName)
+						.and(p.fontName)
+						.to(
+							(efss) =>
+								new AST.FontDecl(cmd, {
+									kind: "use",
+									encoding: efss.head.head.head,
+									family: efss.head.head.tail,
+									series: efss.head.tail,
+									shape: efss.tail
+								})
+						);
+			}
 		});
 	}),
 
-	// <font-value> ::= items:( cmd:<font-decl> ⇒ Some(AST.FontDecl(cmd)) | <tex-text-item> ⇒ None )* ⇒ items
-	//     (the value of font and node font as TikZJax reads it: the declarations of the size and the font, and none for
-	//     the rest of the TeX code, which MathJax reads; FontDecls reads the expanded value again by it)
+	// <font-value> ::= items:( d:<font-decl> ⇒ Some(d) | !<font-head> <tex-text-item> ⇒ None )* ⇒ items
+	//     (the value of node font as TikZJax reads it for the sizes of the node: the declarations of the font, and none
+	//     for the rest of the TeX code, which MathJax reads; FontDecls reads the expanded value again by it)
 	fontValue: memo(function (): Parser<List<Option<AST.FontDecl>>> {
 		return rep(
 			or(
 				p.fontDecl().to(function (d): Option<AST.FontDecl> {
 					return new Option.Some(d);
 				}),
-				p.texTextItem().to(function (): Option<AST.FontDecl> {
-					return Option.empty;
-				})
+				not(p.fontHead)
+					.andr(p.texTextItem)
+					.to(function (): Option<AST.FontDecl> {
+						return Option.empty;
+					})
 			)
 		);
 	}),
@@ -1269,6 +1616,11 @@ var grammar = {
 			one("\\pic", p.picLabel, function (pic: AST.PathElemType) {
 				return pic;
 			}),
+			// (\chainin (n) [o] is \path[late options={name=n, on chain, every chain in/.try, o}]:
+			// tikzlibrarychains.code.tex 197-198)
+			one("\\chainin", p.chainIn, function (e: AST.PathElemType) {
+				return e;
+			}),
 			one("\\graph", p.graphRest, function (g: AST.Graph) {
 				return new AST.Path.Graph(g);
 			})
@@ -1371,6 +1723,16 @@ var grammar = {
 			});
 	}),
 
+	// <tikzgraphsset> ::= keys:<arg>(<keylist>('')) ⇒ AST.PgfKeys(Some("/tikz/graphs"), keys)
+	//     (\pgfqkeys{/tikz/graphs}: tikzlibrarygraphs.code.tex 18)
+	tikzgraphsset: memo(function (): Parser<AST.PgfKeys> {
+		return p
+			.arg(() => p.keylist(""))
+			.to(function (keys) {
+				return new AST.PgfKeys(some("/tikz/graphs"), keys);
+			});
+	}),
+
 	// <pgfmathparse> ::= e:<arg>(<math-arg>) ⇒ AST.MathSet("pgfmathparse", None, e)
 	pgfmathparse: memo(function (): Parser<AST.MathSet> {
 		return p.arg(p.mathArg).to(function (e) {
@@ -1393,6 +1755,17 @@ var grammar = {
 		return mathSet("pgfmathtruncatemacro");
 	}),
 
+	// <pgfmathprintnumberto> ::= o:<options>? e:<arg>(<math-arg>) m:<braced-macro-name> ⇒ AST.PrintNumberTo(o, e, m)
+	//     (\pgfmathprintnumberto, pgfmathfloat.code.tex 1668-1698)
+	pgfmathprintnumberto: memo(function (): Parser<AST.PrintNumberTo> {
+		return opt(p.options)
+			.and(fun(p.arg(p.mathArg)))
+			.and(p.bracedMacroName)
+			.to(function (oem) {
+				return new AST.PrintNumberTo(oem.head.head, oem.head.tail, oem.tail);
+			});
+	}),
+
 	// <math-arg> ::= <capture>(<x-full>, <written-text>(''))
 	//     (the expression of a command of pgfmath, read when the picture is read; with a macro, a written value)
 	mathArg: memo(function (): Parser<AST.Captured<AST.Expr>> {
@@ -1405,12 +1778,13 @@ var grammar = {
 		return or(p.arg(p.macroName), p.macroName());
 	}),
 
-	// <if-stmt> ::= cond:<if-cond> yes:<if-stmts> ( w'\else' no:<if-stmts> )? w'\fi' ⇒ AST.If(cond, yes, no ?? [])
-	ifStmt: memo(function (): Parser<AST.If> {
+	// <if-stmt>(I) ::= cond:<if-cond> yes:I ( w'\else' no:I )? w'\fi' ⇒ AST.If(cond, yes, no ?? [])
+	//     (I reads the statements of a branch: <if-stmts>, and <key-if-stmts> in the code of a key)
+	ifStmt: memoArg(function (I: () => Parser<List<AST.StmtType>>): Parser<AST.If> {
 		return p
 			.ifCond()
-			.and(p.ifStmts)
-			.and(fun(opt(p.word("\\else").andr(p.ifStmts))))
+			.and(I)
+			.and(fun(opt(p.word("\\else").andr(I))))
 			.andl(fun(p.word("\\fi")))
 			.to(function (x) {
 				return new AST.If(x.head.head, x.head.tail, x.tail.getOrElse(List.empty));
@@ -1447,11 +1821,11 @@ var grammar = {
 		);
 	}),
 
-	// <if-stmts> ::= <stmt-in>(<if-stmts>, <if-end>, <path-end>)*
+	// <if-stmts> ::= <stmt-in>(<if-stmts>, <if-end>, <path-end>, <if-stmts>, <macro-head>(<if-stmts>, <if-end>))*
 	//     (the statements of a branch of a conditional: those of <stmts>, where the rest of a macro statement ends
 	//     before \else and \fi too)
 	ifStmts: memo(function (): Parser<List<AST.StmtType>> {
-		return rep(p.stmtIn(p.ifStmts, p.ifEnd, p.pathEnd));
+		return rep(p.stmtIn(p.ifStmts, p.ifEnd, p.pathEnd, p.ifStmts, () => p.macroHead(p.ifStmts, p.ifEnd)));
 	}),
 
 	// <tex-number> ::= &<tex-number-text> <capture>(<if-value>, <tex-number-text>) | <if-value>
@@ -1774,13 +2148,20 @@ var grammar = {
 	// <base-digits> ::= <written-first>(<base-digits-text>, '')
 	//     (the digits of a number in a base, as written: the characters that pgfmath looks at one by one,
 	//     pgfmathfunctions.base.code.tex 68-118, 311-326; with a macro, a written value, expanded where it is used)
-	baseDigits: memo(function (): Parser<AST.Captured<AST.Text<UserText>>> {
+	baseDigits: memo(function (): Parser<AST.Captured<AST.Digits>> {
 		return p.writtenFirst(p.baseDigitsText, "");
 	}),
 
-	// <base-digits-text> ::= <text-value>(/[0-9A-Za-z.]+/)
-	baseDigitsText: memo(function (): Parser<AST.Text<UserText>> {
-		return p.textValue(() => regexLit(/^[0-9A-Za-z.]+/).to(UserText.of));
+	// <base-digits-text> ::= ~/\s*/ ds:<base-digit>+ ⇒ AST.Digits(ds)
+	baseDigitsText: memo(function (): Parser<AST.Digits> {
+		return regex(/^\s*/)
+			.andr(fun(rep1(p.baseDigit)))
+			.to((ds) => new AST.Digits(ds));
+	}),
+
+	// <base-digit> ::= t:~/[0-9A-Za-z.]/ ⇒ AST.Digit(t)
+	baseDigit: memo(function (): Parser<AST.Digit> {
+		return regex(/^[0-9A-Za-z.]/).to((t) => new AST.Digit(UserText.of(t)));
 	}),
 
 	// <pgfmathsetbasenumberlength> ::= n:<arg>(<math-arg>) ⇒ AST.SetBaseNumberLength(n)
@@ -2013,16 +2394,17 @@ var grammar = {
 				.to(function (or) {
 					return new AST.Path.Circle(or.head, or.tail);
 				}),
-			// w'edge' e:( w'from' w'parent' r:<efp-rest> ⇒ AST.Path.EdgeFromParent(r) | r:<to-rest> ⇒ AST.Path.Edge(r) ) ⇒ e
+			// w'edge' e:( w'from' w'parent' opts:<options>? ⇒ AST.Path.EdgeFromParent(opts) | r:<to-rest> ⇒ AST.Path.Edge(r) )
+			//     ⇒ e
 			p.word("edge").andr(
 				fun(
 					or(
 						p
 							.word("from")
 							.andr(fun(p.word("parent")))
-							.andr(p.efpRest)
-							.to(function (r): AST.PathElemType {
-								return new AST.Path.EdgeFromParent(r);
+							.andr(fun(opt(p.options)))
+							.to(function (opts): AST.PathElemType {
+								return new AST.Path.EdgeFromParent(opts);
 							}),
 						p.toRest().to(function (r): AST.PathElemType {
 							return new AST.Path.Edge(r);
@@ -2351,7 +2733,7 @@ var grammar = {
 	// ======== 5. nodes, coordinates and pics
 
 	// <node-rest> ::= items:<node-items-to>('node contents')    ⇒ AST.NodeSpec(items, AST.ParsedPart(AST.Tokens([])))
-	//               | items:<node-items> text:<node-text>      ⇒ AST.NodeSpec(items, AST.ParsedPart(text))
+	//               | items:<node-items> text:<braced-tex-text> ⇒ AST.NodeSpec(items, AST.ParsedPart(text))
 	//               | items:<node-items> stopped              ⇒ AST.NodeSpec(items, AST.AfterCall(<node-rest>))
 	// (an options item with node contents written in it ends the node, whose text is its value: \tikz@fig@scan@options
 	// and \tikz@expand@node@contents, tikz.code.tex 3835-3840; set in a style, it does not end the node: section 38,
@@ -2367,7 +2749,7 @@ var grammar = {
 			fun(
 				p
 					.nodeItems()
-					.and(p.nodeText)
+					.and(p.bracedTexText)
 					.to(function (it) {
 						return new AST.NodeSpec(it.head, new AST.ParsedPart(it.tail));
 					})
@@ -2447,8 +2829,9 @@ var grammar = {
 			.andl(flit(")"));
 	}),
 
-	// <node-text> ::= '{' t:<tex-text> ~'}' ⇒ t
-	nodeText: memo(function (): Parser<AST.Tokens> {
+	// <braced-tex-text> ::= '{' t:<tex-text> ~'}' ⇒ t
+	//     (a text between braces, kept as written: the text of a node and that of print of \tikzmath)
+	bracedTexText: memo(function (): Parser<AST.Tokens> {
 		// (the texts keep their range in the input: the content of a matrix is read there when it is evaluated)
 		return lit("{").andr(p.texText).andl(ftlit("}"));
 	}),
@@ -2542,9 +2925,9 @@ var grammar = {
 
 	// ======== 6. to, edge, child, let, foreach in paths
 
-	// <to-rest> ::= opts:<options>* labels:<label>* target:<operation-target>(<to-target>) ⇒ AST.ToSpec(opts, labels, target)
+	// <to-rest> ::= opts:( <anim-options> | <options> )* labels:<label>* target:<operation-target>(<to-target>) ⇒ AST.ToSpec(opts, labels, target)
 	toRest: memo(function (): Parser<AST.ToSpec> {
-		return rep(p.options)
+		return rep(or(p.animOptions, p.options))
 			.and(fun(rep(p.label)))
 			.and(fun(operationTarget(p.toTarget)))
 			.to(function (olt) {
@@ -2596,26 +2979,6 @@ var grammar = {
 			.andl(ftlit(")"))
 			.to(function (g) {
 				return "(" + g + ")";
-			});
-	}),
-
-	// <efp-rest> ::= opts:<options>? labels:( w'node' n:<node-rest> ⇒ AST.Path.Node(n) )* ⇒ AST.EfpSpec(opts, labels)
-	efpRest: memo(function (): Parser<AST.EfpSpec> {
-		return opt(p.options)
-			.and(
-				fun(
-					rep(
-						p
-							.word("node")
-							.andr(p.nodeRest)
-							.to(function (n) {
-								return new AST.Path.Node(n);
-							})
-					)
-				)
-			)
-			.to(function (ol) {
-				return new AST.EfpSpec(ol.head, ol.tail);
 			});
 	}),
 
@@ -2790,23 +3153,33 @@ var grammar = {
 		return rep(or(lit("+"), lit("-")));
 	}),
 
-	// <tex-number-text> ::= s:<tex-sign> c:<cs-name> ⇒ AST.Tokens([...s, c])
+	// <meaning-use> ::= t:w'\the'? c:<cs-name> ⇒ [...t, c]
+	//     (one use of the meaning of a name: the name, or \the and the name of a number or a length, as ExpandTokens reads
+	//     them where the value is used)
+	meaningUse: memo(function (): Parser<List<AST.TokenType>> {
+		return opt(p.word("\\the"))
+			.and(p.csName)
+			.to((tc) => List.fromArray<AST.TokenType>(tc.head.isSome() ? [tc.head.get, tc.tail] : [tc.tail]));
+	}),
+
+	// <tex-number-text> ::= s:<tex-sign> c:<meaning-use> ⇒ AST.Tokens([...s, ...c])
 	//     (a sign and one macro or built-in meaning, whose value is read where it is used)
 	texNumberText: memo(function (): Parser<AST.Tokens> {
 		return textOf(or(lit("+"), lit("-"))).into(function (s) {
 			return p
-				.csName()
+				.meaningUse()
 				.spanned()
 				.to(function (c) {
 					return new AST.Tokens(
-						s.items.append(c.result),
+						s.items.concat(c.result),
 						c.span.input.span(s.items.isEmpty ? c.span.start : s.span.start, c.span.end)
 					);
 				});
 		});
 	}),
 
-	// <tex-length-text> ::= s:<tex-sign> v:( n:<x-digits> c:<cs-name> ⇒ [n, c] | c:<cs-name> u:<x-unit>? ⇒ [c, u ?? ""] )
+	// <tex-length-text> ::= s:<tex-sign> v:( n:<x-digits> c:<meaning-use> ⇒ [n, ...c]
+	//                                       | c:<meaning-use> u:<x-unit>? ⇒ [...c, u ?? ""] )
 	//                         ⇒ AST.Tokens([...s, ...v])
 	//     (a sign and a factor before a length meaning (2\pgflinewidth), or a macro and a unit (\r pt), or one macro or
 	//     length meaning; a macro as the factor (\r\pgflinewidth) is not read)
@@ -2816,35 +3189,23 @@ var grammar = {
 				fun(
 					p
 						.xDigits()
-						.spanned()
-						.and(fun(p.csName().spanned()))
-						.to(function (nc) {
-							return [nc.head, nc.tail];
-						})
+						.and(p.meaningUse)
+						.to((nc) => nc.tail.prepend(nc.head))
 				),
 				fun(
 					p
-						.csName()
-						.spanned()
-						.and(fun(opt(p.xUnit().spanned())))
-						.to(function (cu) {
-							var c = cu.head;
-							return [c, cu.tail.getOrElse({result: "", span: c.span.input.span(c.span.end, c.span.end)})];
-						})
+						.meaningUse()
+						.and(fun(opt(p.xUnit())))
+						.to((cu) => cu.head.append(cu.tail.getOrElse("")))
 				)
-			).to(function (v) {
-				var last = v[v.length - 1];
-				return new AST.Tokens(
-					s.items.concat(
-						List.fromArray<AST.TokenType>(
-							v.map(function (x) {
-								return x.result;
-							})
-						)
-					),
-					last.span.input.span(s.items.isEmpty ? v[0].span.start : s.span.start, last.span.end)
-				);
-			});
+			)
+				.spanned()
+				.to(function (v) {
+					return new AST.Tokens(
+						s.items.concat(v.result),
+						v.span.input.span(s.items.isEmpty ? v.span.start : s.span.start, v.span.end)
+					);
+				});
 		});
 	}),
 
@@ -2895,6 +3256,21 @@ var grammar = {
 				}),
 			p.nodeLabel
 		);
+	}),
+
+	// <chain-in> ::= name:<name-in-parens> o:<options>?
+	//     ⇒ AST.Path.NodeAlso([AST.Options(AST.KeyList([Some(AST.KeyItem("on chain", None)),
+	//          Some(AST.KeyItem("every chain in/.try", None))])), ...o], name)
+	// (\chainin (n) [o]: the node n put on the chain, by its late options, tikzlibrarychains.code.tex 197-198)
+	chainIn: memo(function (): Parser<AST.Path.NodeAlso> {
+		return p
+			.nameInParens()
+			.and(fun(opt(p.options)))
+			.to(function (no): AST.Path.NodeAlso {
+				var chain = new AST.Options(AST.keyList(AST.keyItem("on chain"), AST.keyItem("every chain in/.try")));
+				var rest = no.tail.isSome() ? [no.tail.get] : [];
+				return new AST.Path.NodeAlso(List.fromArray([chain, ...rest]), no.head);
+			});
 	}),
 
 	// <node-label> ::= f:<node-foreach> n:<node-rest>    ⇒ AST.Path.NodeForeach(f, AST.Path.Node(n))
@@ -3125,34 +3501,123 @@ var grammar = {
 		return textRule(p.csName)();
 	}),
 
-	// <remember-value> ::= v:<macro-name> w'as' m:<macro-name> init:( '(' w'initially' t:<raw-text>(')') ')' ⇒ Trim(t) )?
-	//                        ⇒ AST.Remember(v, m, init)
-	//     (remember=\x as \lastx (initially A): \pgffor@remember@@@parse@old, pgffor.code.tex 737-753; the spaces
-	//     around the first value are not in it. TikZ removes only the one space of its delimiter (initially with its
-	//     space (743) and keeps the others: section 38, issue-remember-initially-spaces)
+	// <remember-value> ::= v:<text-value>(<macro-name>) w'as' m:<text-value>(<macro-name>)
+	//                        init:( '(' w'initially' t:<raw-text>(')') ')' ⇒ Trim(t) )?
+	//                        ⇒ AST.Remember(AST.LoopAssignments([Some(AST.LoopAssignment(m, None, v))]), Some(init ?? "0"))
+	//                    | a:<loop-assignment>(<text-value>(<raw-text>(''))) ⇒ AST.Remember(a, None)
+	//     (remember=\x as \lastx (initially A): \pgffor@remember@@@parse@old, pgffor.code.tex 737-753, whose first
+	//     value is 0 without initially (738); the spaces around the first value are not in it. TikZ removes only the
+	//     one space of its delimiter (initially with its space (743) and keeps the others: section 38,
+	//     issue-remember-initially-spaces). remember={\p=v;}: \pgffor@remember@@parse, 693-736, without a first value.
+	//     TikZ tells the forms by the letter a in the value (694); the grammar tells them by their words and signs, so
+	//     that one macro alone, remember=\r, is no form as written but a whole macro: section 38, issue-variable-value)
 	rememberValue: memo(function (): Parser<AST.Remember> {
-		return p
-			.csName()
-			.andl(fun(p.word("as")))
-			.and(p.csName)
-			.and(
-				fun(
-					opt(
-						lit("(")
-							.andr(fun(p.word("initially")))
-							.andr(fun(p.rawText(")")))
-							.andl(flit(")"))
+		return or(
+			textRule(p.macroName)()
+				.andl(fun(p.word("as")))
+				.and(textRule(p.macroName))
+				.and(
+					fun(
+						opt(
+							lit("(")
+								.andr(fun(p.word("initially")))
+								.andr(fun(p.rawText(")")))
+								.andl(flit(")"))
+						)
 					)
 				)
-			)
-			.to(function (vmi) {
-				return new AST.Remember(
-					UserText.of(vmi.head.head),
-					vmi.head.tail,
-					vmi.tail.map(function (t) {
-						return TikzUtil.trim(t);
+				.to(function (vmi) {
+					return new AST.Remember(
+						new AST.LoopAssignments(
+							List.fromArray([some(new AST.LoopAssignment<AST.Text<UserText>>(vmi.head.tail, none, vmi.head.head))])
+						),
+						some(
+							vmi.tail
+								.map(function (t) {
+									return TikzUtil.trim(t);
+								})
+								.getOrElse(UserText.constant("0"))
+						)
+					);
+				}),
+			p.loopAssignment(KeyRules.raw).to(function (a) {
+				return new AST.Remember(a, none);
+			})
+		);
+	}),
+
+	// <assignment-value>(R) ::= !<assignment-sign> v:<text-value>(<macro-name>) m:( w'as' m:<text-value>(<macro-name>) ⇒ m )?
+	//                              e:( w'using' e:R ⇒ e )? ⇒ AST.LoopAssignments([Some(AST.LoopAssignment(m ?? v, e, v))])
+	//                         | <loop-assignment>(R)
+	//     (the value of evaluate, assign, evaluate once and assign once: a value with a ; or an = outside its groups is
+	//     the form \c=e;, another the form v as m using e, as \y=\x without using: \pgffor@assign@parse,
+	//     pgffor.code.tex 632-643, 682-690)
+	assignmentValue: memoArg(function <T extends AST.Value>(R: () => Parser<T>): Parser<AST.LoopAssignments<T>> {
+		return or(
+			not(p.assignmentSign)
+				.andr(textRule(p.macroName))
+				.and(fun(opt(p.word("as").andr(textRule(p.macroName)))))
+				.and(fun(opt(p.word("using").andr(R))))
+				.to(function (vme) {
+					return new AST.LoopAssignments(
+						List.fromArray([
+							some(new AST.LoopAssignment(vme.head.tail.getOrElse(vme.head.head), vme.tail, vme.head.head))
+						])
+					);
+				}),
+			p.loopAssignment(R)
+		);
+	}),
+
+	// <evaluate-value> ::= <assignment-value>(<math-arg>)
+	// <evaluate-value> reads the right-hand side as an expression.
+	// LoopAssignment evaluates it in the iteration.
+	evaluateValue: memo(function (): Parser<AST.LoopAssignments<AST.Captured<AST.Expr>>> {
+		return p.assignmentValue(p.mathArg);
+	}),
+
+	// <assign-value> ::= <assignment-value>(<text-value>(<raw-text>('')))
+	// <assign-value> keeps the right-hand side as written.
+	// LoopAssignment determines when to expand it.
+	assignValue: memo(function (): Parser<AST.LoopAssignments<AST.Text<UserText>>> {
+		return p.assignmentValue(KeyRules.raw);
+	}),
+
+	// <assignment-sign> ::= <raw-text>('=;') /[=;]/
+	//     (whether the value has a ; or an = outside its groups: \pgfutil@in@, pgffor.code.tex 633-636)
+	assignmentSign: memo(function (): Parser<string> {
+		return p.rawText("=;").andr(fun(regexLit(/^[=;]/)));
+	}),
+
+	// <loop-assignment>(R) ::= &<assignment-sign> xs:<list>(';', <loop-assignment-item>(R) within <raw-text>(';'))
+	//                            ⇒ AST.LoopAssignments(xs)
+	//     (the assignments of the form \c=e;, a value with a ; or an = outside its groups (\pgffor@assign@parse and
+	//     \pgffor@remember@parse, pgffor.code.tex 632-643, 693-700), each up to its ; outside its groups, the last one
+	//     with or without it; an empty one is None, which LoopItems passes over: \pgffor@assign@@parse, 645-662)
+	loopAssignment: memoArg(function <T extends AST.Value>(R: () => Parser<T>): Parser<AST.LoopAssignments<T>> {
+		return guard(p.assignmentSign)
+			.andr(
+				fun(
+					sepList(flit(";"), function () {
+						return withinRange(
+							() => p.loopAssignmentItem(R),
+							() => p.rawText(";")
+						);
 					})
-				);
+				)
+			)
+			.to(function (xs) {
+				return new AST.LoopAssignments(xs);
+			});
+	}),
+
+	// <loop-assignment-item>(R) ::= m:<text-value>(<macro-name>) e:( '=' e:R ⇒ e )? ⇒ AST.LoopAssignment(m, e, m)
+	//     (\c=e, its first = ending the macro; \c alone is \c=\c, pgffor.code.tex 655-658)
+	loopAssignmentItem: memoArg(function <T extends AST.Value>(R: () => Parser<T>): Parser<AST.LoopAssignment<T>> {
+		return textRule(p.macroName)()
+			.and(fun(opt(lit("=").andr(R))))
+			.to(function (me) {
+				return new AST.LoopAssignment(me.head, me.tail, me.head);
 			});
 	}),
 
@@ -3167,19 +3632,6 @@ var grammar = {
 			});
 	}),
 
-	// <evaluate-value> ::= v:<macro-name> macro:( w'as' m:<macro-name> ⇒ m )? expr:( w'using' e:<capture>(<x-full>, <written-text>('')) ⇒ e )?
-	//                        ⇒ AST.LoopEvaluate(v, macro, expr)
-	//     (evaluate=\x as \y using e: \pgffor@assign@parse@old, pgffor.code.tex 682-690)
-	evaluateValue: memo(function (): Parser<AST.LoopEvaluate> {
-		return p
-			.csName()
-			.and(fun(opt(p.word("as").andr(p.csName))))
-			.and(fun(opt(p.word("using").andr(fun(p.capture(p.xFull, p.writtenText("")))))))
-			.to(function (vme) {
-				return new AST.LoopEvaluate(UserText.of(vme.head.head), vme.head.tail, vme.tail);
-			});
-	}),
-
 	// <declare-function-value> ::= fs:<function-def>* ⇒ AST.Items(fs)
 	//     (the value of declare function: its definitions, each ended by ;, \pgfmath@local@@functions#1=#2;,
 	//     pgfmathfunctions.code.tex 144-153; the spaces at the ends of a key value are removed before, KeyPart)
@@ -3189,28 +3641,268 @@ var grammar = {
 		});
 	}),
 
-	// <function-def> ::= name:<x-name> params:( '(' ps:<comma-list1>(<macro-name>) ')' ⇒ ps )? '=' body:<capture>(<x-full>, <written-text>(';')) ';'
+	// <function-params> ::= '(' ps:<comma-list1>(<macro-name>) ')' ⇒ ps | ( '(' ')' )? ⇒ []
+	//     (the names of the arguments after the name of a function, of declare function and of function of \tikzmath; a
+	//     function without arguments has empty parentheses or none: pgfmathfunctions.code.tex 161-188,
+	//     tikzlibrarymath.code.tex 653-693)
+	functionParams: memo(function (): Parser<List<string>> {
+		return or(
+			lit("(")
+				.andr(fun(commaList1(p.macroName)))
+				.andl(flit(")")),
+			opt(lit("(").andl(flit(")"))).to((): List<string> => List.empty)
+		);
+	}),
+
+	// <function-def> ::= name:<x-name> params:<function-params> '=' body:<capture>(<x-full>, <written-text>(';')) ';'
 	//                      ⇒ AST.FunctionDef(name, params, body)
 	//     (the name, the names of the arguments, pgfmathfunctions.code.tex 161-177, and the body, kept as written when it
 	//     has a macro and read when the function is called, 179-203)
 	functionDef: memo(function (): Parser<AST.FunctionDef> {
 		return p
 			.xName()
-			.and(
-				fun(
-					opt(
-						lit("(")
-							.andr(fun(commaList1(p.csName)))
-							.andl(flit(")"))
-					)
-				)
-			)
+			.and(p.functionParams)
 			.andl(flit("="))
 			.and(fun(p.capture(p.xFull, p.writtenText(";"))))
 			.andl(flit(";"))
 			.to(function (npb) {
 				return new AST.FunctionDef(npb.head.head, npb.head.tail, npb.tail);
 			});
+	}),
+
+	// <tikzgraphforeachcolorednode> ::= c:<table-name-arg> m:<braced-macro-name>    ⇒ AST.ForEachColoredNode(c, m)
+	//     (the color class and the macro that the code of operator calls with each node of it: ForEachColoredNode,
+	//     \tikzgraphforeachcolorednode#1#2, tikzlibrarygraphs.code.tex 1566-1583; it keeps where they were read)
+	tikzgraphforeachcolorednode: memo(function (): Parser<AST.ForEachColoredNode> {
+		return p
+			.tableNameArg()
+			.and(p.bracedMacroName)
+			.spanned()
+			.to(({result, span}) => new AST.ForEachColoredNode(result.head, result.tail, span));
+	}),
+
+	// ======== the library math (section 23)
+
+	// <tikzmath> ::= b:<arg>(<raw-text>('')) ⇒ AST.TikzMath(b) | b:<cs-name> ⇒ AST.TikzMath(b)
+	//     (the body of \tikzmath, kept as written: its statements are read where the command runs, RunMath; a macro in
+	//     place of the group is the body, which the statements read as a macro statement)
+	tikzmath: memo(function (): Parser<AST.TikzMath> {
+		return or(p.arg(fun(textRange(p.rawText("")))), textRange(p.csName())).to(function (b) {
+			return new AST.TikzMath(b);
+		});
+	}),
+
+	// <math-stmts> ::= <math-stmt>*
+	mathStmts: memo(function (): Parser<List<AST.StmtType>> {
+		return rep(p.mathStmt);
+	}),
+
+	// <math-stmt> ::= <math-plain-stmt> | !( <math-var>('=') '=' ) <macro-stmt>(<math-stmts>, <math-end>, <math-stmts>)
+	//     (a statement of \tikzmath; a macro that no = follows (after its index) is a macro statement, which stands for
+	//     statements of \tikzmath: ExpandStatement)
+	mathStmt: memo(function (): Parser<AST.StmtType> {
+		return or(
+			p.mathPlainStmt(),
+			not(() => p.mathVar(ruleOf(lit, "=")).andl(flit("="))).andr(
+				fun(p.macroStmt(p.mathStmts, p.mathEnd, p.mathStmts).to((s): AST.StmtType => s))
+			)
+		);
+	}),
+
+	// <math-end> ::= !/[\s\S]/ ⇒ ""
+	//     (the end of the text of the statements of \tikzmath, and of a range of a statement)
+	mathEnd: memo(function (): Parser<string> {
+		return not(regexLit(/^[\s\S]/)).to(function () {
+			return "";
+		});
+	}),
+
+	// <math-keyword>(W) ::= W &~/[\s({]/
+	//     (a word at the start of a statement of \tikzmath, which a space, ( or { ends, as TikZ collects the word up to
+	//     one of them: tikzlibrarymath.code.tex 192-211)
+	mathKeyword: memoArg(function (W: () => Parser<string>): Parser<string> {
+		return W().andl(fun(guard(regex(/^[\s({]/))));
+	}),
+
+	// <math-head> ::= <math-keyword>(w'let') | … | <math-keyword>(w'point')
+	//     (a word of the table of the words of section 23, mathWords, at the start of a statement)
+	mathHead: memo(function (): Parser<string> {
+		return mathWordChoice((row) => p.mathKeyword(ruleOf(p.word, row.word)));
+	}),
+
+	// <math-keyword-stmt> ::= <math-keyword>(w'let') s:<math-let> ⇒ s | …
+	//                       | <math-keyword>(w'point') s:<math-declare>('coordinate') ⇒ s
+	//     (the statement of a word of the table of the words of section 23, mathWords: the rule of its row, which a
+	//     declaration gives the type of its row)
+	mathKeywordStmt: memo(function (): Parser<AST.StmtType> {
+		const statements: Record<Exclude<MathWordRule, "math-declare">, () => Parser<AST.StmtType>> = {
+			"math-let": p.mathLet,
+			"math-for": p.mathFor,
+			"math-if": p.mathIf,
+			"math-function": p.mathFunction,
+			"math-return": p.mathReturn,
+			"math-print": p.mathPrint
+		};
+		return mathWordChoice((row) =>
+			p
+				.mathKeyword(ruleOf(p.word, row.word))
+				.andr(row.rule === "math-declare" ? ruleOf(p.mathDeclare, row.type) : statements[row.rule])
+		);
+	}),
+
+	// <math-let> ::= v:<math-var>('=') '=' ~/\s*/ r:<raw-text>('') within Arg(<raw-text>(';')) ';' ⇒ AST.MathLet(v, r)
+	//     (the right side is the range up to ;, after the spaces after = (TikZ skips them: tikzlibrarymath.code.tex 15,
+	//     335): one delimited argument, its contents when it is one group (62-63, 67-68), which the statement expands
+	//     when it runs, MathLet)
+	mathLet: memo(function (): Parser<AST.StmtType> {
+		return p
+			.mathVar(ruleOf(lit, "="))
+			.andl(flit("="))
+			.andl(fun(regex(/^\s*/)))
+			.and(() =>
+				withinArgument(
+					() => textRange(p.rawText("")),
+					() => p.rawText(";")
+				)
+			)
+			.andl(flit(";"))
+			.to((vr): AST.StmtType => new AST.MathLet(vr.head, vr.tail));
+	}),
+
+	// <math-for> ::= v:<math-var>(w'in') w'in' l:<fe-list> b:<arg>(<raw-text>('')) ';' ⇒ AST.MathFor(v, l, b)
+	//     (the body is kept as written, run when the statement runs: RunMath)
+	mathFor: memo(function (): Parser<AST.StmtType> {
+		return p
+			.mathVar(ruleOf(p.word, "in"))
+			.andl(fun(p.word("in")))
+			.and(p.feList)
+			.and(mathBody)
+			.andl(flit(";"))
+			.to((vlb): AST.StmtType => new AST.MathFor(vlb.head.head, vlb.head.tail, vlb.tail));
+	}),
+
+	// <math-if> ::= c:<capture>(<x-full>, <written-before>(w'then')) w'then' t:<arg>(<raw-text>(''))
+	//               e:( w'else' b:<arg>(<raw-text>('')) ⇒ b )? ';' ⇒ AST.MathIf(c, t, e)
+	//     (the condition is a written value when it has a macro; the branches are kept as written, run when the
+	//     statement runs: RunMath)
+	mathIf: memo(function (): Parser<AST.StmtType> {
+		return p
+			.capture(p.xFull, p.writtenBefore(p.word("then")))
+			.andl(fun(p.word("then")))
+			.and(mathBody)
+			.and(fun(opt(p.word("else").andr(mathBody))))
+			.andl(flit(";"))
+			.to((cte): AST.StmtType => new AST.MathIf(cte.head.head, cte.head.tail, cte.tail));
+	}),
+
+	// <math-function> ::= n:<x-name> ps:<function-params> b:<arg>(<raw-text>('')) ';'
+	//                       ⇒ AST.MathFunctionDeclaration(n, ps, b)
+	//     (the body is kept as written, run when the function is called: RunUserStatements)
+	mathFunction: memo(function (): Parser<AST.StmtType> {
+		return p
+			.xName()
+			.and(p.functionParams)
+			.and(mathBody)
+			.andl(flit(";"))
+			.to((npb): AST.StmtType => new AST.MathFunctionDeclaration(npb.head.head, npb.head.tail, npb.tail));
+	}),
+
+	// <math-return> ::= e:<capture>(<x-full>, <written-text>(';')) ';' ⇒ AST.MathReturn(e)
+	//     (the expression is a written value when it has a macro, read where the statement runs)
+	mathReturn: memo(function (): Parser<AST.StmtType> {
+		return p
+			.capture(p.xFull, p.writtenText(";"))
+			.andl(flit(";"))
+			.to((e): AST.StmtType => new AST.MathReturn(e));
+	}),
+
+	// <math-print> ::= t:<braced-tex-text> ';' ⇒ AST.MathPrint(t)
+	//     (the text is kept as written, read where the statement runs)
+	mathPrint: memo(function (): Parser<AST.StmtType> {
+		return p
+			.bracedTexText()
+			.andl(flit(";"))
+			.to((t): AST.StmtType => new AST.MathPrint(t));
+	}),
+
+	// <math-declare>(T) ::= ns:<comma-list1>(<macro-name>) ';' ⇒ AST.MathDeclare(T, ns)
+	//     (a declaration of the type T, which the row of the word in the table of the words gives: int is integer and
+	//     point is coordinate, tikzlibrarymath.code.tex 424-445)
+	mathDeclare: memoArg(function (T: AST.MathDeclared): Parser<AST.StmtType> {
+		return commaList1(p.macroName)
+			.andl(flit(";"))
+			.to((ns): AST.StmtType => new AST.MathDeclare(T, ns));
+	}),
+
+	// <math-plain-stmt> ::= <math-keyword-stmt> until ';'
+	//                     | '{' c:<raw-text>('') '}' ';' ⇒ AST.MathCode(c)
+	//                     | v:<math-var>('=') '=' ~/\s*/ r:<raw-text>(';') ';' ⇒ AST.MathAssign(v, r)
+	//                     | !<math-head> <math-call>
+	//                     | ';' ⇒ AST.Nop(";")
+	//     (a statement that starts with a word of the table of the words is the statement of the word, read up to the
+	//     first ; out of braces, as TikZ collects a statement (tikzlibrarymath.code.tex 62-70, 158-169); where it
+	//     cannot be read, SyntaxError tells the word: keywordStatement. The right side of an assignment is the range
+	//     up to ;, after the spaces after = (TikZ skips them: 15, 335), read when the statement runs, by the type of the
+	//     variable (MathAssign), where a group is one of the expression. The code is kept as written, run when the
+	//     statement runs: RunUserStatements. A name that is no word starts a call statement. A ; alone is an empty
+	//     statement, as the ; after a macro statement: .claude/rules/macro-design.md, rule 7)
+	mathPlainStmt: memo(function (): Parser<AST.StmtType> {
+		return or(
+			keywordStatement(),
+			lit("{")
+				.andr(fun(textRange(p.rawText(""))))
+				.andl(flit("}"))
+				.andl(flit(";"))
+				.to((c): AST.StmtType => new AST.MathCode(c)),
+			p
+				.mathVar(ruleOf(lit, "="))
+				.andl(flit("="))
+				.andl(fun(regex(/^\s*/)))
+				.and(fun(textRange(p.rawText(";"))))
+				.andl(flit(";"))
+				.to((vr): AST.StmtType => new AST.MathAssign(vr.head, vr.tail)),
+			not(p.mathHead).andr(p.mathCall),
+			lit(";").to((): AST.StmtType => new AST.Nop(";"))
+		);
+	}),
+
+	// <math-var>(E) ::= n:<macro-name> i:( !E i:<argument>(<math-index>) within <tex-argument> ⇒ i )? ⇒ AST.MathVar(n, i)
+	//     (a variable of \tikzmath and the index after its name, one argument of TeX, whose braces are taken off once,
+	//     before the word E that follows the variable: tikzlibrarymath.code.tex 305-342)
+	mathVar: memoArg(function (E: () => Parser<unknown>): Parser<AST.MathVar> {
+		return p
+			.macroName()
+			.and(
+				fun(opt(not(E).andr(fun(withinRange(ruleOf<AST.Captured<AST.Text>>(p.argument, p.mathIndex), p.texArgument)))))
+			)
+			.to(function (ni) {
+				return new AST.MathVar(ni.head, ni.tail);
+			});
+	}),
+
+	// <math-index> ::= <capture>(<math-index-text>, <written-text>(''))
+	//     (the index of a variable of \tikzmath, without the braces of the argument, which is expanded in full where it is
+	//     used: \edef in an assignment, \csname in a use, tikzlibrarymath.code.tex 329-334, 400-405)
+	mathIndex: memo(function (): Parser<AST.Captured<AST.Text>> {
+		return p.capture(p.mathIndexText, p.writtenText(""));
+	}),
+
+	// <math-index-text> ::= <text-value>(t:/[^\\]*/ ⇒ Trim(t))
+	//     (the characters of an index: any but a control sequence)
+	mathIndexText: memo(function (): Parser<AST.Text> {
+		return textRule(() => regexLit(/^[^\\]*/).to(TikzUtil.trim))();
+	}),
+
+	// <math-coordinate> ::= c:<calc>(<math-end>) within Arg(<raw-text>('')) ⇒ AST.Coord(None, AST.CalcCoord(c))
+	//     (the right side of an assignment to a coordinate: a calc to the end of the range, as TikZ puts the right side,
+	//     a delimited argument, in ($ $), tikzlibrarymath.code.tex 347-362)
+	mathCoordinate: memo(function (): Parser<AST.Coord> {
+		return withinArgument(
+			() => p.calc(p.mathEnd),
+			() => p.rawText("")
+		).to(function (c) {
+			return new AST.Coord(none, new AST.CalcCoord(c));
+		});
 	}),
 
 	// <fe-head-item> ::= o:<options> ⇒ o | '/'? v:<macro-name> ⇒ AST.Text(v)
@@ -3469,21 +4161,46 @@ var grammar = {
 			});
 	}),
 
-	// <graph-group> ::= opts:<options>? chains:<list>(( ',' | ';' ), <graph-chain>) ⇒ AST.Graph.Group(opts, chains)
+	// <graph-group> ::= opts:<options>? chains:<list>(( ',' | ';' ), ( <graph-foreach> | <graph-chain> ))
+	//                       ⇒ AST.Graph.Group(opts, chains)
 	//     (, and ; are the same separator of the chains: TikZ makes each ; a , before it reads the group,
 	//     \tikz@lib@graph@semi@#1;, tikzlibrarygraphs.code.tex 478-491)
 	graphGroup: memo(function (): Parser<AST.Graph.Group> {
 		return opt(p.options)
 			.and(
 				fun(
-					sepList(function () {
-						return or(",", ";");
-					}, p.graphChain)
+					sepList(
+						function () {
+							return or(",", ";");
+						},
+						() => or(p.graphForeach, p.graphChain)
+					)
 				)
 			)
 			.to(function (oc) {
 				return new AST.Graph.Group(oc.head, oc.tail);
 			});
+	}),
+
+	// <graph-foreach> ::= w'\foreach' head:<fe-head> w'in' list:<fe-list>
+	//                         body:( <arg>(<graph-group>) | f:<graph-foreach> ⇒ AST.Graph.Group(None, [Some(f)]) )
+	//                         ⇒ AST.Graph.Foreach(head, list, body)
+	//     (where a chain may start: \tikz@lib@graph@grab@name and \tikz@lib@graph@do@foreach,
+	//     tikzlibrarygraphs.code.tex 799-844)
+	graphForeach: memo(function (): Parser<AST.Graph.Foreach> {
+		return p
+			.word("\\foreach")
+			.andr(p.feHead)
+			.andl(fun(p.word("in")))
+			.and(p.feList)
+			.and(
+				fun(
+					or(p.arg(p.graphGroup), () =>
+						p.graphForeach().to((f) => new AST.Graph.Group(none, List.fromArray([some(f)])))
+					)
+				)
+			)
+			.to((hlb) => new AST.Graph.Foreach(hlb.head.head, hlb.head.tail, hlb.tail));
 	}),
 
 	// <graph-chain> ::= first:<graph-element> rest:( op:<graph-edge-op> e:<graph-element> )* ⇒ AST.Graph.Chain(first, rest)
@@ -3507,19 +4224,33 @@ var grammar = {
 			});
 	}),
 
-	// <graph-edge-op> ::= kind:( '<->' | '<-' | '-!-' | '->' | '--' ) opts:<options>? ⇒ AST.Graph.EdgeOp(kind, opts)
+	// <graph-edge-kind> ::= '<->' | '<-' | '-!-' | '->' | '--'
+	//     (the kinds of the edges of a graph: between the elements of a chain, and the value of default edge kind)
+	graphEdgeKind: memo(function (): Parser<AST.GraphEdgeKind> {
+		return or(
+			lit("<->").to((): AST.GraphEdgeKind => "<->"),
+			lit("<-").to((): AST.GraphEdgeKind => "<-"),
+			lit("-!-").to((): AST.GraphEdgeKind => "-!-"),
+			lit("->").to((): AST.GraphEdgeKind => "->"),
+			lit("--").to((): AST.GraphEdgeKind => "--")
+		);
+	}),
+
+	// <graph-edge-op> ::= kind:<graph-edge-kind> opts:<options>? ⇒ AST.Graph.EdgeOp(kind, opts)
 	graphEdgeOp: memo(function (): Parser<AST.Graph.EdgeOp> {
-		return or("<->", "<-", "-!-", "->", "--")
+		return p
+			.graphEdgeKind()
 			.and(fun(opt(p.options)))
 			.to(function (ko) {
 				return new AST.Graph.EdgeOp(ko.head, ko.tail);
 			});
 	}),
 
-	// <graph-element> ::= <arg>(<graph-group>) | <graph-item>
-	//     (a group is an undelimited argument: \pgfutil@ifnextchar\bgroup, tikzlibrarygraphs.code.tex 363, 448)
+	// <graph-element> ::= <arg>(<graph-group>) | !( '{' | w'\foreach' ) <graph-item>
+	//     (a group is an undelimited argument: \pgfutil@ifnextchar\bgroup, tikzlibrarygraphs.code.tex 363, 448; { and
+	//     \foreach start a group and a loop only, whose mistakes are not read as a name with a group or a macro)
 	graphElement: memo(function (): Parser<AST.GraphElementType> {
-		return or(p.arg(p.graphGroup), p.graphItem);
+		return or(p.arg(p.graphGroup), not(fun(or("{", p.word("\\foreach")))).andr(p.graphItem));
 	}),
 
 	// <graph-item> ::= '//' l:<sublayout> ⇒ AST.Graph.Sublayout(None, l.opts, l.body)
@@ -3562,10 +4293,16 @@ var grammar = {
 	}),
 
 	// <graph-new-node> ::= q:<graph-quoted> ( '/' text:<graph-text> )? opts:<options>? ⇒ AST.Graph.Node(None, Some(q), None, text, opts)
-	//                    | name:<capture>(<graph-name>, <written-text>('-<[/,;"%{')) ( '/' text:<graph-text> )? opts:<options>?
+	//                    | name:( <capture>(<graph-name>, <written-text>('')) within <graph-name-text>(~'__' | <stop-char>('-<[/,;"%')) )?
+	//                        '__' text:( <raw-text>('') within Arg(<raw-text>('-<[,;"%/')) ) !~'/' opts:<options>?
+	//                        ⇒ AST.Graph.Node(None, None, name, Some(text), opts)
+	//                    | name:( <capture>(<graph-name>, <written-text>('')) within <graph-name-text>(<stop-char>('-<[/,;"%')) )
+	//                        ( '/' text:<graph-text> )? opts:<options>?
 	//                        ⇒ AST.Graph.Node(None, None, Some(name), text, opts)
 	//                    | '/' text:<graph-text> opts:<options>? ⇒ AST.Graph.Node(None, None, None, Some(text), opts)
-	//     (the '/' of a text is not the first of a //)
+	//     (the '/' of a text is not the first of a //; a node without '/' that has __ is split at its first __ as at a
+	//     '/', and one with a '/' is split at the '/': \tikz@lib@parse@normal@node, tikzlibrarygraphs.code.tex 886-905,
+	//     940)
 	graphNewNode: memo(function (): Parser<AST.Graph.Node> {
 		var text = function () {
 			return opt(
@@ -3574,6 +4311,12 @@ var grammar = {
 					.andr(p.graphText)
 			);
 		};
+		const delimiter = p.stopChar('-<[/,;"%');
+		const name = (E: Parser<unknown>) =>
+			withinRange(
+				() => p.capture(p.graphName, p.writtenText("")),
+				() => p.graphNameText(E)
+			);
 		return or(
 			p
 				.graphQuoted()
@@ -3582,8 +4325,22 @@ var grammar = {
 				.to(function (qto) {
 					return new AST.Graph.Node(none, some(qto.head.head), none, qto.head.tail, qto.tail);
 				}),
-			p
-				.capture(p.graphName, p.writtenText('-<[/,;"%{'))
+			opt(name(or(tlit("__"), delimiter)))
+				.andl(fun(lit("__")))
+				.and(
+					fun(
+						withinArgument(
+							() => textRange(p.rawText("")),
+							() => p.rawText('-<[,;"%/')
+						)
+					)
+				)
+				.andl(fun(not(tlit("/"))))
+				.and(fun(opt(p.options)))
+				.to(function (nto) {
+					return new AST.Graph.Node(none, none, nto.head.head, some(nto.head.tail), nto.tail);
+				}),
+			name(delimiter)
 				.and(text)
 				.and(fun(opt(p.options)))
 				.to(function (nto) {
@@ -3602,7 +4359,7 @@ var grammar = {
 	// <graph-quoted> ::= '"' first:<graph-quoted-part> rest:( ~'""' x:<graph-quoted-part> ⇒ x )* ~'"' ⇒ [first, ...rest]
 	// (TikZ reads the text up to the next " outside braces, and a "" goes on with a " between the parts:
 	// \tikz@lib@graph@quote@parser"#1", tikzlibrarygraphs.code.tex 543-546)
-	graphQuoted: memo(function (): Parser<List<AST.SourceSpan>> {
+	graphQuoted: memo(function (): Parser<List<AST.Graph.QuotedPart>> {
 		return lit('"')
 			.andr(p.graphQuotedPart)
 			.and(fun(rep(tlit('""').andr(p.graphQuotedPart))))
@@ -3612,40 +4369,96 @@ var grammar = {
 			});
 	}),
 
-	// <graph-quoted-part> ::= ~/\s*/ x:<raw-text>('') within Arg(<raw-text>('"')) ⇒ x
+	// <graph-quoted-part> ::= ~/\s*/ us:<quoted-unit>* within Arg(<raw-text>('"')) ⇒ AST.Graph.QuotedPart(us)
 	// (the white space at the start of a part is dropped: \pgfutil@ifnextchar after each " skips it, 386 and 396; the
-	// part is then a delimited argument, its content when it is one group)
-	graphQuotedPart: memo(function (): Parser<AST.SourceSpan> {
-		return regex(/^\s*/).andr(fun(withinArgument(fun(textRange(p.rawText(""))), () => p.rawText('"'))));
+	// part is then a delimited argument, its content when it is one group. The part keeps its range, the text of the
+	// node as written)
+	graphQuotedPart: memo(function (): Parser<AST.Graph.QuotedPart> {
+		return regex(/^\s*/).andr(
+			fun(
+				withinArgument(
+					() =>
+						rep(p.quotedUnit)
+							.spanned()
+							.to((us) => new AST.Graph.QuotedPart(us.result, us.span)),
+					() => p.rawText('"')
+				)
+			)
+		);
 	}),
 
-	// <graph-name> ::= t:/[^-<\[\/,;{}"%\s\\][^-<\[\/,;{}"%\\]*/ ⇒ AST.Name([t])
-	//     (a name of a node: a control sequence is not read, so a name with a macro is a written value, expanded and
-	//     read by this rule where it is used; TikZ \edefs the name, tikzlibrarygraphs.code.tex 898-901)
-	graphName: memo(function (): Parser<AST.Name> {
-		return regexLit(/^[^-<\[\/,;{}"%\s\\][^-<\[\/,;{}"%\\]*/).to(function (t) {
-			return new AST.Name(List.empty.prepend(t));
+	// <quoted-unit> ::= t:~/[A-Za-z0-9]+/ ⇒ AST.Graph.QuotedText(t)
+	//                 | ~/\s+/ ⇒ AST.Graph.QuotedSpace()
+	//                 | ~'\' t:~/[A-Za-z]+/ ~/\s*/ ⇒ AST.Graph.QuotedWord(AST.Graph.QuotedText(t))
+	//                 | ~'\' c:<quoted-char> ⇒ AST.Graph.QuotedSymbol(c)
+	//                 | ~'\' t:~/[^A-Za-z]/ ⇒ AST.Graph.QuotedSymbol(AST.Graph.QuotedText(t))
+	//                 | <quoted-char>
+	//                 | t:~/[^\s!-~]+/ ⇒ AST.Graph.QuotedText(t)
+	//     (a unit of a text in quotes, as TeX writes its tokens out (\scantokens): a run of white space is one space, a
+	//     control word is followed by one space, and each special character stands for its name)
+	quotedUnit: memo(function (): Parser<AST.Graph.QuotedUnit> {
+		return or(
+			quotedText(/^[A-Za-z0-9]+/),
+			regex(/^\s+/).to(() => new AST.Graph.QuotedSpace()),
+			tlit("\\")
+				.andr(fun(quotedText(/^[A-Za-z]+/)))
+				.andl(fun(regex(/^\s*/)))
+				.to((t) => new AST.Graph.QuotedWord(t)),
+			tlit("\\")
+				.andr(p.quotedChar)
+				.to((c) => new AST.Graph.QuotedSymbol(c)),
+			tlit("\\")
+				.andr(fun(quotedText(/^[^A-Za-z]/)))
+				.to((t) => new AST.Graph.QuotedSymbol(t)),
+			p.quotedChar,
+			quotedText(/^[^\s!-~]+/)
+		);
+	}),
+
+	// <quoted-char> ::= c:~/[!-\/:-@\[-`{-~]/ ⇒ AST.Graph.QuotedChar(c)
+	quotedChar: memo(function (): Parser<AST.Graph.QuotedChar> {
+		const characters = TikzUtil.keysOf(QUOTED_CHARACTER_NAMES);
+		return regex(new RegExp("^[" + characters.map((c) => "\\" + c).join("") + "]")).into(function (t) {
+			const c = characters.find((k) => k === t);
+			return c === undefined ? Parsers.failure("a special character expected") : success(new AST.Graph.QuotedChar(c));
 		});
 	}),
 
-	// <graph-text> ::= '"' t:~/[^"]*/ ~'"' ~/([^-<\[,;{}"%\/]|\/(?!\/))*/ ⇒ t
+	// <graph-name> ::= <argument>(~/\s*/ parts:( <tip-name-group> | ~/[^{}%\\]+/ )+ ⇒ AST.Name([Join(parts)]))
+	//     (a name of a node, the whole of the text it is given, which the delimiters of a graph have cut as written,
+	//     <graph-name-text>: one in the value of a macro is a character of the name. A control sequence is not read, so a
+	//     name with a macro is a written value, expanded and read by this rule where it is used; TikZ \edefs the name,
+	//     tikzlibrarygraphs.code.tex 898-901)
+	graphName: memo(function (): Parser<AST.Name> {
+		return p.argument(() =>
+			nameOf(regex(/^\s*/).andr(fun(rep1(or(p.tipNameGroup, regex(/^[^{}%\\]+/))).to((parts) => parts.mkString("")))))
+		);
+	}),
+
+	// <graph-name-text>(E) ::= ( !E ( <raw-group> | <tex-token> | ~/[^{}\\]/ ) )*
+	//     (the range of the name of a node as written, up to E outside the groups: TikZ looks for the characters after a
+	//     name as they are written, \pgfutil@ifnextchar, tikzlibrarygraphs.code.tex 855-951)
+	graphNameText: memoArg(function (E: Parser<unknown>): Parser<List<string>> {
+		return rep(not(fun(E)).andr(fun(or(p.rawGroup, p.texToken, regex(/^[^{}\\]/)))));
+	}),
+
+	// <graph-text> ::= '"' t:( ~/[^"]*/ within Arg(~/[^"]*/) ) ~'"' ~/([^-<\[,;{}"%\/]|\/(?!\/))*/ ⇒ t
 	//     (after the quotes, the rest of the node is dropped: \tikz@lg@slash@quote"#1"#2\pgf@stop, 916-922)
-	//                | <list1>(~'/' !~'/', <raw-text>('-<[,;"%/'))
+	//                | <raw-text>('') within Arg(<list1>(~'/' !~'/', <raw-text>('-<[,;"%/')))
 	//     (the text after the first '/', with the other '/': the inside of the quotes, or the text with its groups and
-	//     its control sequences, which hide ',' and '-': \tikz@lib@parse@node@with@slash, tikzlibrarygraphs.code.tex
-	//     907-938; it stops before a // outside braces, which starts a sublayout: <graph-item>)
+	//     its control sequences, which hide ',' and '-': a delimited argument, \tikz@lib@parse@node@with@slash,
+	//     tikzlibrarygraphs.code.tex 907-938; it stops before a // outside braces, which starts a sublayout:
+	//     <graph-item>)
 	graphText: memo(function (): Parser<AST.SourceSpan> {
+		const quoted = /^[^"]*/;
 		return or(
 			lit('"')
-				.andr(fun(textRange(regex(/^[^"]*/))))
+				.andr(fun(withinArgument(() => textRange(regex(quoted)), fun(regex(quoted)))))
 				.andl(ftlit('"'))
 				.andl(fun(regex(/^(?:[^-<\[,;{}"%\/]|\/(?!\/))*/))),
-			textRange(
-				sepList1(fun(tlit("/").andl(fun(not(tlit("/"))))), function () {
-					return p.rawText('-<[,;"%/');
-				}).to(function (parts) {
-					return parts.mkString("/");
-				})
+			withinArgument(
+				() => textRange(p.rawText("")),
+				() => sepList1(fun(tlit("/").andl(fun(not(tlit("/"))))), () => p.rawText('-<[,;"%/'))
 			)
 		);
 	}),
@@ -3726,7 +4539,7 @@ var grammar = {
 		const written = p.writtenUpto(p.perpSeparator());
 		return or(
 			lit("$")
-				.andr(p.calc)
+				.andr(() => p.calc(ruleOf(lit, "$")))
 				.andl(flit("$"))
 				.to((calc): AST.CoordBodyType => new AST.CalcCoord(calc)),
 			p.csCoord,
@@ -3907,8 +4720,8 @@ var grammar = {
 	}),
 
 	// <anchor-place-value> ::= <anchor-place>(<x-full>, '')
-	//     (the value of a key of an anchor name or an angle: anchor, growth parent anchor, cs/anchor, label position, pin
-	//     position, the anchor of the decorations)
+	//     (the value of a key of an anchor name or an angle: anchor, growth parent anchor, parent anchor, child anchor,
+	//     cs/anchor, label position, pin position, the anchor of the decorations)
 	anchorPlaceValue: memo(function (): Parser<AST.Expr | AST.Name> {
 		return p.anchorPlace(p.xFull, "");
 	}),
@@ -3941,15 +4754,7 @@ var grammar = {
 		};
 		// (a whole name first: a word is a term of an expression too, a call of a function without arguments, which
 		// AnchorOf reads as an angle)
-		return or(
-			p
-				.anchorPlaceName()
-				.andl(end)
-				.to(function (t): AST.Expr | AST.Name {
-					return new AST.Name(List.empty.prepend(t));
-				}),
-			Parsers.lazyParser(E)().andl(end)
-		);
+		return or(nameOf(p.anchorPlaceName()).andl(end), Parsers.lazyParser(E)().andl(end));
 	}),
 
 	// <anchor-place-name> ::= /[A-Za-z][A-Za-z0-9 ]*/
@@ -3966,58 +4771,60 @@ var grammar = {
 
 	// ======== 12. calc
 
-	// <calc> ::= first:<calc-item> rest:<calc-rest> ⇒ AST.Calc(first, rest)
-	calc: memo(function (): Parser<AST.Calc> {
+	// <calc>(E) ::= first:<calc-item>(E) rest:<calc-rest>(E) ⇒ AST.Calc(first, rest)
+	//     (a calc that E ends: '$' in ($ … $), the end of the range of the right side of an assignment of \tikzmath to a
+	//     coordinate, <math-coordinate>)
+	calc: memoArg(function (E: () => Parser<unknown>): Parser<AST.Calc> {
 		return p
-			.calcItem()
-			.and(p.calcRest)
+			.calcItem(E)
+			.and(() => p.calcRest(E))
 			.to(function (fr) {
 				return new AST.Calc(fr.head, fr.tail);
 			});
 	}),
 
-	// <calc-rest> ::= ( op:( '+' | '-' ) t:<calc-item> )*
-	calcRest: memo(function (): Parser<List<{op: string; t: AST.CalcItem}>> {
+	// <calc-rest>(E) ::= ( op:( '+' | '-' ) t:<calc-item>(E) )*
+	calcRest: memoArg(function (E: () => Parser<unknown>): Parser<List<{op: string; t: AST.CalcItem}>> {
 		return rep(
 			or("+", "-")
-				.and(p.calcItem)
+				.and(() => p.calcItem(E))
 				.to(function (ot) {
 					return {op: ot.head, t: ot.tail};
 				})
 		);
 	}),
 
-	// <calc-item> ::= <calc-lead> | <calc-term>
-	calcItem: memo(function (): Parser<AST.CalcItem> {
+	// <calc-item>(E) ::= <calc-lead>(E) | <calc-term>
+	calcItem: memoArg(function (E: () => Parser<unknown>): Parser<AST.CalcItem> {
 		return or(
-			p.calcLead().to((l): AST.CalcItem => l),
+			p.calcLead(E).to((l): AST.CalcItem => l),
 			p.calcTerm().to((t): AST.CalcItem => t)
 		);
 	}),
 
-	// <calc-lead> ::= &<lone-cs> f:( &<calc-factored> ) c:<calc-call>(<calc-macro-value>, <calc-end>) mods:<calc-mod>*
-	//                 rest:<calc-rest> &'$' ⇒ AST.CalcLead(c, mods, rest, f)
+	// <calc-lead>(E) ::= &<lone-cs> f:( &<calc-factored>(E) ) c:<calc-call>(<calc-macro-value>, <calc-end>)
+	//                    mods:<calc-mod>* rest:<calc-rest>(E) &E ⇒ AST.CalcLead(c, mods, rest, f)
 	//     (a term that begins with a macro and reads both as a point followed by the rest of the calc and as a factor:
 	//     the value of the macro decides where it is used, CalcTerms; it is read as between the two !, a number or a
 	//     point (<calc-macro-value>). TikZ reads it as a factor, up to *(, tikzlibrarycalc.code.tex 151-164, and stops
 	//     where the macro is a point: section 38, issue-variable-value)
-	calcLead: memo(function (): Parser<AST.CalcLead> {
+	calcLead: memoArg(function (E: () => Parser<unknown>): Parser<AST.CalcLead> {
 		return guard(p.loneCs)
-			.andr(fun(guard(p.calcFactored)))
+			.andr(() => guard(() => p.calcFactored(E)))
 			.and(fun(p.calcCall(p.calcMacroValue, p.calcEnd)))
 			.and(fun(rep(p.calcMod)))
-			.and(p.calcRest)
-			.andl(fun(guard(lit("$"))))
+			.and(() => p.calcRest(E))
+			.andl(() => guard(E))
 			.to(({head, tail}) => new AST.CalcLead(head.head.tail, head.tail, tail, head.head.head));
 	}),
 
-	// <calc-factored> ::= t:<calc-factor-term> rest:<calc-rest> &'$' ⇒ AST.Calc(t, rest)
+	// <calc-factored>(E) ::= t:<calc-factor-term> rest:<calc-rest>(E) &E ⇒ AST.Calc(t, rest)
 	//     (the calc from a term with a factor to its end)
-	calcFactored: memo(function (): Parser<AST.Calc> {
+	calcFactored: memoArg(function (E: () => Parser<unknown>): Parser<AST.Calc> {
 		return p
 			.calcFactorTerm()
-			.and(p.calcRest)
-			.andl(fun(guard(lit("$"))))
+			.and(() => p.calcRest(E))
+			.andl(() => guard(E))
 			.to(({head, tail}) => new AST.Calc(head, tail));
 	}),
 
@@ -4233,6 +5040,7 @@ var grammar = {
 	}),
 
 	// <key-item>(E) ::= <quote-item>(E)
+	//                 | <edge-end-item>(E)
 	//                 | <argument>(<key-assign>) within &/[^,}<E>]/ <raw-text>(',' + E)
 	// (an item is a delimited argument, \pgfkeys@@normal#1,: an item that is one group is its contents, one key and
 	// its value, \pgfkeys@unpack#1=#2= (pgfkeys.code.tex 389-402): {line width=2pt}; its commas are in the key; the
@@ -4242,18 +5050,52 @@ var grammar = {
 			p.quoteItem(E).to(function (q): AST.KeyItemType {
 				return q;
 			}),
-			withinRange(ruleOf<AST.KeyItemType>(p.argument, p.keyAssign), () =>
+			p.edgeEndItem(E),
+			withinRange(ruleOf<AST.KeyItem>(p.argument, p.keyAssign), () =>
 				guard(regexLit(new RegExp("^[^,}" + escapeClass(E) + "]"))).andr(fun(p.rawText("," + E)))
-			)
+			).to(function (k): AST.KeyItemType {
+				return k;
+			})
 		);
+	}),
+
+	// <edge-end-item>(E) ::= &/[<>]/ plain:( &( <argument>(<key-assign>) within <raw-text>(',' + E) ) )
+	//                        side:( '>' ⇒ "target" | '<' ⇒ "source" )
+	//                        rest:( <quote-item>(E) | <text-value>(<raw-text>(',' + E)) )
+	//                        ⇒ AST.EdgeEndItem(side, rest, plain)
+	//     (an item that begins with > or <, read in both ways that it can mean, as the meaning depends on the options that
+	//     it is in, which the evaluation knows (ApplyKeyList): what a node of a graph gives to the edges at it, the
+	//     item without the > or the < as it is written, \pgfkeys@first@char of the first char syntax,
+	//     tikzlibrarygraphs.code.tex 1223-1236; or a key, >=latex or <->)
+	edgeEndItem: memoArg(function (E: string): Parser<AST.KeyItemType> {
+		const raw = ruleOf(p.rawText, "," + E);
+		return guard(regexLit(/^[<>]/))
+			.andr(fun(guard(fun(withinRange(ruleOf<AST.KeyItem>(p.argument, p.keyAssign), raw)))))
+			.and(
+				fun(
+					or(
+						lit(">").to((): "target" | "source" => "target"),
+						lit("<").to((): "target" | "source" => "source")
+					)
+				)
+			)
+			.and(
+				fun(
+					or(
+						p.quoteItem(E).to((q): AST.Quote | AST.Text<UserText> => q),
+						textRule(raw)().to((t): AST.Quote | AST.Text<UserText> => t)
+					)
+				)
+			)
+			.to(({head, tail}): AST.KeyItemType => new AST.EdgeEndItem(head.tail, tail, head.head));
 	}),
 
 	// <key-assign> ::= name:<raw-text>('=') value:( ~'=' v:<raw-text>('') ⇒ v )?    ⇒ AST.KeyItem(name, value)
 	// (the key and the value of an item: before and after the first =, \pgfkeys@unpack#1=#2=)
-	keyAssign: memo(function (): Parser<AST.KeyItemType> {
+	keyAssign: memo(function (): Parser<AST.KeyItem> {
 		return textRange(p.rawText("="))
 			.and(fun(opt(tlit("=").andr(fun(p.rawText("").spanned())))))
-			.to(function (nv): AST.KeyItemType {
+			.to(function (nv): AST.KeyItem {
 				return new AST.KeyItem(
 					nv.head,
 					nv.tail.map((v) => v.span)
@@ -4317,6 +5159,16 @@ var grammar = {
 			ruleOf<List<UserText>>(p.argument, () => sepList1(ftlit("/"), ruleOf(p.keyText, "/"))),
 			ruleOf(p.keyText, "/" + S)
 		);
+	}),
+
+	// <search-paths> ::= xs:<comma-list1>(<text-value>(<raw-text>(','))) ⇒ AST.Items(xs)
+	//     (the paths of .search also, separated by each comma outside braces, each kept as written: a path is read by
+	//     KeyPart and KeyName where an unknown key is searched (SearchAlso), as pgfkeys keeps the tokens of each path in
+	//     the code of .unknown, pgfkeys.code.tex 1000-1018; an empty item is no path there)
+	searchPaths: memo(function (): Parser<AST.Items<AST.Text<UserText>>> {
+		return commaList1(textRule(ruleOf(p.rawText, ","))).to(function (xs) {
+			return new AST.Items(xs);
+		});
 	}),
 
 	// <key-text>(S) ::= parts:( <tip-name-group> | <key-square-group> | ~'[' | ~/[^\[{}\\<S>]+/ )* ⇒ Join(parts)
@@ -4831,9 +5683,7 @@ var grammar = {
 	//     (a value with a macro is a written value of the key; the word and that separates two names of <of-pair> is
 	//     the delimiter of its place, not of this rule)
 	pathName: memo(function (): Parser<AST.Name> {
-		return regexLit(/^[^,=\[\]{}\\%#]+/).to(function (t) {
-			return new AST.Name(List.empty.prepend(t));
-		});
+		return nameOf(regexLit(/^[^,=\[\]{}\\%#]+/));
 	}),
 
 	// <tip-dim> ::= ws:<tip-word>* ~/\s*/ ⇒ AST.TipDim(ws)
@@ -5259,6 +6109,94 @@ var grammar = {
 		);
 	}),
 
+	// <chain-spec> ::= n:( <capture>(<chain-name>, <written-text>('')) within <part-upto>(<chain-word>) )
+	//                    d:<chain-direction>?    ⇒ AST.ChainSpec(n, d)
+	//     (the name of a chain and its direction, split at the written words going and placed:
+	//     tikzlibrarychains.code.tex 58-96; a name with a macro is a written value)
+	chainSpec: memo(function (): Parser<AST.ChainSpec> {
+		return withinRange(
+			() => p.capture(p.chainName, p.writtenText("")),
+			() => p.partUpto(p.chainWord())
+		)
+			.and(fun(opt(p.chainDirection)))
+			.to((nd) => new AST.ChainSpec(nd.head, nd.tail));
+	}),
+
+	// <chain-name> ::= <argument>(ps:( <plain-unit> | <tip-name-group> )+ ⇒ AST.Name([Join(ps)])) | ε ⇒ AST.Name([""])
+	//     (the name, whose groups are characters of it; none written is the empty name)
+	chainName: memo(function (): Parser<AST.Name> {
+		return or(
+			p.argument(() => nameOf(rep1(or(p.plainUnit, p.tipNameGroup)).to((ps) => ps.mkString("")))),
+			Parsers.success(undefined).to(() => new AST.Name(List.fromArray([NameText.constant("")])))
+		);
+	}),
+
+	// <chain-word> ::= w'going' ⇒ "going" | w'placed' ⇒ "placed"
+	chainWord: memo(function (): Parser<string> {
+		return or(p.word("going"), p.word("placed"));
+	}),
+
+	// <chain-direction> ::= k:<chain-word> x:<argument>(<chain-place>) ⇒ AST.ChainDirection(k, x)
+	//     (the direction after its word, a delimited argument of TeX: one group is its contents, 73-96)
+	chainDirection: memo(function (): Parser<AST.ChainDirection> {
+		return p
+			.chainWord()
+			.and(fun(p.argument(p.chainPlace)))
+			.to((kx) => new AST.ChainDirection(kx.head, kx.tail));
+	}),
+
+	// <chain-place> ::= &<chain-assign> l:<keylist>('') ⇒ l
+	//                 | k:<capture>(<text-value>(<chain-key>), <written-text>('')) ⇒ AST.ChainKey(k)
+	//     (keys with an assignment outside the groups are the keys that place the node; otherwise the name of the key
+	//     that takes the value of <the node before>: \tikz@lib@chain@place, 157-164)
+	chainPlace: memo(function (): Parser<AST.KeyList | AST.ChainKey> {
+		return or(
+			guard(p.chainAssign).andr(fun(p.keylist(""))),
+			p.capture(textRule(p.chainKey), p.writtenText("")).to((k) => new AST.ChainKey(k))
+		);
+	}),
+
+	// <chain-assign> ::= <part-upto>(~'=') ~'='
+	chainAssign: memo(function (): Parser<string> {
+		return p.partUpto(regex(/^=/)).andr(fun(regex(/^=/)));
+	}),
+
+	// <chain-key> ::= t:/[^,={}\\%#]*/ ⇒ Trim(t)
+	chainKey: memo(function (): Parser<string> {
+		return regex(/^[^,={}\\%#]*/).to(TikzUtil.trim);
+	}),
+
+	// <join-value> ::= <line-join-word> | <join-spec>
+	//     (the key join: a word of the joins of lines, the key line join, tikz.code.tex 106, or a join of the library
+	//     chains, tikzlibrarychains.code.tex 54-55, 170-193; the two kinds of value do not overlap)
+	joinValue: memo(function (): Parser<AST.Text | AST.JoinSpec> {
+		return or(KeyRules.lineJoin, p.joinSpec);
+	}),
+
+	// <join-spec> ::= w'with' n:( <capture>(<argument>(<node-coord>), <written-text>('')) within <part-upto>(w'by') )
+	//                   b:( w'by' l:<argument>(<keylist>('')) ⇒ l )?    ⇒ AST.JoinSpec(Some(n), b)
+	//               | w'by' l:<argument>(<keylist>(''))                ⇒ AST.JoinSpec(None, Some(l))
+	//     (split at the written words with and by, 170-187: the options after by are a delimited argument of TeX; the
+	//     node of with is the coordinate (#1) that the edge starts from, 188-190)
+	joinSpec: memo(function (): Parser<AST.JoinSpec> {
+		var by = p.word("by").andr(fun(p.argument(() => p.keylist(""))));
+		return or(
+			p
+				.word("with")
+				.andr(
+					fun(
+						withinRange(
+							() => p.capture(ruleOf<AST.NodeCoord>(p.argument, p.nodeCoord), p.writtenText("")),
+							() => p.partUpto(p.word("by"))
+						)
+					)
+				)
+				.and(fun(opt(by)))
+				.to((nb) => new AST.JoinSpec(new Option.Some(nb.head), nb.tail)),
+			by.to((l) => new AST.JoinSpec(Option.empty, new Option.Some(l)))
+		);
+	}),
+
 	// <part-aligns> ::= xs:<comma-list1>(<part-align-word>) ⇒ AST.Items(xs)
 	//     (the alignments of the parts of a rectangle split, pgflibraryshapes.multipart.code.tex 455-460, 508-542)
 	partAligns: memo(function (): Parser<AST.Items<AST.Text<PartAlign>>> {
@@ -5310,6 +6248,46 @@ var grammar = {
 			.and(fun(p.capture(p.coordExpr, p.writtenBefore(p.stopChar("")))))
 			.to(function (ab) {
 				return new AST.ControlsPair(ab.head, ab.tail);
+			});
+	}),
+
+	// <three-points-value> ::= w'one child at' a:<capture>(<coord-expr>, <written-before>(w'and two children at'))
+	//                          w'and two children at' b:<capture>(<coord-expr>, <written-before>(w'and')) w'and'
+	//                          c:<capture>(<coord-expr>, <written-before>(<stop-char>(''))) ⇒ AST.ThreePoints(a, b, c)
+	//     (the three points of grow via three points, split at the words and as they are written:
+	//     \tikz@parse@three one child at#1(#2)#3and two children at#4(#5)#6and#7(#8), tikzlibrarytrees.code.tex 20)
+	threePointsValue: memo(function (): Parser<AST.ThreePoints> {
+		return p
+			.words("one child at")
+			.andr(fun(p.capture(p.coordExpr, p.writtenBefore(p.words("and two children at")))))
+			.andl(fun(p.words("and two children at")))
+			.and(fun(p.capture(p.coordExpr, p.writtenBefore(p.word("and")))))
+			.andl(fun(p.word("and")))
+			.and(fun(p.capture(p.coordExpr, p.writtenBefore(p.stopChar("")))))
+			.to(function (abc) {
+				return new AST.ThreePoints(abc.head.head, abc.head.tail, abc.tail);
+			});
+	}),
+
+	// <view-box-value> ::= a:<coord> w'rectangle'? b:<coord> ws:( w'at' c:<coord> w'rectangle'? d:<coord> ⇒ [c, d] )?
+	//                      ⇒ AST.Items([a, b, ...ws ?? []])
+	//     (the two corners of the view, and those of the window, of meet and slice, \tikz@lib@view@parse,
+	//     tikzlibraryviews.code.tex 19-42: rectangle between them may be left out, and without at the window is the view)
+	viewBoxValue: memo(function (): Parser<AST.Items<AST.CoordType>> {
+		var corners = function (): Parser<List<AST.CoordType>> {
+			return p
+				.coord()
+				.andl(fun(opt(p.word("rectangle"))))
+				.and(fun(p.coord()))
+				.to(function (ab) {
+					return List.fromArray([ab.head, ab.tail]);
+				});
+		};
+		return corners()
+			.and(fun(opt(p.word("at").andr(fun(corners())))))
+			.to(function (x) {
+				var window: List<AST.CoordType> = x.tail.getOrElse(List.empty);
+				return new AST.Items(x.head.concat(window));
 			});
 	}),
 
@@ -5599,6 +6577,11 @@ var grammar = {
 		);
 	}),
 
+	// <time-value-or-empty> ::= t:<time-value> ⇒ t | ε ⇒ AST.Text("")
+	timeValueOrEmpty: memo(function (): Parser<AST.Expr | AST.Text<"">> {
+		return or(p.timeValue, fun(success<AST.Expr | AST.Text<"">>(AST.Text.constant(""))));
+	}),
+
 	// <anim-time> ::= t:<capture>(<time-value>, <written-before>(<anim-later>)) l:<anim-later>? ⇒ AST.AnimTime(t, l)
 	//     (a time key and a time value, after the time set before when later follows: \tikz@anim@parse@time and
 	//     #1later, tikzlibraryanimations.code.tex 585-595; section 36, TimeOf)
@@ -5691,32 +6674,35 @@ var grammar = {
 			});
 	}),
 
-	// <anim-entry> ::= os:<anim-names>(':') ':' as:<anim-names>('_') i:( '_' i:<name-item>('') ⇒ i )?
-	//                    ⇒ AST.AnimEntry(os, as, i)
+	// <anim-entry> ::= os:( o:<anim-names>(':') ':' ⇒ o )? as:<anim-names>('_') i:( '_' i:<name-item>('') ⇒ i )?
+	//                    ⇒ AST.AnimEntry(os ?? AST.Items([]), as, i)
 	//     (the name o:a_i of a key of animate, \tikz@anim@parse@colon#1:#2 and \tikz@anim@parse@under#1_#2:
 	//     tikzlibraryanimations.code.tex 133-150, whose id after _ is a delimited argument, 146-149; its expanded name is
 	//     read by ReadRequired, section 36, AnimateUnknown)
 	animEntry: memo(function (): Parser<AST.AnimEntry> {
-		return p
-			.animNames(":")
-			.andl(flit(":"))
+		return opt(p.animNames(":").andl(flit(":")))
 			.and(fun(p.animNames("_")))
 			.and(fun(opt(lit("_").andr(fun(p.nameItem(""))))))
 			.to(function (x) {
-				return new AST.AnimEntry(x.head.head, x.head.tail, x.tail);
+				return new AST.AnimEntry(x.head.head.getOrElse(new AST.Items(List.empty)), x.head.tail, x.tail);
 			});
 	}),
 
-	// <anim-names>(S) ::= xs:<comma-list1>(<name-item>(',' + S)) ⇒ AST.Items(xs)
+	// <anim-names>(S) ::= <argument>(<name-list>) within <raw-text>(S)
 	//     (the names of objects or attributes, which \foreach runs through: tikzlibraryanimations.code.tex 405-417;
 	//     they end before S, and an empty name is skipped where they are used)
 	animNames: memoArg(function (S: string): Parser<AST.Items<AST.Text>> {
-		return commaList1(() => p.nameItem("," + S)).to(function (xs) {
-			return new AST.Items(xs);
-		});
+		return withinRange(ruleOf<AST.Items<AST.Text>>(p.argument, p.nameList), ruleOf(p.rawText, S));
 	}),
 
-	// <anim-quote-rest>(E) ::= b:w'base'? ks:( '=' k:<key-item>(E) ⇒ AST.KeyList([k]) )? &/\s*([,}<E>]|$)/
+	// <anim-view> ::= <view-box-value> | n:<node-name> ⇒ AST.Items([AST.Coord(None, AST.NodeCoord(n, None))])
+	animView: memo(function (): Parser<AST.Items<AST.CoordType>> {
+		return or(p.viewBoxValue, () =>
+			p.nodeName().to((n) => new AST.Items(List.empty.prepend(new AST.Coord(none, new AST.NodeCoord(n, none)))))
+		);
+	}),
+
+	// <anim-quote-rest>(E) ::= b:w'base'? ks:( '=' a:<arg>(<keylist>('')) ⇒ a | '=' k:<key-item>(E) ⇒ AST.KeyList([Some(k)]) )? &/\s*([,}<E>]|$)/
 	//                          ⇒ AST.AnimQuoteRest(b, ks)
 	//     (what follows a value "v" of animate up to the end of its item: \tikz@animation@value@rest@base base and
 	//     \tikz@animation@value@rest=#1, tikzlibraryanimations.code.tex 180-197; section 36, AnimationValue)
@@ -5726,7 +6712,10 @@ var grammar = {
 				fun(
 					opt(
 						lit("=").andr(() =>
-							p.keyItem(E).to((k) => new AST.KeyList(List.empty.prepend<Option<AST.KeyItemType>>(some(k))))
+							or(
+								() => p.arg(() => p.keylist("")),
+								() => p.keyItem(E).to((k) => new AST.KeyList(List.empty.prepend<Option<AST.KeyItemType>>(some(k))))
+							)
 						)
 					)
 				)
@@ -5855,9 +6844,7 @@ var grammar = {
 	//               | '{' e:<x-full> ',' es:<comma-list1>(<x-full>) '}' ⇒ AST.MathArray([e, ...es])
 	//               | '{' e:<x-full> '}' ⇒ AST.Paren(e)
 	//               | '"' t:<written-first>(<x-quote-text>, '"') '"' ⇒ AST.MathQuote(t)
-	//               | f:<x-function-empty> '(' ')' ⇒ AST.Call(f, [])
-	//               | f:<x-name> '(' args:<x-args> ')' ⇒ AST.Call(f, args)
-	//               | f:<x-function-args> arg:<whole>(<x-operand>) ⇒ AST.Call(f, [arg])
+	//               | <x-call>
 	//               | <x-number>
 	//     (the terms but a word without parentheses. A control sequence is no term: an expression with one (a macro, a
 	//     number or length meaning) is a written value of the place that holds it, expanded to the text of its value
@@ -5897,29 +6884,89 @@ var grammar = {
 				.to(function (t): AST.PrimaryType {
 					return new AST.MathQuote(t);
 				}),
-			p
-				.xFunctionEmpty()
-				.andl(flit("("))
-				.andl(flit(")"))
-				.to(function (f): AST.PrimaryType {
-					return new AST.Call(f, List.empty);
-				}),
-			p
-				.xName()
-				.andl(flit("("))
-				.and(p.xArgs)
-				.andl(flit(")"))
-				.to(function (fa): AST.PrimaryType {
-					return new AST.Call(fa.head, fa.tail);
-				}),
-			p
-				.xFunctionArgs()
-				.and(fun(p.whole(p.xOperand)))
-				.to(function (fa): AST.PrimaryType {
-					return new AST.Call(fa.head, List.empty.prepend(fa.tail));
-				}),
+			p.xCall().to((c): AST.PrimaryType => c),
 			p.xNumber
 		);
+	}),
+
+	// <x-parens> ::= '(' es:<x-args> ')' ⇒ AST.Items(es)
+	//     (the arguments of a call in parentheses)
+	xParens: memo(function (): Parser<AST.Items<AST.Expr>> {
+		return lit("(")
+			.andr(p.xArgs)
+			.andl(flit(")"))
+			.to((es) => new AST.Items(es));
+	}),
+
+	// <x-mixed> ::= '(' ')' ⇒ AST.Items([]) | <x-parens>
+	//     (the arguments of a function that may take none or some: empty parentheses, or arguments in parentheses)
+	xMixed: memo(function (): Parser<AST.Items<AST.Expr>> {
+		return or(
+			lit("(")
+				.andl(flit(")"))
+				.to((): AST.Items<AST.Expr> => new AST.Items(List.empty)),
+			p.xParens()
+		);
+	}),
+
+	// <x-with-operand> ::= <x-parens> | e:<whole>(<x-operand>) ⇒ AST.Items([e])
+	//     (the arguments of a function that takes one or more: in parentheses, or one operand without them)
+	xWithOperand: memo(function (): Parser<AST.Items<AST.Expr>> {
+		return or(
+			p.xParens(),
+			p.whole(p.xOperand).to((e): AST.Items<AST.Expr> => new AST.Items(List.empty.prepend(e)))
+		);
+	}),
+
+	// <call-parts>(E, A, P) ::= f:<x-function-empty> a:E ⇒ {f, args: a}
+	//                         | f:<x-function-args> a:A ⇒ {f, args: a}
+	//                         | f:<x-name> a:P ⇒ {f, args: a}
+	//     (the name of a function and its arguments, read by the rule of the kind of the name in the table of the
+	//     functions (a static table, as the parser reads no state): E after a function that may take none or some, A
+	//     after one that takes one or more, P after any other name, a function that declare function or \tikzmath
+	//     adds, looked up where it is called; a term and a call statement read their arguments by their own rules)
+	callParts: memoArg(function <T>(
+		E: () => Parser<T>,
+		A: () => Parser<T>,
+		P: () => Parser<T>
+	): Parser<{f: string; args: T}> {
+		return or(p.xFunctionEmpty().and(E), p.xFunctionArgs().and(A), p.xName().and(P)).to((fa) => ({
+			f: fa.head,
+			args: fa.tail
+		}));
+	}),
+
+	// <x-call> ::= c:<call-parts>(<x-mixed>, <x-with-operand>, <x-parens>) ⇒ AST.Call(c.f, c.args.items)
+	//     (a call of a function with its arguments, or with empty parentheses: a term)
+	xCall: memo(function (): Parser<AST.Call> {
+		return p.callParts(p.xMixed, p.xWithOperand, p.xParens).to((c) => new AST.Call(c.f, c.args.items));
+	}),
+
+	// <call-or-empty>(R) ::= R | ε ⇒ AST.Items([])
+	//     (the arguments that R reads, or none)
+	callOrEmpty: memoArg(function (R: () => Parser<AST.Items<AST.Expr>>): Parser<AST.Items<AST.Expr>> {
+		return or(
+			R(),
+			Parsers.success(undefined).to((): AST.Items<AST.Expr> => new AST.Items(List.empty))
+		);
+	}),
+
+	// <math-tail>(R) ::= <capture>(<call-or-empty>(R), <written-text>(';'))
+	//     (the arguments of a call statement up to its ;, a written value when they have a macro, read where the
+	//     statement runs, after its name is looked up)
+	mathTail: memoArg(function (R: () => Parser<AST.Items<AST.Expr>>): Parser<AST.Captured<AST.Items<AST.Expr>>> {
+		return p.capture(ruleOf(p.callOrEmpty, R), p.writtenText(";"));
+	}),
+
+	// <math-call> ::= c:<call-parts>(<math-tail>(<x-mixed>), <math-tail>(<x-with-operand>), <math-tail>(<x-parens>)) ';'
+	//                   ⇒ AST.MathCall(c.f, c.args)
+	//     (the call statement of \tikzmath, whose value is not used: the name, which has no macro, and the arguments
+	//     as a term reads them, or none; a name that is no function of the table takes no operand without parentheses)
+	mathCall: memo(function (): Parser<AST.StmtType> {
+		return p
+			.callParts(ruleOf(p.mathTail, p.xMixed), ruleOf(p.mathTail, p.xWithOperand), ruleOf(p.mathTail, p.xParens))
+			.andl(flit(";"))
+			.to((c): AST.StmtType => new AST.MathCall(c.f, c.args));
 	}),
 
 	// <x-operand> ::= t:<x-term> ⇒ AST.Terms(t, [])
@@ -6122,9 +7169,15 @@ var grammar = {
 	// <table-name> ::= t:/[^,{}\\%#]*/ ⇒ Trim(t)
 	//     (a name looked up where it is used: a mark, a fading, a pattern; any name, empty too, = and brackets too, so
 	//     that a name of no table is UnknownName where it is looked up; a value with a control sequence is a written
-	//     value of the key, read where it is used)
+	//     value of the key, read where it is used; also the name that \pgfdeclarefading declares, which is looked up later)
 	tableName: memo(function (): Parser<string> {
 		return regex(/^[^,{}\\%#]*/).to(TikzUtil.trim);
+	}),
+
+	// <table-name-arg> ::= <arg>(<capture>(<text-value>(<table-name>), <written-text>('')))
+	//     (the name of a table in an argument of a command, with macros too)
+	tableNameArg: memo(function (): Parser<AST.Captured<AST.Text>> {
+		return p.arg(fun(p.capture(textRule(p.tableName), p.writtenText(""))));
 	}),
 
 	// <pattern-value> ::= n:<text-value>(<pattern-name>) o:<options>? ⇒ AST.PatternValue(n, o)
@@ -6224,6 +7277,57 @@ var grammar = {
 		return or(p.amountAndKeyword, fun(success<AST.AmountAndKeyword | AST.Text<"">>(AST.Text.constant(""))));
 	}),
 
+	// <new-edge> ::= u:<arg>(<capture>(<node-name>, <written-text>(''))) v:<arg>(<capture>(<node-name>, <written-text>('')))
+	//                opts:<arg>(<keylist>('')) labels:<arg>(<items-value>(<label>*)) ⇒ AST.Graph.NewEdge(u, v, opts, labels)
+	//     (the value of new -> and the like, .code n args={4}: the two nodes, the options and the nodes of an edge, as
+	//     those of edge node; tikzlibrarygraphs.code.tex 21-43)
+	newEdge: memo(function (): Parser<AST.Graph.NewEdge> {
+		const name = fun(p.arg(fun(p.capture(p.nodeName, p.writtenText("")))));
+		return name()
+			.and(name)
+			.and(fun(p.arg(ruleOf(p.keylist, ""))))
+			.and(fun(p.arg(labelList)))
+			.to(({head: uvo, tail: labels}) => new AST.Graph.NewEdge(uvo.head.head, uvo.head.tail, uvo.tail, labels));
+	}),
+
+	// <class-pair> ::= from:<arg>(<text-value>(<table-name>)) to:<arg>(<text-value>(<table-name>))
+	//                  ⇒ AST.Graph.ClassPair(from, to)
+	//     (the color classes that a connector of a graph joins, .style 2 args: tikzlibrarygraphs.code.tex 1629-1655, 1816-1873)
+	classPair: memo(function (): Parser<AST.Graph.ClassPair> {
+		const name = fun(p.arg(textRule(p.tableName)));
+		return name()
+			.and(name)
+			.to(({head, tail}) => new AST.Graph.ClassPair(head, tail));
+	}),
+
+	// <graph-declaration> ::= name:<arg>(<capture>(<graph-name>, <written-text>(''))) body:<arg>(<graph-group>)
+	//                         ⇒ AST.Graph.Declaration(name, body)
+	//     (declare, .code 2 args: tikzlibrarygraphs.code.tex 1365)
+	graphDeclaration: memo(function (): Parser<AST.Graph.Declaration> {
+		return p
+			.arg(fun(p.capture(p.graphName, p.writtenText(""))))
+			.and(fun(p.arg(p.graphGroup)))
+			.to(({head, tail}) => new AST.Graph.Declaration(head, tail));
+	}),
+
+	// <polar-shift> ::= '(' a:<whole-expr> ':' d:<x-full> ')' ⇒ AST.Graph.PolarShift(a, d)
+	//     (the angle and the distance of a step, two expressions and no point: \tikz@lib@graph@decompose@polar(#1:#2),
+	//     tikzlibrarygraphs.code.tex 2335-2338)
+	polarShift: memo(function (): Parser<AST.Graph.PolarShift> {
+		return flit("(")()
+			.andr(p.wholeExpr)
+			.andl(flit(":"))
+			.and(p.xFull)
+			.andl(flit(")"))
+			.to(({head, tail}) => new AST.Graph.PolarShift(head, tail));
+	}),
+
+	// <anchor-place-or-empty> ::= a:<anchor-place-value> ⇒ a | ε ⇒ AST.Text("")
+	//     (an empty value is no anchor: left anchor and right anchor, tikzlibrarygraphs.code.tex 46-55)
+	anchorPlaceOrEmpty: memo(function (): Parser<AST.Expr | AST.Name | AST.Text<"">> {
+		return or(p.anchorPlaceValue, fun(success<AST.Expr | AST.Name | AST.Text<"">>(AST.Text.constant(""))));
+	}),
+
 	// <view-value> ::= az:<arg>(<x-full>) el:<arg>(<x-full>) ⇒ AST.View(az, el)
 	//     (the two arguments of 3d view, .code 2 args: tikzlibraryperspective.code.tex 91)
 	viewValue: memo(function (): Parser<AST.View> {
@@ -6267,6 +7371,23 @@ var grammar = {
 			});
 	}),
 
+	// <std-bounds> ::= a:<whole-expr> ':' b:<x-full> ⇒ AST.StdBounds(a, Some(b)) | a:<x-full> ⇒ AST.StdBounds(a, None)
+	//     (the bounds of the exponents of std, split at the first : written: pgfmathfloat.code.tex 1109-1128)
+	stdBounds: memo(function (): Parser<AST.StdBounds> {
+		return or(
+			p
+				.wholeExpr()
+				.andl(flit(":"))
+				.and(p.xFull)
+				.to(function (ab) {
+					return new AST.StdBounds(ab.head, some(ab.tail));
+				}),
+			p.xFull().to(function (a) {
+				return new AST.StdBounds(a, none);
+			})
+		);
+	}),
+
 	// <number-list> ::= xs:<number-items> ⇒ AST.Items(xs)
 	numberList: memo(function (): Parser<AST.Items<AST.ForeachItemType>> {
 		return p.numberItems().to(function (xs) {
@@ -6307,12 +7428,27 @@ var grammar = {
 		);
 	}),
 
-	// <lone-cs> ::= !<stmt-word> !<font-decl> !( w'\tikztonodes' | w'\pgfextra' | w'\verb' | '\\' | '\&' ) <cs-name>
+	// <lone-cs> ::= !<stmt-word> !<font-head>
+	//               !( w'\tikztonodes' | w'\pgfextra' | w'\pgfuseshading' | w'\verb' | w'\the' | '\\' | '\&' ) <cs-name>
 	//     (one control sequence that is no command of the language: rule 4 of the macros)
 	loneCs: memo(function (): Parser<string> {
 		return not(p.stmtWord)
-			.andr(fun(not(p.fontDecl)))
-			.andr(fun(not(or(p.word("\\tikztonodes"), p.word("\\pgfextra"), p.word("\\verb"), lit("\\\\"), lit("\\&")))))
+			.andr(fun(not(p.fontHead)))
+			.andr(
+				fun(
+					not(
+						or(
+							p.word("\\tikztonodes"),
+							p.word("\\pgfextra"),
+							p.word("\\pgfuseshading"),
+							p.word("\\verb"),
+							p.word("\\the"),
+							lit("\\\\"),
+							lit("\\&")
+						)
+					)
+				)
+			)
 			.andr(p.csName);
 	}),
 
@@ -6434,7 +7570,8 @@ var grammar = {
 	//     (an argument of a macro, a built-in meaning whose arguments MacroArguments reads as those of the macros of
 	//     the user, TexMatch: an undelimited argument of TeX as it is written, after the spaces, a group with its braces,
 	//     or one token, a control sequence or a character; a } is none. Its value is TexArgument of it, which reads the
-	//     same: the contents of a group. The arguments of the commands of the language are <arg>, groups only)
+	//     same: the contents of a group. The arguments of the declarations of the font are read by it too; those of the
+	//     other commands of the language are <arg>, groups only)
 	texArgument: memo(function (): Parser<string> {
 		return Parsers.scanLiteral(function (text) {
 			var a = TikzUtil.texArgument(text, 0);
@@ -6493,31 +7630,41 @@ var grammar = {
 		);
 	}),
 
-	// <node-name> ::= t:/(?:<name-text>|\s*\.)+/ ⇒ AST.Name([t])
+	// <node-name> ::= <argument>(~/\s*/ t:<node-name-text> ⇒ AST.Name([t])) within <node-name-text>
 	//     (the whole name of a node: where a node is named (a name in parentheses, name, alias, local bounding box) and
 	//     where a reference takes the whole name (node cs, barycentric cs, above of); it may contain dots, as TikZ uses
 	//     the name unsplit: name/.code, tikz.code.tex 951; \pgfpointanchor, 5035-5040, 5127, 1042. A name with a macro
 	//     is read when the written value that holds it (a name in parentheses, a coordinate) is expanded: section 20)
 	nodeName: memo(function (): Parser<AST.Name> {
-		return regexLit(nodeNameRegex).to(function (t) {
-			return new AST.Name(List.empty.prepend(t));
-		});
+		const name = p.argument(() => nameOf(regex(/^\s*/).andr(p.nodeNameText)));
+		return withinRange(() => name, p.nodeNameText);
 	}),
 
-	// <node-ref-name> ::= t:/<name-text>/ ⇒ AST.Name([t])
-	//     (the name of the node before the anchor of a coordinate and of matrix anchor: before the first '.';
-	//     \tikz@calc@anchor#1.#2\tikz@stop, tikz.code.tex 5408; \tikz@matrix@split#1.#2, 4077)
+	// <node-name-text> ::= parts:( <name-text> | ~/\s*\./ )+ ⇒ Join(parts)
+	nodeNameText: memo(function (): Parser<string> {
+		return rep1(or(p.nameText, regex(/^\s*\./))).to((parts) => parts.mkString(""));
+	}),
+
+	// <node-ref-name> ::= <argument>(~/\s*/ t:<name-text> ⇒ AST.Name([t])) within <name-text>
+	//     (the name of the node before the anchor of a coordinate and of matrix anchor: before the first '.' outside the
+	//     groups; \tikz@calc@anchor#1.#2\tikz@stop, tikz.code.tex 5408; \tikz@matrix@split#1.#2, 4077)
 	nodeRefName: memo(function (): Parser<AST.Name> {
-		return regexLit(nameTextRegex).to(function (t) {
-			return new AST.Name(List.empty.prepend(t));
-		});
+		const name = p.argument(() => nameOf(regex(/^\s*/).andr(p.nameText)));
+		return withinRange(() => name, p.nameText);
 	}),
 
-	// <name-text> ::= ~/(?:[^\s.,:;()\[\]{}\\|$#=!"%-]|-(?![-|]|\s+\|)|\s+(?=[^\s.,:;()\[\]{}|$#=!"%-]|-(?![-|]|\s+\|)))+/
+	// <name-text> ::= parts:( <tip-name-group>
+	//                       | ~/(?:[^\s.,:;()\[\]{}\\|$#=!"%-]|-(?![-|]|\s+\|)|\s+(?=[^\s.,:;()\[\]}|$#=!"%-]|-(?![-|]|\s+\|)))+/ )+
+	//                       ⇒ Join(parts)
 	//     (a name ends before the '-' '|' of a coordinate, spaces between them too, and before '--'; another '-' is a
-	//     character of the name, spaces around it too)
+	//     character of the name, spaces around it too; a group in a name is characters of the name)
 	nameText: memo(function (): Parser<string> {
-		return regex(nameTextRegex);
+		return rep1(
+			or(
+				p.tipNameGroup,
+				regex(/^(?:[^\s.,:;()\[\]{}\\|$#=!"%-]|-(?![-|]|\s+\|)|\s+(?=[^\s.,:;()\[\]}|$#=!"%-]|-(?![-|]|\s+\|)))+/)
+			)
+		).to((parts) => parts.mkString(""));
 	}),
 
 	// <direction-name> ::= a:( w'north' | w'south' ) b:( w'east' | w'west' ) ⇒ a + " " + b
@@ -6570,13 +7717,6 @@ function semicolonEnd(source: string, offset: number, limit: number): number {
 	}
 	return limit;
 }
-
-// <name-text>
-var nameTextSource = /(?:[^\s.,:;()\[\]{}\\|$#=!"%-]|-(?![-|]|\s+\|)|\s+(?=[^\s.,:;()\[\]{}|$#=!"%-]|-(?![-|]|\s+\|)))+/
-	.source;
-var nameTextRegex = new RegExp("^" + nameTextSource);
-// <node-name>: the parts of <name-text> and the dots between them
-var nodeNameRegex = new RegExp("^(?:(?:" + nameTextSource + ")|\\s*\\.)+");
 
 /** The rules of the TikZ grammar, as the properties of the parser object. */
 type TikzGrammar = typeof grammar;
@@ -6731,6 +7871,28 @@ function mathCommandWords(n: number): Parser<string> {
 	return regexLit(new RegExp("^\\\\(" + names.join("|") + ")(?![A-Za-z])"));
 }
 
+// the declarations that select the font, or an axis of it, and the numbers of their arguments: the one list of their
+// names (<font-head>, GRAMMAR_WORDS, the commands of the text mode)
+const fontArguments = new Map<string, 0 | 1 | 2 | 4>([
+	["fontencoding", 1],
+	["fontfamily", 1],
+	["fontseries", 1],
+	["fontshape", 1],
+	["fontsize", 2],
+	["selectfont", 0],
+	["usefont", 4]
+]);
+
+/** The names of the declarations that select the font, or an axis of it. */
+export const selectionCommands = Array.from(fontArguments.keys());
+
+/** FontArity(cmd): the number of the arguments of the declaration of the font cmd (\fontsize); the others have none. */
+/** @spec FontArity */
+export function fontArity(cmd: string): 0 | 1 | 2 | 4 {
+	/** @branch FontArity[run] */
+	return fontArguments.get(cmd.slice(1)) ?? 0;
+}
+
 // the TikZ commands of the math and of the text mode (section 2), with their rules
 /**
  * <stmt-word>: the words that begin a statement of <stmt> (the commands of the alternatives and of <path-head>, and
@@ -6745,6 +7907,7 @@ function mathCommandWords(n: number): Parser<string> {
  */
 export const GRAMMAR_WORDS: ReadonlySet<string> = new Set(
 	[
+		...selectionCommands,
 		"HUGE",
 		"Huge",
 		"LARGE",
@@ -6759,6 +7922,7 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = new Set(
 		"bfseries",
 		"breakforeach",
 		"calendar",
+		"chainin",
 		"clip",
 		"colorlet",
 		"coordinate",
@@ -6791,11 +7955,13 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = new Set(
 		"p",
 		"path",
 		"pattern",
+		"pgfdeclarefading",
 		"pgfdeclarelayer",
 		"pgfextra",
 		"pgfkeys",
 		"pgfkeysalso",
 		"pgfmathparse",
+		"pgfmathprintnumberto",
 		"pgfmathsetlengthmacro",
 		"pgfmathsetmacro",
 		"pgfmathsetseed",
@@ -6803,6 +7969,7 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = new Set(
 		"pgfresetboundingbox",
 		"pgfset",
 		"pgfsetlayers",
+		"pgfuseshading",
 		"pic",
 		"relax",
 		"rm",
@@ -6816,8 +7983,14 @@ export const GRAMMAR_WORDS: ReadonlySet<string> = new Set(
 		"shadedraw",
 		"slshape",
 		"small",
+		"spy",
+		"the",
+		"tikz",
 		"tikzdeclarepattern",
 		"tikzfading",
+		"tikzgraphforeachcolorednode",
+		"tikzgraphsset",
+		"tikzmath",
 		"tikzset",
 		"tikzstyle",
 		"tikztonodes",
@@ -6844,9 +8017,9 @@ defineBooleanRule(p.boolValue);
 export const STATEMENT_WORDS = new RegExp(
 	"^\\\\(" +
 		definitionNames.join("|") +
-		"|scoped|foreach|breakforeach|calendar|begin|end|else|fi|tikzset|tikzstyle|pgfkeysalso|pgfkeys|pgfset|ifnum|ifdim|ifodd|pgfmathparse|pgfmathsetmacro|pgfmathsetlengthmacro|pgfmathtruncatemacro|" +
+		"|scoped|foreach|breakforeach|calendar|begin|end|else|fi|tikzset|tikzstyle|pgfkeysalso|pgfkeys|pgfset|tikzgraphsset|ifnum|ifdim|ifodd|pgfmathparse|pgfmathsetmacro|pgfmathsetlengthmacro|pgfmathtruncatemacro|pgfmathprintnumberto|" +
 		Object.keys(mathCommandRules()).join("|") +
-		"|colorlet|definecolor|pgfmathsetseed|usetikzlibrary|usepgflibrary|usegdlibrary|tikzfading|tikzdeclarepattern|datavisualization|pgfresetboundingbox|pgfdeclarelayer|pgfsetlayers|arrow|arrowreversed|makeatletter|makeatother|relax|path|draw|fill|filldraw|shade|shadedraw|pattern|clip|useasboundingbox|node|coordinate|matrix|pic|graph)(?![A-Za-z])"
+		"|colorlet|definecolor|pgfmathsetseed|tikzmath|tikz|tikzgraphforeachcolorednode|usetikzlibrary|usepgflibrary|usegdlibrary|tikzfading|pgfdeclarefading|tikzdeclarepattern|datavisualization|pgfresetboundingbox|pgfdeclarelayer|pgfsetlayers|arrow|arrowreversed|spy|makeatletter|makeatother|relax|path|draw|fill|filldraw|shade|shadedraw|pattern|clip|useasboundingbox|node|coordinate|matrix|pic|chainin|graph)(?![A-Za-z])"
 );
 
 /**
@@ -6861,6 +8034,7 @@ export const commandRules: Readonly<Record<string, () => Parser<TextTikzCommand>
 	usetikzlibrary: () => p.usetikzlibrary(),
 	pgfkeys: () => p.pgfkeys(),
 	pgfset: () => p.pgfset(),
+	tikzgraphsset: () => p.tikzgraphsset(),
 	usepgflibrary: () => p.usepgflibrary(),
 	usegdlibrary: () => p.usegdlibrary(),
 	pgfdeclarelayer: () => p.pgfdeclarelayer(),
@@ -6868,12 +8042,15 @@ export const commandRules: Readonly<Record<string, () => Parser<TextTikzCommand>
 	colorlet: () => p.colorlet(),
 	definecolor: () => p.definecolor(),
 	pgfmathsetseed: () => p.pgfmathsetseed(),
+	tikzmath: () => p.tikzmath(),
 	tikzfading: () => p.tikzfading(),
+	pgfdeclarefading: () => p.pgfdeclarefading(),
 	tikzdeclarepattern: () => p.tikzdeclarepattern(),
 	pgfmathparse: () => p.pgfmathparse(),
 	pgfmathsetmacro: () => p.pgfmathsetmacro(),
 	pgfmathsetlengthmacro: () => p.pgfmathsetlengthmacro(),
 	pgfmathtruncatemacro: () => p.pgfmathtruncatemacro(),
+	pgfmathprintnumberto: () => p.pgfmathprintnumberto(),
 	...mathCommandRules()
 };
 export const tikzCommands = Object.keys(commandRules);
@@ -6998,6 +8175,8 @@ export const KeyRules = {
 	align: oneOf("flush left", "flush right", "flush center", "left", "right", "center", "justify", "none"),
 	auto: oneOf("left", "right", "false"),
 	textAlign: oneOf("left", "right", "center"),
+	// (the side of the arrow of a state of automata: tikzlibraryautomata.code.tex 69-83)
+	arrowSide: oneOf("above", "below", "left", "right"),
 	// <text-value>(<macro-name>) | ε ⇒ AST.Text("") (the name of a macro itself, not expanded, or empty, which names
 	// no macro: ampersand replacement, which accepts \& and empty only, section 38, issue-ampersand-replacement; the
 	// numbers of the characters of text effects, tikzlibrarydecorations.text.code.tex 97-108)
@@ -7044,7 +8223,8 @@ function gdRules() {
 		"length": req(p.xFull),
 		"direction": req(p.growValue),
 		"coordinate": req(p.coordValue),
-		"canvas coordinate": req(p.coordValue)
+		"canvas coordinate": req(p.coordValue),
+		"anchor": req(p.anchorPlaceValue)
 	} satisfies {[K in GdType | "algorithm"]: KeyValueSpec};
 }
 
@@ -7318,7 +8498,11 @@ function makeKeyValueTable() {
 				"left color",
 				"right color",
 				"inner color",
-				"outer color"
+				"outer color",
+				"lower left",
+				"lower right",
+				"upper left",
+				"upper right"
 			],
 			p.colorExpr
 		),
@@ -7348,7 +8532,10 @@ function makeKeyValueTable() {
 		// item of callout relative pointer: tikzlibraryshapes.callouts.code.tex 12-28)
 		...put("/pgf/", ["callout absolute pointer"], req(p.coordValue)),
 		...tikzoption(["line cap", "cap"], KeyRules.lineCap),
-		...tikzoption(["line join", "join"], KeyRules.lineJoin),
+		...tikzoption(["line join"], KeyRules.lineJoin),
+		// (join: a word of line join, or a join of the library chains, whose default is empty:
+		// tikzlibrarychains.code.tex 54-55)
+		...tikz(["join"], emptyv(p.joinValue, "")),
 		...tikzoption(["dash pattern"], p.dashPattern),
 		...tikzoption(["dash phase"], p.xFull),
 		...tikzoption(["dash"], p.dash),
@@ -7431,6 +8618,7 @@ function makeKeyValueTable() {
 		...tikzoption(["step"], p.coordOrXFull),
 		...tikz(["bend left", "bend right"], emptyv(p.xFull, "")), // (tikzlibrarytopaths.code.tex 30)
 		...tikz(["name", "local bounding box", "alias"], req(p.nodeName)),
+		...tikz(["new set", "set"], req(p.nodeName)), // (tikzlibrarygraphs.code.tex 81-91)
 		...tikzoption(
 			[
 				"above of",
@@ -7488,6 +8676,8 @@ function makeKeyValueTable() {
 		...tikzoption(["shape"], tableName),
 		...tikzoption(["anchor"], p.anchorPlaceValue),
 		...tikzoption(["growth parent anchor"], p.anchorPlaceValue),
+		// (the anchors of the parent and the child of a tree: \tikzoption, tikz.code.tex 1373-1374)
+		...tikzoption(["parent anchor", "child anchor"], p.anchorPlaceValue),
 		...tikz(["align"], req(KeyRules.align)),
 		// (the template of \halign of TikZ, which TikZJax does not read: its text is kept as it is written)
 		...tikz(["node halign header"], req(KeyRules.raw)),
@@ -7516,6 +8706,12 @@ function makeKeyValueTable() {
 		...tikz(["on grid", "sloped", "allow upside down"], optv(p.boolValue, "true")), // (.is if; tikz.code.tex 1096-1097)
 		...tikz(["behind path", "in front of path"], none),
 		...tikz(["on background layer"], optv(keys)),
+		// (spy: tikzlibraryspy.code.tex 40-63)
+		...tikz(["spy scope"], optv(keys)),
+		...tikz(["lens"], req(keys)),
+		...tikz(["spy connection path"], req(stmtsText)),
+		// (views: tikzlibraryviews.code.tex 13-42; Views.ts)
+		...tikz(["meet", "slice"], req(p.viewBoxValue)),
 		// -- the keys of graph drawing (GraphDrawingKeys), each a key of /graph drawing/ and of /tikz/graphs/; those of
 		// /tikz/ are made after all the other rows (gdTikz)
 		...gdRows(gd),
@@ -7540,8 +8736,22 @@ function makeKeyValueTable() {
 		...tikzoption(["level distance", "token distance", "sibling distance", "tokens"], p.xFull),
 		...tikz(["sibling angle"], angles(req(p.xFull))),
 		...tikzoption(["grow", "grow'"], p.growValue),
+		...tikzoption(["clockwise from", "counterclockwise from"], p.xFull),
+		...tikzoption(["grow via three points"], p.threePointsValue),
 		...tikz(["grow cyclic", "children are tokens"], none),
 		...tikz(["missing"], optv(p.boolValue, "true")), // (.is if: tikz.code.tex 1364-1365)
+		// (the items of colored tokens are keys of the tokens, and those of structured tokens their texts, the items of a
+		// list of \foreach: tikzlibrarypetri.code.tex 55-63)
+		...tikzoption(["colored tokens"], keys),
+		...tikzoption(["structured tokens"], p.byValue),
+		// -- automata (tikzlibraryautomata.code.tex 54-61)
+		...tikzoption(["initial text", "accepting text"], p.texText),
+		...tikzoption(["initial where", "accepting where"], KeyRules.arrowSide),
+		...tikzoption(["initial distance", "accepting distance"], p.xFull),
+		// -- chains (the defaults of start chain, continue chain and on chain are empty: tikzlibrarychains.code.tex 14, 35,
+		// 114)
+		...tikz(["start chain", "continue chain", "on chain"], emptyv(p.chainSpec, "")),
+		...tikz(["chain default direction", "start branch", "continue branch"], req(p.chainSpec)),
 		// -- decorations and shadows
 		...tikz(["decorate"], optv(p.boolValue, "true")), // (.is if: tikzlibrarydecorations.code.tex 15)
 		// (the snakes, the old form of the decorations: \tikzoption{snake}[], whose empty value turns the snake on, and the
@@ -7568,9 +8778,42 @@ function makeKeyValueTable() {
 		...put("/pgf/", ["trig format"], req(KeyRules.trigFormat)),
 		// (.is if, pgfmathfunctions.code.tex 119-137: the expressions of TikZJax read no spaces, so it does nothing)
 		...put("/pgf/declare function/", ["ignore spaces"], optv(p.boolValue, "true")),
+		// (the number format of \pgfmathprintnumber: pgfmathfloat.code.tex 973-1088; the defaults of std and of sci
+		// precision are empty, an empty frac denom is none, and relative (relative*) and sci generic need a value)
+		...put("/pgf/number format/", ["fixed", "sci", "fixed relative", "int detect", "int trunc", "frac"], none),
+		...put("/pgf/number format/", ["std"], emptyv(p.stdBounds, "")),
+		...put("/pgf/number format/", ["relative*"], valueRequired(p.xFull)),
+		...put("/pgf/number format/", ["precision"], req(p.xFull)),
+		...put("/pgf/number format/", ["sci precision"], emptyv(p.xFull, "")),
+		...put(
+			"/pgf/number format/",
+			[
+				"fixed zerofill",
+				"sci zerofill",
+				"1000 sep in fractionals",
+				"skip 0.",
+				"showpos",
+				"assume math mode",
+				"retain unit mantissa",
+				"frac whole"
+			],
+			optv(p.boolValue, "true")
+		), // (.is if)
+		...put(
+			"/pgf/number format/",
+			["set decimal separator", "set thousands separator", "@dec sep mark", "@sci exponent mark", "frac TeX"],
+			req(p.texText)
+		),
+		...put("/pgf/number format/", ["min exponent for 1000 sep", "frac shift"], req(p.xFull)),
+		...put("/pgf/number format/", ["frac denom"], req(p.xFullOrEmpty)),
+		...put("/pgf/number format/", ["sci 10e", "sci 10^e", "sci e", "sci E", "sci subscript", "sci superscript"], none),
+		...put("/pgf/number format/", ["sci generic"], valueRequired(p.texText)),
+		...put("/pgf/number format/sci generic/", ["mantissa sep", "exponent"], req(p.texText)),
 		...put("/pgf/", ["decoration"], req(keys)),
 		...put("/pgf/", ["stroke", "draw", "fill", "clip", "discard", "use as bounding box"], none),
 		...tikz(["shadow scale", "shadow xshift", "shadow yshift"], req(p.xFull)),
+		// (the codes of the shadows: tikzlibraryshadows.code.tex 22-30, 104-145; Shadows.ts)
+		...tikz(["general shadow", "copy shadow", "double copy shadow"], optv(keys)),
 		// -- matrices
 		...tikz(["matrix"], optv(p.boolValue, "true")), // (tikz.code.tex 1460)
 		...tikzoption(["row sep", "column sep"], KeyRules.spacing),
@@ -7597,11 +8840,21 @@ function makeKeyValueTable() {
 		...tikz(["matrix of nodes"], none),
 		...tikz(["nodes in empty cells"], optv(p.boolValue, "true")),
 		...tikz(["left delimiter", "right delimiter", "above delimiter", "below delimiter"], req(p.texText)),
+		// -- the turtle (tikzlibraryturtle.code.tex 13-81: the keys under /tikz/turtle/; the default 90 of left and right
+		// is the angle of TikZJax, which the effect gives for no value; fd, bk, lt, rt and how are built in)
+		...tikz(["turtle"], req(keys)),
+		...tikz(["turtle/home"], none),
+		...tikz(["turtle/forward", "turtle/back"], optv(p.xFull, "\\pgfkeysvalueof{/tikz/turtle/distance}")),
+		...tikz(["turtle/left", "turtle/right"], optv(p.xFull)),
+		...tikz(["turtle/distance"], req(p.xFull)),
 		// -- pics
 		...tikz(["pic text"], req(p.texText)),
 		...tikz(["pic text options"], req(keys)),
 		...tikz(["pic actions"], none),
 		...tikz(["angle radius", "angle eccentricity"], req(p.xFull)),
+		// -- the nets of paper (tikzlibraryfolding.code.tex 18, 314-405: the codes of the faces kept as written)
+		...tikzoption(["folding line length"], p.xFull),
+		...tikzoption(FOLDING_FACE_NAMES, stmtsText),
 		// -- the background of a picture (tikzlibrarybackgrounds.code.tex 40-50, 65-70)
 		...tikz(
 			[
@@ -7685,6 +8938,8 @@ function makeKeyValueTable() {
 		// 341-346 of pgfmoduleanimations.code.tex; ease, ease in and ease out the default 0.5) and the events of begin
 		// on and end on (pgfmoduleanimations.code.tex 506-531)
 		...tikz(["animate"], req(keys)),
+		...tikz(["make snapshot of", "make snapshot after"], req(p.timeValueOrEmpty)),
+		...tikz(["make snapshot if necessary"], optv(p.timeValue, "0s")),
 		...put("/tikz/animate/", ["scope", "sync"], req(keys)),
 		...put("/tikz/animate/", ["base"], emptyv(keys)),
 		...put("/tikz/animate/", ["entry"], none),
@@ -7696,7 +8951,9 @@ function makeKeyValueTable() {
 		...put("/tikz/animate/", ["time", "resume"], req(p.animTime)),
 		...put("/tikz/animate/", ["fork"], optv(p.animTime, "0later")),
 		...put("/tikz/animate/options/", ["name"], req(tableName)),
-		...put("/tikz/animate/options/", ["begin snapshot", "arrows", "shorten >", "shorten <"], passedOn),
+		...put("/tikz/animate/options/", ["begin snapshot"], req(p.timeValue)),
+		...put("/tikz/animate/options/", ["arrows"], req(p.texText)),
+		...put("/tikz/animate/options/", ["shorten >", "shorten <"], req(p.xFull)),
 		...put("/tikz/animate/options/", ["along"], req(p.animAlong)),
 		...put("/tikz/animate/options/", ["entry control", "exit control"], req(p.animControl)),
 		...put("/tikz/animate/options/", ["forever", "freeze", "stay", "jump"], none),
@@ -7726,11 +8983,12 @@ function makeKeyValueTable() {
 		...put("/tikz/rdf engine/", ["get scope curie", "get new resource curie"], req(macroName)),
 		...put("/tikz/rdf engine/statements/", ["subject", "predicate", "object"], req(p.rdfTerm)),
 		...put("/tikz/rdf engine/statements/", ["is a container", "has as member"], none),
-		// -- the options of \foreach (section 36; pgffor.code.tex 609-629, 670-757: var, count, evaluate and remember
-		// require a value, parse has the default false, expand list the default true)
+		// -- the options of \foreach (section 36; pgffor.code.tex 609-629, 670-757: var, count, evaluate, assign, evaluate
+		// once, assign once and remember require a value, parse has the default false, expand list the default true)
 		...put("/pgf/foreach/", ["var"], valueRequired(p.varValue)),
 		...put("/pgf/foreach/", ["count"], valueRequired(p.countValue)),
-		...put("/pgf/foreach/", ["evaluate"], valueRequired(p.evaluateValue)),
+		...put("/pgf/foreach/", ["evaluate", "evaluate once"], valueRequired(p.evaluateValue)),
+		...put("/pgf/foreach/", ["assign", "assign once"], valueRequired(p.assignValue)),
 		...put("/pgf/foreach/", ["remember"], valueRequired(p.rememberValue)),
 		...put("/pgf/foreach/", ["parse"], optv(p.boolValue, "false")),
 		...put("/pgf/foreach/", ["expand list"], optv(p.boolValue, "true")),
@@ -7785,13 +9043,115 @@ function makeKeyValueTable() {
 		...put("/pgf/decoration/", ["mark connection node"], req(p.nodeNameOrEmpty)),
 		...put("/pgf/decoration/", ["transform"], req(keys)),
 		// -- the keys of the graphs
-		// (tikzlibrarygraphs.code.tex 2167, 2108, 2157)
-		...put("/tikz/graphs/", ["grow right sep"], optv(p.xFull, "1em")),
-		...put("/tikz/graphs/", ["grow right", "branch down"], optv(p.xFull, "1")),
+		// (the directions and the strategies of the placement, tikzlibrarygraphs.code.tex 2060-2400)
+		...put(
+			"/tikz/graphs/",
+			["grow right", "grow left", "grow up", "grow down", "branch right", "branch left", "branch up", "branch down"],
+			optv(p.xFull, "1")
+		),
+		...put(
+			"/tikz/graphs/",
+			[
+				"grow right sep",
+				"grow left sep",
+				"grow up sep",
+				"grow down sep",
+				"branch right sep",
+				"branch left sep",
+				"branch up sep",
+				"branch down sep"
+			],
+			optv(p.xFull, "1em")
+		),
+		...put("/tikz/graphs/", ["Cartesian placement", "circular placement", "grid placement", "no placement"], none),
+		...put("/tikz/graphs/", ["clockwise", "counterclockwise"], optv(p.xFull, "\\tikzgraphVnum")),
+		...put("/tikz/graphs/", ["chain shift", "group shift"], req(p.coordValue)),
+		...put("/tikz/graphs/", ["chain polar shift", "group polar shift"], req(p.polarShift)),
+		...put("/tikz/graphs/", ["radius", "phase", "wrap after", "x", "y"], req(p.xFull)),
+		...put("/tikz/graphs/", ["V", "W"], req(p.feListItems)),
+		...put("/tikz/graphs/", ["declare"], req(p.graphDeclaration)),
+		...put("/tikz/graphs/", ["quick"], optv(p.boolValue, "true")), // (.is if: 2480)
+		...put(
+			"/tikz/graphs/placement/",
+			["width", "depth", "local width", "local depth", "element count", "chain count", "level"],
+			req(p.xFull)
+		),
 		...put("/tikz/graphs/", ["use existing nodes"], optv(p.boolValue, "true")), // (.is if: tikzlibrarygraphs.code.tex 77)
-		...put("/tikz/graphs/", ["simple"], none),
+		...put("/tikz/graphs/", ["simple", "multi"], none),
+		// (the edges: tikzlibrarygraphs.code.tex 21-70, 1223-1281, 1515-1526)
+		...put("/tikz/graphs/", ["new ->", "new --", "new <-", "new <->", "new -!-"], req(p.newEdge)),
+		...put("/tikz/graphs/", ["default edge kind"], req(textRule(p.graphEdgeKind))),
+		...put("/tikz/graphs/", ["default edge operator"], req(keys)),
+		...put("/tikz/graphs/", ["left anchor", "right anchor"], req(p.anchorPlaceOrEmpty)),
+		...put("/tikz/graphs/", ["source edge style", "target edge style"], req(keys)),
+		...put("/tikz/graphs/", ["source edge node", "target edge node"], req(labels)),
+		...put("/tikz/graphs/", ["source edge clear", "target edge clear"], none),
+		...put(
+			"/tikz/graphs/",
+			["put node text on incoming edges", "put node text on outgoing edges"],
+			optv(KeyRules.raw, "")
+		),
+		// (the color classes and the operators: tikzlibrarygraphs.code.tex 176, 1402-1431, 1629-1998)
+		...put("/tikz/graphs/", ["color class"], req(tableName)),
+		...put(
+			"/tikz/graphs/",
+			[
+				"source",
+				"source'",
+				"source''",
+				"target",
+				"target'",
+				"all",
+				"not source",
+				"not source'",
+				"not source''",
+				"not target",
+				"not target'",
+				"not all",
+				"!source",
+				"!source'",
+				"!source''",
+				"!target",
+				"!target'",
+				"!all",
+				"no edges"
+			],
+			none
+		),
+		...put(
+			"/tikz/graphs/",
+			[
+				"recolor source by",
+				"recolor source' by",
+				"recolor source'' by",
+				"recolor target by",
+				"recolor target' by",
+				"recolor all by"
+			],
+			req(tableName)
+		),
+		...put(
+			"/tikz/graphs/",
+			["matching and star", "matching", "complete bipartite", "induced complete bipartite"],
+			optv(p.classPair, "{target'}{source'}")
+		),
+		...put(
+			"/tikz/graphs/",
+			["clique", "induced independent set", "path", "induced path", "cycle", "induced cycle", "grid"],
+			optv(tableName, "all")
+		),
+		...put("/tikz/graphs/", ["butterfly"], optv(keys, "")),
+		...put("/tikz/graphs/butterfly/", ["level"], req(p.xFull)),
+		...put("/tikz/graphs/butterfly/", ["from", "to"], req(tableName)),
+		...put("/tikz/graphs/", ["operator"], req(stmtsText)),
 		...put("/tikz/graphs/", ["nodes", "edges"], req(keys)),
 		...put("/tikz/graphs/", ["edge node"], req(labels)),
+		// (the names and the texts of the nodes: tikzlibrarygraphs.code.tex 1265-1267, 1283-1292, 1310-1315, 1387-1404)
+		...put("/tikz/graphs/", ["name", "name separator", "number nodes sep"], req(p.nodeNameOrEmpty)),
+		...put("/tikz/graphs/", ["fresh nodes", "trie"], optv(p.boolValue, "true")), // (.is if: 1267, 1284)
+		...put("/tikz/graphs/", ["number nodes"], optv(p.xFull, "1")),
+		...put("/tikz/graphs/", ["typeset", "as"], req(p.texText)),
+		...put("/tikz/graphs/", ["empty nodes", "math nodes"], none),
 		// -- the keys of name intersections
 		...put("/tikz/intersection/", ["of"], req(p.ofPair)),
 		...put("/tikz/intersection/", ["by"], req(p.byValue)),

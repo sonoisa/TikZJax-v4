@@ -20,6 +20,16 @@ import {trimmed} from "../../fp/Parsers.js";
 import type {SourceSpan} from "../../fp/Parsers.js";
 import {TikzConstants} from "./TikzConstants.js";
 
+/** The spaces of the lines of MathJax (LineMetrics), in pt. */
+export type LineMetrics = {
+	readonly minHeight: number;
+	readonly minDepth: number;
+	readonly leading: number;
+	readonly baselineSkip: number;
+	readonly strutHeight: number;
+	readonly strutDepth: number;
+};
+
 /** A token of TeX of a text, with its place in it. */
 type TexTok = {kind: string; text: string; start: number; end: number};
 
@@ -27,23 +37,41 @@ declare const userTextBrand: unique symbol;
 
 /**
  * TeX code that comes from the input: what the parser keeps as written, a part of it, what the expansion of it gives
- * (the values of the macros, MacroBody, ExpandTokens; a built-in meaning expands to the text of its value), the value
- * of a key. The readers of TikZ code (Code of Env) take this or a constant (⟪c⟫ of the specification, a constant
- * text), so that a string that TikZJax builds at run time and reads again is a type error.
+ * (the values of the macros, MacroBody, ExpandTokens; a built-in meaning expands to the text of its value), the values
+ * that a ... of \foreach stands for (DotsText), the value of a key. The readers of TikZ code (Code of Env) take this or
+ * a constant (⟪c⟫ of the specification, a constant text), so that a string that TikZJax builds at run time and reads
+ * again is a type error.
  */
 export type UserText = string & {readonly [userTextBrand]: true};
 
 /** A point whose coordinates a text or an AST is made of (the Point of Geometry, read only). */
 export type PointValue = {readonly x: number; readonly y: number};
 
-/** A text of the type T kept by a procedure that takes a part of it or changes its spaces: text from the input stays so. */
-export type SameText<T extends string> = T extends UserText ? UserText : string;
+declare const nameTextBrand: unique symbol;
+
+/**
+ * A name (Name of the specification: the name of a node, a path or an anchor, and its parts): what the rule of a name
+ * read from the input, a constant, or a name made of these and of numbers (the makers NameText). It is a key of the
+ * tables of the names, no TikZ code, and the one string that the conversion of a computed value (writeMade) takes for
+ * a name, so that a string built at run time reaches neither.
+ */
+export type NameText = string & {readonly [nameTextBrand]: true};
+
+/** A name, or a constant (a string literal) where a name is taken. */
+export type NameCode<S extends string> = NameText | Constant<S>;
+
+/**
+ * A text of the type T kept by a procedure that takes a part of it or changes its spaces: text from the input stays so,
+ * and so does a name.
+ */
+export type SameText<T extends string> = T extends UserText ? UserText : T extends NameText ? NameText : string;
 
 /**
  * The makers of UserText. Text from the input is made only by the parser (the text as written) and by the procedures
  * of the expansion that the specification names (ExpandTokens, ReadWholeMacro, MacroArguments and the emit of a
- * meaning: Macros.ts; ExpandStatement) and by CodeValue (the text of a computed value given to a code of the user:
- * Keys.ts); test/tikz-design.mjs checks that UserText.of is named nowhere else. A value that TikZJax
+ * meaning: Macros.ts; ExpandStatement), by DotsText (a value that a ... of \foreach stands for: Values.ts) and by
+ * CodeValue (the text of a computed value given to a code that the state holds, as a code of the user or the key list of
+ * sci generic: Keys.ts); test/tikz-design.mjs checks that UserText.of is named nowhere else. A value that TikZJax
  * computes (a number, a point, a name made of parts) is no text of the input: it is passed as the AST of its value
  * (⟪c⟫), and its text (MadeText) only by an expansion.
  */
@@ -62,6 +90,39 @@ export const UserText = {
 	}
 };
 
+/** The makers of NameText, each of what the names are made of. */
+export const NameText = {
+	/** The text t of the input, as a name (what the rule of a name read). */
+	input: function (t: UserText): NameText {
+		return t as string as NameText;
+	},
+
+	/** A name that TikZJax decides: a constant (a string literal), or a name as it is. */
+	constant: function <S extends string>(s: NameCode<S>): NameText {
+		return s as string as NameText;
+	},
+
+	/** The name made of the parts, one after the other. */
+	join: function (...parts: readonly NameText[]): NameText {
+		return parts.join("") as NameText;
+	},
+
+	/** The number n in a name (Num). */
+	number: function (n: number): NameText {
+		return TikzUtil.num(n) as NameText;
+	},
+
+	/** The name n without the prefix p at its start, if it has it, and then without the suffix s at its end, if it has it. */
+	unaffixed: function (n: NameText, p: NameText, s: NameText): NameText {
+		var m = n.startsWith(p) ? n.slice(p.length) : n;
+		return (m.endsWith(s) ? m.slice(0, m.length - s.length) : m) as NameText;
+	}
+};
+
+/**
+ * The mark of MadeText, whose values one conversion makes (writeMade).
+ * @madeIn src/output/tikz/MadeText.ts writeMade
+ */
 declare const madeTextBrand: unique symbol;
 
 /**
@@ -71,21 +132,10 @@ declare const madeTextBrand: unique symbol;
  * text of \the of a register. So it becomes a part of a UserText only in the procedures of the expansion (ExpandTokens
  * and ReadWholeMacro: Macros.ts; ExpandStatement: Statements.ts; not exported or saying why: test/tikz-design.mjs,
  * EXPANSION_STEPS) and in CodeValue (Keys.ts, not exported), which makes the text of a computed value the argument of a
- * code of the user, as TikZ's .expanded gives the expanded text; no reader of TikZ code takes it, and MacroBody takes no
- * argument of it.
+ * code that the state holds (a code of the user, as TikZ's .expanded gives the expanded text, or the key list of sci
+ * generic, which takes the parts of a number); no reader of TikZ code takes it, and MacroBody takes no argument of it. One conversion makes it, from the values of its kinds (writeMade of src/output/tikz/MadeText.ts).
  */
 export type MadeText = string & {readonly [madeTextBrand]: true};
-
-/**
- * The makers of MadeText: the procedures that write a value as TikZ writes it (Macros.ts: ValueText, PointText,
- * PgfmathText, DotsText, EndText, Made); test/tikz-design.mjs checks that MadeText.of is named nowhere else.
- */
-export const MadeText = {
-	/** The text s that TikZ writes for a value that TikZJax computed. */
-	of: function (s: string): MadeText {
-		return s as MadeText;
-	}
-};
 
 /**
  * An angle of TikZJax itself, x degrees (x° of the specification, section 23): an initial value, a default and an
@@ -124,10 +174,99 @@ export type ParameterTextItem = {kind: "param"; param: number} | {kind: "group"}
 type CamelCase<S extends string> = S extends `${infer A} ${infer B}` ? `${A}${Capitalize<CamelCase<B>>}` : S;
 
 /**
- * TableItem(N): the item of a table of values by names (Λ.gd, Λ.shapeKeys; section 22 of the specification) of the key
- * of the name N: the name in camel case, a final ' as prime (level distance is levelDistance, grow' is growPrime).
+ * TableItem(N): the item of a table of values by names (Λ.gd, Λ.shapeKeys, Λ.foldingFaces; section 22 of the
+ * specification) of the key of the name N: the name in camel case, a final ' as prime (level distance is levelDistance,
+ * grow' is growPrime, face 1 is face1).
  */
 export type TableItem<N extends string> = CamelCase<N extends `${infer A}'` ? `${A} prime` : N>;
+
+/**
+ * How a piece of TeX code ends, for JoinTeX: with a control word (a \ and letters, the \ not the second character of a
+ * control symbol), with a run of \ (odd: the next \ or letters continue it), or otherwise.
+ */
+type TeXTail = {readonly kind: "plain"} | {readonly kind: "slash"; readonly odd: boolean} | {readonly kind: "word"};
+
+const PLAIN: TeXTail = {kind: "plain"};
+const isLetter = (ch: string): boolean => /^[a-zA-Z]$/.test(ch);
+
+/** The tail of the code before followed by s: only the letters and \ at the end of s are looked at. */
+function tailAfter(before: TeXTail, s: string): TeXTail {
+	var i = s.length;
+	while (i > 0 && isLetter(s.charAt(i - 1))) i--;
+	var j = i;
+	while (j > 0 && s.charAt(j - 1) === "\\") j--;
+	var letters = s.length - i,
+		slashes = i - j;
+	if (j === 0 && slashes === 0) {
+		// (s is letters only, or empty: the letters continue a control word, or follow an odd run of \)
+		return letters === 0
+			? before
+			: before.kind === "word" || (before.kind === "slash" && before.odd)
+				? {kind: "word"}
+				: PLAIN;
+	}
+	// (the run of \ before the letters, with that of the code before when it reaches the start of s)
+	var odd = (slashes + (j === 0 && before.kind === "slash" && before.odd ? 1 : 0)) % 2 === 1;
+	return letters > 0 ? (odd ? {kind: "word"} : PLAIN) : slashes > 0 ? {kind: "slash", odd: odd} : PLAIN;
+}
+
+/** Whether a piece of code with the tail t and the piece b need a space between them (JoinTeX). */
+function needsTeXSpace(t: TeXTail, b: string): boolean {
+	return t.kind === "word" && isLetter(b.charAt(0));
+}
+
+/**
+ * A text of TeX code built by pieces (the output of ExpandTokens, of MacroBody): it keeps the pieces and how the code
+ * ends, so that each piece added is looked at alone, and the text is made once at the end. append adds a piece as it
+ * is; join adds it as JoinTeX does (a space before it when the code ends with a control word and it starts with a letter).
+ */
+export class TeXBuilder {
+	private pieces: string[] = [];
+	private tail: TeXTail = PLAIN;
+	private size = 0;
+
+	/** The length of the text built so far. */
+	get length(): number {
+		return this.size;
+	}
+
+	/** s added as it is. */
+	append(s: string): void {
+		if (s === "") return;
+		this.pieces.push(s);
+		this.size += s.length;
+		this.tail = tailAfter(this.tail, s);
+	}
+
+	/** s added as JoinTeX adds it. */
+	join(s: string): void {
+		if (needsTeXSpace(this.tail, s)) this.append(" ");
+		this.append(s);
+	}
+
+	/**
+	 * The match of pattern at the end of the text built (a number that multiplies a length after it: the coefficient of
+	 * ExpandTokens), with the text cut where keep says; null, with the text as it is, when it does not match.
+	 */
+	cutEnd(pattern: RegExp, keep: (m: RegExpExecArray) => number): RegExpExecArray | null {
+		var text = this.finish();
+		var m = pattern.exec(text);
+		if (m !== null) {
+			this.pieces = [];
+			this.size = 0;
+			this.tail = PLAIN;
+			this.append(text.substring(0, keep(m)));
+		}
+		return m;
+	}
+
+	/** The text built. */
+	finish(): string {
+		var text = this.pieces.join("");
+		this.pieces = text === "" ? [] : [text];
+		return text;
+	}
+}
 
 export const TikzUtil = {
 	/**
@@ -228,6 +367,18 @@ export const TikzUtil = {
 		return (mantissa.includes(".") ? mantissa : mantissa + ".0") + "e" + Number(exponent);
 	},
 
+	/**
+	 * The greatest common divisor of the integers a, b ≥ 0 (a when b is 0); not a number when one is not finite (one of
+	 * the function gcd of pgfmath too large to be counted in sp, where TikZ stops too: Dimension too large), and Finite
+	 * and Num stop.
+	 */
+	gcd: function (a: number, b: number): number {
+		if (!isFinite(a) || !isFinite(b)) {
+			return NaN;
+		}
+		return b === 0 ? a : TikzUtil.gcd(b, a % b);
+	},
+
 	/** Sp(x) of the specification: the length x (pt) as the nearest whole number of sp (1/65536 pt), as TeX holds it. */
 	sp: function (x: number): number {
 		return Math.round(x * 65536);
@@ -255,6 +406,28 @@ export const TikzUtil = {
 	/** The largest of dimensions as \ifdim chooses it (compareDimensions): a later one only when it is above. */
 	maxDimension: function (first: number, ...rest: number[]): number {
 		return rest.reduce((m, x) => (TikzUtil.compareDimensions(x, m) > 0 ? x : m), first);
+	},
+
+	/**
+	 * LineMetrics(em, L): the spaces of the lines of MathJax in a font of the em given and the line leading L (the
+	 * option linebreaks.lineleading of the output: section 39, policy-line-leading): the least height and depth of a
+	 * line, the leading between two lines, the distance of the baselines of two lines whose height and depth are not
+	 * above the least ones, and the height and the depth of a strut of that distance.
+	 */
+	/** @spec LineMetrics */
+	lineMetrics: function (em: number, leading: number): LineMetrics {
+		/** @branch LineMetrics[run] */
+		var minHeight = TikzConstants.lineMinHeight * em,
+			minDepth = TikzConstants.lineMinDepth * em,
+			skip = minHeight + leading * em + minDepth;
+		return {
+			minHeight: minHeight,
+			minDepth: minDepth,
+			leading: leading * em,
+			baselineSkip: skip,
+			strutHeight: TikzConstants.strutHeight * skip,
+			strutDepth: TikzConstants.strutDepth * skip
+		};
 	},
 
 	/** The smallest of dimensions as \ifdim chooses it (compareDimensions): a later one only when it is below. */
@@ -525,7 +698,7 @@ export const TikzUtil = {
 	 * does not take its letters (JoinTeX).
 	 */
 	parameters: function (b: string, f: (k: number) => string): string {
-		var out = "",
+		var out = new TeXBuilder(),
 			put = false;
 		for (var i = 0; i < b.length; ) {
 			var ch = b.charAt(i);
@@ -537,7 +710,7 @@ export const TikzUtil = {
 				var p = TikzUtil.parameterToken(b, i);
 				end = p.end;
 				if (p.kind === "param") {
-					out = TikzUtil.joinTeX(out, f(p.k));
+					out.join(f(p.k));
 					put = true;
 					i = end;
 					continue;
@@ -547,11 +720,15 @@ export const TikzUtil = {
 				text = ch;
 				end = i + 1;
 			}
-			out = put ? TikzUtil.joinTeX(out, text) : out + text;
+			if (put) {
+				out.join(text);
+			} else {
+				out.append(text);
+			}
 			put = false;
 			i = end;
 		}
-		return out;
+		return out.finish();
 	},
 
 	/** The numbers k of the parameter tokens #k of the TeX code b, in order (Parameters; NaN for an illegal one). */
@@ -846,8 +1023,7 @@ export const TikzUtil = {
 		/** @branch JoinTeX[run] */
 		// (a control word is a \ and letters, where the \ is not the second character of a control symbol: \\b is the
 		// control symbol \\ and the letter b, so an odd count of \ before the letters)
-		var m = /(\\+)[a-zA-Z]+$/.exec(a);
-		return (m !== null && m[1].length % 2 === 1 && /^[a-zA-Z]/.test(b) ? a + " " + b : a + b) as SameText<T>;
+		return (needsTeXSpace(tailAfter(PLAIN, a), b) ? a + " " + b : a + b) as SameText<T>;
 	},
 
 	/** Spaced(s): a name with its spaces as TeX and TikZ read them: without white space at its ends, and each run one space. */
@@ -855,16 +1031,6 @@ export const TikzUtil = {
 	spaced: function <T extends string>(name: T): SameText<T> {
 		/** @branch Spaced[run] */
 		return TikzUtil.trim(name).replace(/\s+/g, " ") as SameText<T>;
-	},
-
-	/**
-	 * The TeX code as TeX writes its tokens out (\detokenize, \scantokens): a control word is followed by one space
-	 * (the spaces after it in the code are not tokens), and each run of white space is one space.
-	 */
-	texString: function (code: string): string {
-		return code.replace(/\\([A-Za-z]+)\s*|\\([^A-Za-z])|\s+/g, function (m: string, word?: string, symbol?: string) {
-			return word !== undefined ? "\\" + word + " " : symbol !== undefined ? "\\" + symbol : " ";
-		});
 	},
 
 	degToRad: function (d: number): number {

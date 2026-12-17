@@ -34,6 +34,7 @@ import {List} from "../../../../fp/List.js";
 import {Option} from "../../../../fp/Option.js";
 import {AST, isMissing} from "../../../../input/tikz/TikzNodes.js";
 import type {Rect} from "../../../../util/tikz/Geometry.js";
+import {NameText} from "../../../../util/tikz/TikzUtil.js";
 import {Env, Code} from "../../Env.js";
 import type {KeyArg} from "../../Env.js";
 import {DrawingContext} from "../../DrawingContext.js";
@@ -41,7 +42,7 @@ import {Keys} from "../../Keys.js";
 import {Anchor} from "../../NodeShapes.js";
 import {findNodeAsWritten, nodeAnchor} from "../Coordinates.js";
 import {Read, withReadValue} from "../../Read.js";
-import {layerCanvasScope, onLayer, useOptions} from "../Scopes.js";
+import {addScopeHooks, layerCanvasScope, onLayer, useOptions} from "../Scopes.js";
 import {pathOf} from "./MadePath.js";
 
 /** The fields of Λ of the library: the seps of the frame of a picture (section 26). */
@@ -114,15 +115,9 @@ Keys.define("/tikz/outer frame ysep", function (c, v) {
 // (a code of the scope that enters the background layer with the keys of the layer, and one that leaves it at the end
 // of the scope: tikzlibrarybackgrounds.code.tex 20-27)
 Keys.define("/tikz/on background layer", function (c, v) {
-	c.env.atBeginScope = c.env.atBeginScope.concat([
-		{
-			kind: "enter",
-			around: function (hc, rest) {
-				backgroundLayer(hc as DrawingContext, v, rest);
-			}
-		}
-	]);
-	c.env.atEndScope = c.env.atEndScope.concat([{kind: "leave"}]);
+	addScopeHooks(c, function (hc, rest) {
+		backgroundLayer(hc, v, rest);
+	});
 });
 
 /** BackgroundLayer(o, f): f on the background layer that on background layer starts, with the keys o of the layer. */
@@ -239,7 +234,7 @@ function backgroundFrame(context: DrawingContext): Frame {
 	/** @branch BackgroundFrame[run] */
 	if (context.backgroundFrame === undefined) {
 		/** @branch BackgroundFrame[if Γ.backgroundFrame = ⊥] */
-		var range = findNodeAsWritten(context, "current bounding box").node;
+		var range = findNodeAsWritten(context, NameText.constant("current bounding box")).node;
 		var sw = nodeAnchor(context, range, Anchor.named("south west")),
 			ne = nodeAnchor(context, range, Anchor.named("north east"));
 		var box = {x0: sw.x, y0: sw.y, x1: ne.x, y1: ne.y};

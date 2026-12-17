@@ -46,6 +46,7 @@ import type {AST, NoValue} from "../../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../../input/tikz/TikzParser.js";
 import type {KeyName, KeyRows} from "../../../input/tikz/TikzParser.js";
 import {TikzUtil, UserText} from "../../../util/tikz/TikzUtil.js";
+import {TikzConstants} from "../../../util/tikz/TikzConstants.js";
 import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {Cubic, Point, Segment, PathData} from "../../../util/tikz/Geometry.js";
 import {Colors} from "../../../util/tikz/Colors.js";
@@ -56,7 +57,7 @@ import {Keys} from "../Keys.js";
 import type {KeyArg, KeyArgOf, KeyUse} from "../Keys.js";
 import {keyText} from "../Repositories.js";
 import type {KeyText} from "../Repositories.js";
-import {currentNameText, expandTokens, inUse, readRequired} from "../Macros.js";
+import {currentNameText, expandTokens, readRequired} from "../Macros.js";
 import {Read, readAngle, withReadValue} from "../Read.js";
 import {ColorNames} from "../ColorNames.js";
 import {Shape} from "../Shapes.js";
@@ -117,7 +118,7 @@ Keys.defineUnknown("/tikz", tikzUnknown);
  * a value that is not right.
  */
 /** @spec SetArrows */
-function setArrows(context: DrawingContext, text: UserText): void {
+export function setArrows(context: DrawingContext, text: UserText): void {
 	/** @branch SetArrows[run] */
 	var env = context.env;
 	// (the written text is split at its -, and each side is expanded before it is read, as TikZ does
@@ -252,8 +253,9 @@ interface SideTip {
 /**
  * ExpandTips(items, nested): the tips of a side, each shorthand replaced by its meaning now (Λ.tipNames), with its
  * options before those of the shorthands around it, which nest (\pgf@arrow@handle@shorthand, pgfcorearrows.code.tex
- * 407-428); a name without a meaning now is no tip. The dots stay. A name in its own meaning is an error (InUse), as a
- * style that uses itself (TikZ stops: TeX capacity exceeded).
+ * 407-428); a name without a meaning now is no tip. The dots stay. Each meaning is expanded as a level of the
+ * evaluation (Nested): a name in its own meaning stops by the depth, as a style that uses itself (TikZ stops: TeX
+ * capacity exceeded).
  */
 /** @spec ExpandTips */
 function expandTips(context: DrawingContext, items: TipItem[], nested: TipKey[]): (SideTip | "dot")[] {
@@ -276,7 +278,7 @@ function expandTips(context: DrawingContext, items: TipItem[], nested: TipKey[])
 					/** @branch ExpandTips[if Λ.tipNames に n の意味 m がある] */
 					var meaning = m;
 					out = out.concat(
-						inUse(context, "arrow tip", x.name, function () {
+						context.evaluation.nested(function () {
 							return expandTips(context, meaning, x.opts.concat(nested));
 						})
 					);
@@ -525,9 +527,13 @@ tipKey("/pgf/arrow keys/fill", function (c, v) {
 
 // ======== the tips of a path
 
-/** Arrows(path): the path shortened for the tips, and the elements of the tips. */
+/** Arrows(path, markers): shorten the path and place the tips in the picture or in their marker frames. */
 /** @spec Arrows */
-export function arrows(context: DrawingContext, data: PathData): {path: PathData; tips: Shape[]} {
+export function arrows(
+	context: DrawingContext,
+	data: PathData,
+	markers = false
+): {path: PathData; tips: Shape.Paint[]; markers?: Partial<Record<"start" | "end", Shape.Paint[]>>} {
 	/** @branch Arrows[run] */
 	var env = context.env;
 	// (each side is worked on when it has tips or is shortened: \pgf@prepare@end@of@path of pgfcorepathusage.code.tex)
@@ -563,7 +569,7 @@ export function arrows(context: DrawingContext, data: PathData): {path: PathData
 			return p;
 		}, s);
 	});
-	var drawn = {start: [] as Shape[], end: [] as Shape[]};
+	var drawn = {start: [] as Shape.Paint[], end: [] as Shape.Paint[]};
 	// (the end is prepared first, then the start of the subpath as the end left it; the tips of the start are drawn
 	// first: \pgfusepath, pgfcorepathusage.code.tex 153-165)
 	var sides: ["start" | "end", TipItem[]][] = [
@@ -581,11 +587,45 @@ export function arrows(context: DrawingContext, data: PathData): {path: PathData
 			/** @branch Arrows[if |T| = 0 and Sp(s) = 0] */
 			continue;
 		}
-		drawn[side] = drawn[side].concat(
-			drawTips(context, tips.T, s + tips.length, placeSide(q, side, tips.T, tips.toLine + s))
-		);
+		// pgfmoduleanimations.code.tex 1092–1142 shortens animated contours on the tangent.
+		// A flexible tip still follows the original curve, before shortening.
+		const count = q.length;
+		const {P: end, R: reference} = endPoints(q, side);
+		const length = Geometry.len(Geometry.sub(end, reference));
+		const place =
+			markers && TikzUtil.sameDimension(length, 0)
+				? (tip: SideTipPlaced, distance: number) => {
+						const u = {x: side === "start" ? -1 : 1, y: 0};
+						return rigid(tip.s, Geometry.sub(end, Geometry.mul(distance, u)), u);
+					}
+				: placeSide(q, side, tips.T, markers ? 0 : tips.toLine + s);
+		// Two output units keep at least one coordinate distinct after rounding both endpoints.
+		if (markers && length) {
+			const reserve = 2 * 10 ** -TikzConstants.digits.length;
+			placeSide(q, side, [], Math.min(tips.toLine + s, Math.max(0, length - reserve)));
+		}
+		// Keep the command slots of coincident vertices for path interpolation.
+		if (markers && q.length < count) {
+			const p = endPoints(q, side).P;
+			while (q.length < count) q.splice(side === "start" ? 1 : q.length, 0, {op: "L", p});
+		}
+		drawn[side] = drawTips(context, tips.T, s + tips.length, place);
+		if (markers && drawn[side].length) {
+			// SVG places the marker at the shortened end. Express the actual tip there,
+			// keeping its bending and its distance from all the other tips of this side.
+			const {P, R} = endPoints(q, side);
+			const local = Geometry.inverse(
+				Geometry.compose(
+					Geometry.shift(P),
+					Geometry.rotate(Geometry.equals(P, R) ? (side === "start" ? 180 : 0) : Geometry.angle(Geometry.sub(P, R)))
+				)
+			);
+			for (const tip of drawn[side])
+				tip.path = tip.path.map((seg) => Geometry.mapSegment((p) => Geometry.apply(local, p), seg));
+		}
 	}
-	return {path: data.slice(0, lastMove).concat(q), tips: drawn.start.concat(drawn.end)};
+	const path = data.slice(0, lastMove).concat(q);
+	return markers ? {path, tips: [], markers: drawn} : {path, tips: drawn.start.concat(drawn.end)};
 }
 
 /**
@@ -632,9 +672,9 @@ export function drawTips(
 	T: SideTipPlaced[],
 	S: number,
 	place: (t: SideTipPlaced, xa: number) => TipPlacement
-): Shape[] {
+): Shape.Paint[] {
 	var env = context.env;
-	var items: Shape[] = [];
+	var items: Shape.Paint[] = [];
 	var xb = S;
 	for (var k = 0; k < T.length; k++) {
 		var g = T[k].g,

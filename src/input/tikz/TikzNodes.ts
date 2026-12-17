@@ -19,7 +19,9 @@ import {List} from "../../fp/List.js";
 import {Option} from "../../fp/Option.js";
 import {constantSpan} from "./TexInput.js";
 import type {Parser, SourceSpan as InputSpan} from "../../fp/Parsers.js";
-import {TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
+import type {LayoutEdgeKind} from "../../util/tikz/LayoutEdge.js";
+import type {QuotedCharacter} from "../../util/tikz/QuotedCharacters.js";
+import {NameText, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
 import type {Constant, PointValue} from "../../util/tikz/TikzUtil.js";
 /**
  * A character of <effects-text>: whether it is a run of spaces (space), whether it is a space of the font, a run of
@@ -58,13 +60,11 @@ export function copied<T extends object>(x: T, change: (c: T) => void): T {
 	return c;
 }
 
-/** Runs run again in the scope of the macros of a value that was read (InUse of the names of its whole macros). */
-export type ReadingScope = <R>(run: () => R) => R;
-/** The use of a value that was read: run in the scope of its macros, with the way to resume that scope later. */
-export type UseValue<T, R> = (value: T, resume: ReadingScope) => R;
+/** The use of a value that was read (WithReadValue). */
+export type UseValue<T, R> = (value: T) => R;
 /**
  * What WithReadValue reads: a value of the AST, a written value or a whole macro that gives one, or a value that
- * ReadOperand read before, with the scope of its macros.
+ * ReadOperand read before, to be used later.
  */
 export type Readable<T> = T | AST.WrittenValue<Readable<T>> | AST.WholeMacro<Readable<T>> | AST.ReadValue<T>;
 
@@ -211,7 +211,7 @@ export namespace AST {
 	 * the key reads it as it is. Where an expansion puts it into a text (\pgfkeysvalueof, a macro of .store in), it
 	 * puts its text (MadeText).
 	 */
-	export type MadeValue = AST.Expr | AST.CoordExpr | AST.Name | AST.ColorExpr;
+	export type MadeValue = AST.Expr | AST.CoordExpr | AST.Name | AST.ColorExpr | AST.Position;
 
 	/**
 	 * How the text of a value that TikZJax computed writes a number x (section 17): Num(x), not rounded, or TeXNum(x),
@@ -294,17 +294,34 @@ export namespace AST {
 		| AST.SetSeed
 		| AST.FadingPicture
 		| AST.TikzFading
+		| AST.DeclareFading
 		| AST.DeclarePattern
 		| AST.DataVisualization
 		| AST.FontDecl
 		| AST.Nop
 		| AST.ResetBoundingBox
 		| AST.Arrow
+		| AST.Spy
 		| AST.MacroStmt
+		| AST.KeyHead
+		| AST.KeyProse
 		| AST.OpenStmt
 		| AST.If
 		| AST.PgfmathCommandType
-		| AST.BreakForeach;
+		| AST.BreakForeach
+		| AST.TikzMath
+		| AST.PictureStmt
+		| AST.MathAssign
+		| AST.MathLet
+		| AST.MathDeclare
+		| AST.MathFor
+		| AST.MathIf
+		| AST.MathCode
+		| AST.MathFunctionDeclaration
+		| AST.MathReturn
+		| AST.MathCall
+		| AST.MathPrint
+		| AST.ForEachColoredNode;
 
 	/**
 	 * A command outside of the pictures that a node text evaluates too (section 19, TextCommand): every one but the
@@ -322,8 +339,10 @@ export namespace AST {
 		| AST.SetSeed
 		| AST.FadingPicture
 		| AST.TikzFading
+		| AST.DeclareFading
 		| AST.DeclarePattern
-		| AST.PgfmathCommandType;
+		| AST.PgfmathCommandType
+		| AST.TikzMath;
 
 	/** A command outside of the pictures: one that a node text evaluates too, or a declaration (of the page). */
 	export type SetupType = AST.TextSetupType | AST.Def | AST.Let;
@@ -475,7 +494,7 @@ export namespace AST {
 
 	/**
 	 * A control of a curve (<curve-rest>): a coordinate expression as written, or, in the curve that a curved to makes,
-	 * the control of its key that ReadOperand read, used in the scope of its macros.
+	 * the control of its key that ReadOperand read before, used where the curve is made.
 	 */
 	export type ControlType = AST.CoordExprType | AST.ReadValue<AST.CoordExpr>;
 
@@ -524,7 +543,7 @@ export namespace AST {
 	export type CoordLiteral = AST.HV | AST.VH | AST.CalcCoord | AST.CsCoord | AST.Polar | AST.XY | AST.NodeCoord;
 
 	/** An element of a key list. */
-	export type KeyItemType = AST.KeyItem | AST.Quote | AST.Native | AST.AnimSpec;
+	export type KeyItemType = AST.KeyItem | AST.Quote | AST.EdgeEndItem | AST.Native | AST.AnimSpec;
 
 	/** The value of a built-in key, read by the rule of the key (the rules of the values in section 14). */
 	export type ValueType =
@@ -544,7 +563,7 @@ export namespace AST {
 		| AST.DefaultColor
 		| AST.Remember
 		| AST.LoopCount
-		| AST.LoopEvaluate
+		| AST.LoopAssignments
 		| AST.LabelValue
 		| AST.Position
 		| AST.AndPair
@@ -553,6 +572,7 @@ export namespace AST {
 		| AST.Around
 		| AST.CmValue
 		| AST.ControlsPair
+		| AST.ThreePoints
 		| AST.SwitchColor
 		| AST.DateRange
 		| AST.Tokens
@@ -566,6 +586,11 @@ export namespace AST {
 		| AST.AmountAndKeyword
 		| AST.PatternValue
 		| AST.PatternBox
+		| AST.ForeachItems
+		| AST.Graph.NewEdge
+		| AST.Graph.ClassPair
+		| AST.Graph.Declaration
+		| AST.Graph.PolarShift
 		| AST.WrittenValue<AST.ValueType>
 		| AST.WholeMacro<AST.ValueType>;
 
@@ -593,6 +618,9 @@ export namespace AST {
 
 	/** An element of a chain of \graph. */
 	export type GraphElementType = AST.Graph.Group | AST.Graph.Node | AST.Graph.Sublayout;
+
+	/** The kind of an edge of a graph (<graph-edge-kind>): that of an edge of a layout, or -!-, which draws no edge. */
+	export type GraphEdgeKind = LayoutEdgeKind | "-!-";
 
 	/** An item of \calendar. */
 	export type CalendarItemType = AST.Options | AST.NodeItem.Name | AST.NodeItem.At | AST.CalendarIf;
@@ -627,6 +655,25 @@ export namespace AST {
 		}
 		override toString(): string {
 			return "\\begin{tikzpicture}" + opt(this.opts) + " " + this.body.mkString(" ") + " \\end{tikzpicture}";
+		}
+	}
+
+	// <plain-stmt>, w'\tikz' p:<tikz> and w'\begin' <arg>(w'tikzpicture') p:<tikzpicture>: the statement that places the
+	// picture p where the command that runs it is (a command of the page or of a node text); not defined elsewhere
+	export class PictureStmt extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.picture = c.picture.withKey(P);
+			});
+		}
+		picture: AST.Picture;
+
+		constructor(picture: AST.Picture) {
+			super();
+			this.picture = picture;
+		}
+		override toString(): string {
+			return "\\tikz{" + this.picture.body.mkString(" ") + "}";
 		}
 	}
 
@@ -723,7 +770,8 @@ export namespace AST {
 		}
 	}
 
-	// <pgfkeys>, <pgfset>: \pgfkeys{keys} (the root: None), \pgfset{keys} (/pgf)
+	// <pgfkeys>, <pgfset>, <tikzgraphsset>: \pgfkeys{keys} (the root: None), \pgfset{keys} (/pgf), \tikzgraphsset{keys}
+	// (/tikz/graphs)
 	export class PgfKeys extends AST.Parsed {
 		path: Option<string>;
 		keys: AST.KeyList;
@@ -734,7 +782,12 @@ export namespace AST {
 			this.keys = keys;
 		}
 		override toString(): string {
-			return (this.path.isSome() ? "\\pgfset" : "\\pgfkeys") + "{" + this.keys + "}";
+			const command = this.path.isSome()
+				? this.path.get === "/tikz/graphs"
+					? "\\tikzgraphsset"
+					: "\\pgfset"
+				: "\\pgfkeys";
+			return command + "{" + this.keys + "}";
 		}
 	}
 
@@ -913,6 +966,29 @@ export namespace AST {
 		}
 	}
 
+	// <pgfdeclarefading>: the names of the fading and of its shading, and the keys of the \tikzset before the shading
+	export class DeclareFading extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.name = c.name.withKey(P);
+				c.shading = c.shading.withKey(P);
+			});
+		}
+		name: AST.Captured<AST.Text>;
+		keys: AST.KeyList;
+		shading: AST.Captured<AST.Text>;
+
+		constructor(name: AST.Captured<AST.Text>, keys: AST.KeyList, shading: AST.Captured<AST.Text>) {
+			super();
+			this.name = name;
+			this.keys = keys;
+			this.shading = shading;
+		}
+		override toString(): string {
+			return "\\pgfdeclarefading{" + this.name + "}{\\tikzset{" + this.keys + "}\\pgfuseshading{" + this.shading + "}}";
+		}
+	}
+
 	// <tikzdeclarepattern>
 	export class DeclarePattern extends AST.Parsed {
 		keys: AST.KeyList;
@@ -997,6 +1073,30 @@ export namespace AST {
 		}
 		override toString(): string {
 			return this.cmd + opt(this.opts) + "{" + this.tip + "}";
+		}
+	}
+
+	// <spy-stmt>: \spy[options] on <coord> in node <node items>;
+	export class Spy extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.on = c.on.withKey(P);
+			});
+		}
+		opts: Option<AST.Options>;
+		// (the point, with the range of the input it is read from, as the at of a node)
+		on: AST.NodeItem.At;
+		// (the items of the node in which the copy is, read after the point or after the open call where it stopped)
+		rest: AST.Following<List<AST.NodeItemType>>;
+
+		constructor(opts: Option<AST.Options>, on: AST.NodeItem.At, rest: AST.Following<List<AST.NodeItemType>>) {
+			super();
+			this.opts = opts;
+			this.on = on;
+			this.rest = rest;
+		}
+		override toString(): string {
+			return "\\spy" + opt(this.opts) + " on " + this.on.at + " " + this.rest;
 		}
 	}
 
@@ -1196,9 +1296,35 @@ export namespace AST {
 		}
 	}
 
-	/** A command of pgfmath of chapter 95 of the manual, or the command form of a function (section 23). */
+	// <pgfmathprintnumberto>: \pgfmathprintnumberto[o]{e}{m}: the number of the expression e, written in the number
+	// format with the options o (section 23), set to the macro m
+	export class PrintNumberTo extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.e = c.e.withKey(P);
+			});
+		}
+		o: Option<AST.Options>;
+		e: AST.Captured<AST.Expr>;
+		macro: string;
+
+		constructor(o: Option<AST.Options>, e: AST.Captured<AST.Expr>, macro: string) {
+			super();
+			this.o = o;
+			this.e = e;
+			this.macro = macro;
+		}
+		override toString(): string {
+			return "\\pgfmathprintnumberto" + this.o.map(String).getOrElse("") + "{" + this.e + "}{" + this.macro + "}";
+		}
+	}
+
+	/**
+	 * A command of pgfmath of the chapters 95 and 97 of the manual, or the command form of a function (section 23).
+	 */
 	export type PgfmathCommandType =
 		| AST.MathSet
+		| AST.PrintNumberTo
 		| AST.MathCommand
 		| AST.BaseCommand
 		| AST.SetBaseNumberLength
@@ -1239,12 +1365,34 @@ export namespace AST {
 		}
 	}
 
+	/**
+	 * <base-digit>: a digit of a number in a base, as written, and its value (DigitValue of section 23): 0 to 9, 10 to 35
+	 * of a letter, or undefined of a ".", which is no digit.
+	 */
+	export class Digit {
+		readonly value: number | undefined;
+		constructor(readonly text: UserText) {
+			const k = parseInt(text, 36);
+			this.value = isNaN(k) ? undefined : k;
+		}
+	}
+
+	/** <base-digits-text>: the digits of a number in a base, as written. */
+	export class Digits extends AST.Parsed {
+		constructor(readonly digits: List<AST.Digit>) {
+			super();
+		}
+		override toString(): string {
+			return this.digits.map((d) => d.text).mkString("");
+		}
+	}
+
 	/** The commands of the bases of pgfmath (pgfmathfunctions.base.code.tex), without \pgfmath. */
 	export type BaseCommandName = "basetodec" | "dectobase" | "dectoBase" | "basetobase" | "basetoBase" | "todigitlist";
 
 	// <pgfmathbasetodec>, <pgfmathdectobase>, <pgfmathdectoBase>, <pgfmathbasetobase>, <pgfmathbasetoBase>,
 	// <pgfmathtodigitlist>: the macro gets the digits of a number in a base; digits are the digits written (none, or
-	// one), numbers the expressions of the numbers and the bases
+	// the digits of one number), numbers the expressions of the numbers and the bases
 	export class BaseCommand extends AST.Parsed {
 		override withKey(P: string): this {
 			return copied(this, function (c) {
@@ -1258,13 +1406,13 @@ export namespace AST {
 		}
 		command: AST.BaseCommandName;
 		macro: Option<string>;
-		digits: List<AST.Captured<AST.Text<UserText>>>;
+		digits: List<AST.Captured<AST.Digits>>;
 		numbers: List<AST.Captured<AST.Expr>>;
 
 		constructor(
 			command: AST.BaseCommandName,
 			macro: Option<string>,
-			digits: List<AST.Captured<AST.Text<UserText>>>,
+			digits: List<AST.Captured<AST.Digits>>,
 			numbers: List<AST.Captured<AST.Expr>>
 		) {
 			super();
@@ -1479,13 +1627,34 @@ export namespace AST {
 		}
 	}
 
-	// a declaration of the size or the family of the font as a statement (\tiny, \bfseries, ...)
-	export class FontDecl extends AST.Parsed {
-		cmd: string;
+	/**
+	 * What a declaration of the font sets (ReadFontDecl), with its command as written (\small): a declaration without an
+	 * argument (simple), one axis of the font (axis: \fontfamily{f}), the size and the distance of the lines (size:
+	 * \fontsize{s}{b}), or the whole font but its size (use: \usefont{e}{f}{m}{n}).
+	 */
+	export interface SimpleFontDeclaration {
+		readonly kind: "simple";
+		readonly name: string;
+	}
+	export type FontDeclaration =
+		| SimpleFontDeclaration
+		| {readonly kind: "axis"; readonly name: string; readonly value: Captured<Text>}
+		| {readonly kind: "size"; readonly size: Captured<Expr>; readonly skip: Captured<Expr>}
+		| {
+				readonly kind: "use";
+				readonly encoding: Captured<Text>;
+				readonly family: Captured<Text>;
+				readonly series: Captured<Text>;
+				readonly shape: Captured<Text>;
+		  };
 
-		constructor(cmd: string) {
+	// a declaration of the font as a statement, or in a value of font or node font (\tiny, \bfseries, \fontsize{8}{10})
+	export class FontDecl extends AST.Parsed {
+		constructor(
+			readonly cmd: string,
+			readonly declaration: FontDeclaration
+		) {
 			super();
-			this.cmd = cmd;
 		}
 		override toString(): string {
 			return this.cmd;
@@ -1496,6 +1665,36 @@ export namespace AST {
 	// from the rest, and its value is read alone as statements (ExpandStatement); the body around reads the rest after
 	// the arguments (AST.OpenStmt)
 	export class MacroStmt extends AST.Parsed {
+		name: string;
+		readonly restRange: SourceSpan;
+		get rest(): UserText {
+			return writtenTextOf({span: this.restRange});
+		}
+
+		// (the rule of the statements that the macro stands for, which reads the tokens that it puts: <stmts-open> in a
+		// picture, <math-stmts> in \tikzmath; ExpandStatement)
+		readonly body: AST.Rule<List<AST.StmtType>>;
+
+		constructor(
+			name: string,
+			rest: SourceSpan,
+			readonly span: SourceSpan,
+			body: AST.Rule<List<AST.StmtType>>
+		) {
+			super();
+			this.name = name;
+			this.restRange = rest;
+			this.body = body;
+		}
+		override toString(): string {
+			return this.name + " " + this.rest;
+		}
+	}
+
+	// a control sequence that is no command of the language at the start of a statement of the code of a key, and the
+	// input after it as written (<key-head>): where it is used, a macro statement if it has a meaning, else the start of
+	// a text of the code (Stmt⟦AST.KeyHead⟧). span is the range from the name to the end of the rest.
+	export class KeyHead extends AST.Parsed {
 		name: string;
 		readonly restRange: SourceSpan;
 		get rest(): UserText {
@@ -1516,8 +1715,24 @@ export namespace AST {
 		}
 	}
 
+	// a text of the code of a key, as written (<key-prose>), which the key typesets where it is used (KeyCodeText)
+	export class KeyProse extends AST.Parsed {
+		readonly textRange: SourceSpan;
+		get text(): UserText {
+			return writtenTextOf({span: this.textRange});
+		}
+
+		constructor(text: SourceSpan) {
+			super();
+			this.textRange = text;
+		}
+		override toString(): string {
+			return this.text;
+		}
+	}
+
 	// a statement whose reading stopped at an open call (a macro statement, a path, a calendar), and the rule of the body
-	// around it (<stmts>, <stmts-open> or <if-stmts>), which reads the statements after the text that the call and the
+	// around it (<stmts>, <stmts-open>, <if-stmts> or <math-stmts>), which reads the statements after the text that the call and the
 	// statement read (the levels around an open call: ReadOn)
 	export class OpenStmt extends AST.Parsed {
 		stmt: AST.StmtType;
@@ -2035,21 +2250,16 @@ export namespace AST {
 			}
 		}
 
-		// w'edge' w'from' w'parent' <efp-rest>
+		// w'edge' w'from' w'parent' <options>? (the objects after it are elements of the path: PathElements)
 		export class EdgeFromParent extends AST.Parsed {
-			override withKey(P: string): this {
-				return copied(this, function (c) {
-					c.r = c.r.withKey(P);
-				});
-			}
-			r: AST.EfpSpec;
+			opts: Option<AST.Options>;
 
-			constructor(r: AST.EfpSpec) {
+			constructor(opts: Option<AST.Options>) {
 				super();
-				this.r = r;
+				this.opts = opts;
 			}
 			override toString(): string {
-				return "edge from parent " + this.r;
+				return "edge from parent" + opt(this.opts);
 			}
 		}
 
@@ -2548,7 +2758,7 @@ export namespace AST {
 			"",
 			new AST.Coord(
 				Option.empty,
-				new AST.NodeCoord(new AST.Name(List.fromArray(["current subpath start"])), Option.empty)
+				new AST.NodeCoord(new AST.Name(List.fromArray([NameText.constant("current subpath start")])), Option.empty)
 			)
 		);
 	}
@@ -2559,28 +2769,6 @@ export namespace AST {
 			new Option.Some(subpathStart()),
 			new Option.Some(UserText.constant("current subpath start"))
 		);
-	}
-
-	// <efp-rest>
-	export class EfpSpec extends AST.Parsed {
-		override withKey(P: string): this {
-			return copied(this, function (c) {
-				c.labels = c.labels.map(function (x) {
-					return x.withKey(P);
-				});
-			});
-		}
-		opts: Option<AST.Options>;
-		labels: List<AST.Path.Node>;
-
-		constructor(opts: Option<AST.Options>, labels: List<AST.Path.Node>) {
-			super();
-			this.opts = opts;
-			this.labels = labels;
-		}
-		override toString(): string {
-			return opt(this.opts) + this.labels.mkString(" ", " ", "");
-		}
 	}
 
 	// <child>
@@ -2796,24 +2984,83 @@ export namespace AST {
 		}
 	}
 
-	// <remember-value>: the variable v whose value of the iteration before goes in the macro m, and the first value
-	export class Remember extends AST.Parsed {
-		v: UserText;
-		m: string;
-		init: Option<UserText>;
+	// <loop-assignment-item>(R) and the forms v as m using e of <assignment-value>(R): the macro target set to the value
+	// of rhs, or without it to the value of the variable source (\x; is \x=\x, \x as \y is \y=\x: pgffor.code.tex
+	// 655-658, 682-690)
+	export class LoopAssignment<out R extends AST.Value = AST.Value> extends AST.Parsed {
+		readonly kind = "loop assignment";
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.rhs = c.rhs.map(function (x) {
+					return AST.keyed(x, P);
+				});
+			});
+		}
+		target: AST.Text<string>;
+		rhs: Option<R>;
+		source: AST.Text<string>;
 
-		constructor(v: UserText, m: string, init: Option<UserText>) {
+		constructor(target: AST.Text<string>, rhs: Option<R>, source: AST.Text<string>) {
 			super();
-			this.v = v;
-			this.m = m;
-			this.init = init;
+			this.target = target;
+			this.rhs = rhs;
+			this.source = source;
+		}
+		override toString(): string {
+			return this.target.text + "=" + this.rhs.map(String).getOrElse(this.source.text);
+		}
+	}
+
+	// <loop-assignment>(R) and <assignment-value>(R): the assignments of a key of \foreach in their order, an empty one
+	// None (section 36, LoopItems passes it over: pgffor.code.tex 645-662)
+	export class LoopAssignments<out R extends AST.Value = AST.Value> extends AST.Parsed {
+		readonly kind = "loop assignments";
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.items = c.items.map(function (o) {
+					return o.map(function (a) {
+						return AST.keyed(a, P);
+					});
+				});
+			});
+		}
+		items: List<Option<AST.LoopAssignment<R>>>;
+
+		constructor(items: List<Option<AST.LoopAssignment<R>>>) {
+			super();
+			this.items = items;
+		}
+		override toString(): string {
+			return this.items
+				.map(function (o) {
+					return opt(o);
+				})
+				.mkString(";");
+		}
+	}
+
+	// <remember-value>: the assignments whose values at the end of an iteration go to the next one, and the value of
+	// the macro in the first iteration (the forms v as m (initially i), whose i is 0 without it: pgffor.code.tex 737;
+	// None for the form \m=v;, whose macro shows the value it has outside the loop: 693-736)
+	export class Remember extends AST.Parsed {
+		readonly kind = "remember";
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.assignments = AST.keyed(c.assignments, P);
+			});
+		}
+		assignments: AST.LoopAssignments<AST.Text<UserText>>;
+		first: Option<UserText>;
+
+		constructor(assignments: AST.LoopAssignments<AST.Text<UserText>>, first: Option<UserText>) {
+			super();
+			this.assignments = assignments;
+			this.first = first;
 		}
 		override toString(): string {
 			return (
-				this.v +
-				" as " +
-				this.m +
-				opt(this.init, function (t) {
+				this.assignments.toString() +
+				opt(this.first, function (t) {
 					return " (initially " + t + ")";
 				})
 			);
@@ -2848,41 +3095,8 @@ export namespace AST {
 		}
 	}
 
-	// <evaluate-value>: the variable v, the macro of the value (as; v without it) and its expression (using; v without it)
-	export class LoopEvaluate extends AST.Parsed {
-		readonly kind = "evaluate";
-		override withKey(P: string): this {
-			return copied(this, function (c) {
-				c.expr = c.expr.map(function (x) {
-					return x.withKey(P);
-				});
-			});
-		}
-		v: UserText;
-		macro: Option<string>;
-		expr: Option<AST.Captured<AST.Expr>>;
-
-		constructor(v: UserText, macro: Option<string>, expr: Option<AST.Captured<AST.Expr>>) {
-			super();
-			this.v = v;
-			this.macro = macro;
-			this.expr = expr;
-		}
-		override toString(): string {
-			return (
-				this.v +
-				opt(this.macro, function (m) {
-					return " as " + m;
-				}) +
-				opt(this.expr, function (e) {
-					return " using " + e;
-				})
-			);
-		}
-	}
-
-	// <function-def>: a definition of declare function, its name, the names of its arguments (None without parentheses)
-	// and its body
+	// <function-def>, and function of <math-plain-stmt>: the definition of a function, its name, the names of its
+	// arguments (<function-params>: none for a function without arguments) and its body
 	export class FunctionDef extends AST.Parsed {
 		readonly kind = "function";
 		override withKey(P: string): this {
@@ -2891,25 +3105,290 @@ export namespace AST {
 			});
 		}
 		name: string;
-		params: Option<List<string>>;
+		params: List<string>;
 		body: AST.Captured<AST.Expr>;
 
-		constructor(name: string, params: Option<List<string>>, body: AST.Captured<AST.Expr>) {
+		constructor(name: string, params: List<string>, body: AST.Captured<AST.Expr>) {
 			super();
 			this.name = name;
 			this.params = params;
 			this.body = body;
 		}
 		override toString(): string {
+			return this.name + (this.params.isEmpty ? "" : "(" + this.params.mkString(",") + ")") + "=" + this.body + ";";
+		}
+	}
+
+	// ---- the library math (\tikzmath)
+
+	// <tikzmath>: \tikzmath with its body, kept as written: the statements of the library math, which run where the
+	// command runs (RunMath); \tikzmath\m keeps the macro as its body
+	export class TikzMath extends AST.Parsed {
+		readonly bodyRange: SourceSpan;
+
+		constructor(body: SourceSpan) {
+			super();
+			this.bodyRange = body;
+		}
+		get body(): UserText {
+			return writtenTextOf({span: this.bodyRange});
+		}
+		override toString(): string {
+			return "\\tikzmath{" + this.body + "}";
+		}
+	}
+
+	// <math-var>: a variable of \tikzmath, its name and the index written after it (None without one), which MathIndex
+	// reads where it is used
+	export class MathVar extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.index = c.index.map((i) => i.withKey(P));
+			});
+		}
+		readonly name: string;
+		index: Option<AST.Captured<AST.Text>>;
+
+		constructor(name: string, index: Option<AST.Captured<AST.Text>>) {
+			super();
+			this.name = name;
+			this.index = index;
+		}
+		override toString(): string {
 			return (
 				this.name +
-				opt(this.params, function (ps) {
-					return "(" + ps.mkString(",") + ")";
+				opt(this.index, function (i) {
+					return "{" + i + "}";
+				})
+			);
+		}
+	}
+
+	// <math-plain-stmt>, an assignment: the range of the right side, which MathAssign reads by the type of the variable
+	// when the statement runs
+	export class MathAssign extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.v = c.v.withKey(P);
+			});
+		}
+		v: AST.MathVar;
+		readonly rightRange: SourceSpan;
+
+		constructor(v: AST.MathVar, right: SourceSpan) {
+			super();
+			this.v = v;
+			this.rightRange = right;
+		}
+		get right(): UserText {
+			return writtenTextOf({span: this.rightRange});
+		}
+		override toString(): string {
+			return this.v + " = " + this.right + ";";
+		}
+	}
+
+	// <math-plain-stmt>, let: the range of the text, which is expanded when the statement runs
+	export class MathLet extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.v = c.v.withKey(P);
+			});
+		}
+		v: AST.MathVar;
+		readonly rightRange: SourceSpan;
+
+		constructor(v: AST.MathVar, right: SourceSpan) {
+			super();
+			this.v = v;
+			this.rightRange = right;
+		}
+		get right(): UserText {
+			return writtenTextOf({span: this.rightRange});
+		}
+		override toString(): string {
+			return "let " + this.v + " = " + this.right + ";";
+		}
+	}
+
+	/**
+	 * The type that a declaration of \tikzmath gives its variables (the column type of the table of the words of
+	 * section 23: int is integer, point is coordinate).
+	 */
+	export type MathDeclared = "integer" | "real" | "coordinate";
+
+	// <math-plain-stmt>, a declaration of the type of variables: integer \a, \b;
+	export class MathDeclare extends AST.Parsed {
+		readonly type: AST.MathDeclared;
+		readonly names: List<string>;
+
+		constructor(type: AST.MathDeclared, names: List<string>) {
+			super();
+			this.type = type;
+			this.names = names;
+		}
+		override toString(): string {
+			return this.type + " " + this.names.mkString(", ") + ";";
+		}
+	}
+
+	// <math-plain-stmt>, for: the variable, the list as <fe-list> reads it, and the body kept as written
+	export class MathFor extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.v = c.v.withKey(P);
+				c.list = c.list.withKey(P);
+			});
+		}
+		v: AST.MathVar;
+		list: AST.ForeachListType;
+		readonly bodyRange: SourceSpan;
+
+		constructor(v: AST.MathVar, list: AST.ForeachListType, body: SourceSpan) {
+			super();
+			this.v = v;
+			this.list = list;
+			this.bodyRange = body;
+		}
+		get body(): UserText {
+			return writtenTextOf({span: this.bodyRange});
+		}
+		override toString(): string {
+			return "for " + this.v + " in " + this.list + " {" + this.body + "};";
+		}
+	}
+
+	// <math-plain-stmt>, if: the condition, and the branches kept as written
+	export class MathIf extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.condition = c.condition.withKey(P);
+			});
+		}
+		condition: AST.Captured<AST.Expr>;
+		readonly thenRange: SourceSpan;
+		readonly otherwiseRange: Option<SourceSpan>;
+
+		constructor(condition: AST.Captured<AST.Expr>, then: SourceSpan, otherwise: Option<SourceSpan>) {
+			super();
+			this.condition = condition;
+			this.thenRange = then;
+			this.otherwiseRange = otherwise;
+		}
+		get then(): UserText {
+			return writtenTextOf({span: this.thenRange});
+		}
+		get otherwise(): Option<UserText> {
+			return this.otherwiseRange.map((span) => writtenTextOf({span}));
+		}
+		override toString(): string {
+			return (
+				"if " +
+				this.condition +
+				" then {" +
+				this.then +
+				"}" +
+				opt(this.otherwise, function (s) {
+					return " else {" + s + "}";
 				}) +
-				"=" +
-				this.body +
 				";"
 			);
+		}
+	}
+
+	// <math-plain-stmt>, a block of code between braces and a ;: the code kept as written, statements of the picture
+	export class MathCode extends AST.Parsed {
+		readonly codeRange: SourceSpan;
+
+		constructor(code: SourceSpan) {
+			super();
+			this.codeRange = code;
+		}
+		get code(): UserText {
+			return writtenTextOf({span: this.codeRange});
+		}
+		override toString(): string {
+			return "{" + this.code + "};";
+		}
+	}
+
+	// <math-plain-stmt>, function: the name of a function of \tikzmath, the names of its arguments (none for a function
+	// without arguments) and its body kept as written, the statements of \tikzmath that run when it is called
+	export class MathFunctionDeclaration extends AST.Parsed {
+		readonly name: string;
+		readonly params: List<string>;
+		readonly bodyRange: SourceSpan;
+
+		constructor(name: string, params: List<string>, body: SourceSpan) {
+			super();
+			this.name = name;
+			this.params = params;
+			this.bodyRange = body;
+		}
+		get body(): UserText {
+			return writtenTextOf({span: this.bodyRange});
+		}
+		override toString(): string {
+			return (
+				"function " +
+				this.name +
+				(this.params.isEmpty ? "" : "(" + this.params.mkString(",") + ")") +
+				" {" +
+				this.body +
+				"};"
+			);
+		}
+	}
+
+	// <math-plain-stmt>, return: the expression, whose value ends the function that runs it
+	export class MathReturn extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.value = c.value.withKey(P);
+			});
+		}
+		value: AST.Captured<AST.Expr>;
+
+		constructor(value: AST.Captured<AST.Expr>) {
+			super();
+			this.value = value;
+		}
+		override toString(): string {
+			return "return " + this.value + ";";
+		}
+	}
+
+	// <math-call>, a call of a function whose value is not used: the name of the function, read without a macro, and its
+	// arguments, a written value when they have a macro (read where the statement runs, after the name is looked up)
+	export class MathCall extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.args = c.args.withKey(P);
+			});
+		}
+		readonly f: string;
+		args: AST.Captured<AST.Items<AST.Expr>>;
+
+		constructor(f: string, args: AST.Captured<AST.Items<AST.Expr>>) {
+			super();
+			this.f = f;
+			this.args = args;
+		}
+		override toString(): string {
+			return this.f + "(" + this.args + ");";
+		}
+	}
+
+	// <math-plain-stmt>, print: the text as written, read where the statement runs
+	export class MathPrint extends AST.Parsed {
+		readonly text: AST.Tokens;
+
+		constructor(text: AST.Tokens) {
+			super();
+			this.text = text;
+		}
+		override toString(): string {
+			return "print {" + this.text + "};";
 		}
 	}
 
@@ -3150,9 +3629,9 @@ export namespace AST {
 				});
 			}
 			opts: Option<AST.Options>;
-			chains: List<Option<AST.Graph.Chain>>;
+			chains: List<Option<AST.Graph.Chain | AST.Graph.Foreach>>;
 
-			constructor(opts: Option<AST.Options>, chains: List<Option<AST.Graph.Chain>>) {
+			constructor(opts: Option<AST.Options>, chains: List<Option<AST.Graph.Chain | AST.Graph.Foreach>>) {
 				super();
 				this.opts = opts;
 				this.chains = chains;
@@ -3175,8 +3654,33 @@ export namespace AST {
 			}
 		}
 
+		// <graph-foreach>: a \foreach where a chain of a group may start, each iteration of which reads body as a group
+		export class Foreach extends AST.Parsed {
+			readonly kind = "graph foreach";
+			override withKey(P: string): this {
+				return copied(this, function (c) {
+					c.list = c.list.withKey(P);
+					c.body = c.body.withKey(P);
+				});
+			}
+			head: List<AST.ForeachHeadItemType>;
+			list: AST.ForeachListType;
+			body: AST.Graph.Group;
+
+			constructor(head: List<AST.ForeachHeadItemType>, list: AST.ForeachListType, body: AST.Graph.Group) {
+				super();
+				this.head = head;
+				this.list = list;
+				this.body = body;
+			}
+			override toString(): string {
+				return "\\foreach " + this.head.mkString(" ") + " in " + this.list + " " + this.body.elementString();
+			}
+		}
+
 		// <graph-chain>
 		export class Chain extends AST.Parsed {
+			readonly kind = "graph chain";
 			override withKey(P: string): this {
 				return copied(this, function (c) {
 					c.first = c.first.withKey(P);
@@ -3204,10 +3708,10 @@ export namespace AST {
 
 		// <graph-edge-op>
 		export class EdgeOp extends AST.Parsed {
-			kind: string;
+			kind: AST.GraphEdgeKind;
 			opts: Option<AST.Options>;
 
-			constructor(kind: string, opts: Option<AST.Options>) {
+			constructor(kind: AST.GraphEdgeKind, opts: Option<AST.Options>) {
 				super();
 				this.kind = kind;
 				this.opts = opts;
@@ -3215,6 +3719,49 @@ export namespace AST {
 			override toString(): string {
 				return this.kind + opt(this.opts);
 			}
+		}
+
+		/** <quoted-char>: a special character in quotes, which stands for its name in the name of the node (CharName). */
+		export class QuotedChar {
+			readonly kind = "char";
+			constructor(readonly char: QuotedCharacter) {}
+		}
+
+		/** <quoted-unit>: characters in quotes that are themselves in the name of the node. */
+		export class QuotedText {
+			readonly kind = "text";
+			readonly text: UserText;
+			constructor(text: SourceSpan) {
+				this.text = writtenTextOf({span: text});
+			}
+		}
+
+		/** <quoted-unit>: a run of white space in quotes, one space. */
+		export class QuotedSpace {
+			readonly kind = "space";
+		}
+
+		/** <quoted-unit>: a control word in quotes with the spaces after it: the \ and its name, and one space. */
+		export class QuotedWord {
+			readonly kind = "word";
+			constructor(readonly name: AST.Graph.QuotedText) {}
+		}
+
+		/** <quoted-unit>: a control symbol in quotes: the \ and its character. */
+		export class QuotedSymbol {
+			readonly kind = "symbol";
+			constructor(readonly symbol: AST.Graph.QuotedChar | AST.Graph.QuotedText) {}
+		}
+
+		/** A unit of a text in quotes, of which the name of the node is made (Q of section 34). */
+		export type QuotedUnit = QuotedText | QuotedSpace | QuotedChar | QuotedWord | QuotedSymbol;
+
+		/** <graph-quoted-part>: a part of the text of a quoted node, its units and the range of it as written. */
+		export class QuotedPart {
+			constructor(
+				readonly units: List<QuotedUnit>,
+				readonly span: SourceSpan
+			) {}
 		}
 
 		// <graph-node>
@@ -3231,27 +3778,24 @@ export namespace AST {
 				});
 			}
 			ref: Option<AST.Captured<AST.Name>>;
-			quotedRanges: Option<List<SourceSpan>>;
+			q: Option<List<AST.Graph.QuotedPart>>;
 			name: Option<AST.Captured<AST.Name>>;
 			textRange: Option<SourceSpan>;
 			opts: Option<AST.Options>;
 
 			constructor(
 				ref: Option<AST.Captured<AST.Name>>,
-				q: Option<List<SourceSpan>>,
+				q: Option<List<AST.Graph.QuotedPart>>,
 				name: Option<AST.Captured<AST.Name>>,
 				text: Option<SourceSpan>,
 				opts: Option<AST.Options>
 			) {
 				super();
 				this.ref = ref;
-				this.quotedRanges = q;
+				this.q = q;
 				this.name = name;
 				this.textRange = text;
 				this.opts = opts;
-			}
-			get q(): Option<List<string>> {
-				return this.quotedRanges.map((parts) => parts.map((part) => part.text));
 			}
 			get text(): Option<string> {
 				return this.textRange.map((part) => part.text);
@@ -3262,7 +3806,7 @@ export namespace AST {
 						return "(" + r + ")";
 					}) +
 					opt(this.q, function (q) {
-						return '"' + q.mkString('""') + '"';
+						return '"' + q.map((part) => part.span.text).mkString('""') + '"';
 					}) +
 					opt(this.name) +
 					opt(this.text, function (t) {
@@ -3305,6 +3849,116 @@ export namespace AST {
 			elementString(): string {
 				return this.toString();
 			}
+		}
+
+		// <new-edge>: the value of new -> and the like: the names of the nodes of an edge, its options and its nodes
+		export class NewEdge extends AST.Parsed {
+			override withKey(P: string): this {
+				return copied(this, function (c) {
+					c.u = AST.keyed(c.u, P);
+					c.v = AST.keyed(c.v, P);
+					c.labels = AST.keyed(c.labels, P);
+				});
+			}
+			u: AST.Captured<AST.Name>;
+			v: AST.Captured<AST.Name>;
+			opts: AST.KeyList;
+			labels: AST.Items<AST.PathLabelType>;
+
+			constructor(
+				u: AST.Captured<AST.Name>,
+				v: AST.Captured<AST.Name>,
+				opts: AST.KeyList,
+				labels: AST.Items<AST.PathLabelType>
+			) {
+				super();
+				this.u = u;
+				this.v = v;
+				this.opts = opts;
+				this.labels = labels;
+			}
+			override toString(): string {
+				return "{" + this.u + "}{" + this.v + "}{" + this.opts + "}{" + this.labels + "}";
+			}
+		}
+
+		// <class-pair>: the color classes that a connector joins, from and to
+		export class ClassPair extends AST.Parsed {
+			from: AST.Text;
+			to: AST.Text;
+
+			constructor(from: AST.Text, to: AST.Text) {
+				super();
+				this.from = from;
+				this.to = to;
+			}
+			override toString(): string {
+				return "{" + this.from + "}{" + this.to + "}";
+			}
+		}
+
+		// <graph-declaration>: the value of declare: the name of a graph, and the group that the name stands for
+		export class Declaration extends AST.Parsed {
+			override withKey(P: string): this {
+				return copied(this, function (c) {
+					c.name = AST.keyed(c.name, P);
+					c.body = c.body.withKey(P);
+				});
+			}
+			name: AST.Captured<AST.Name>;
+			body: AST.Graph.Group;
+
+			constructor(name: AST.Captured<AST.Name>, body: AST.Graph.Group) {
+				super();
+				this.name = name;
+				this.body = body;
+			}
+			override toString(): string {
+				return "{" + this.name + "}{" + this.body + "}";
+			}
+		}
+
+		// <polar-shift>: the angle and the distance that circular placement adds for a step of a chain or of a group
+		export class PolarShift extends AST.Parsed {
+			override withKey(P: string): this {
+				return copied(this, function (c) {
+					c.angle = c.angle.withKey(P);
+					c.distance = c.distance.withKey(P);
+				});
+			}
+			angle: AST.Expr;
+			distance: AST.Expr;
+
+			constructor(angle: AST.Expr, distance: AST.Expr) {
+				super();
+				this.angle = angle;
+				this.distance = distance;
+			}
+			override toString(): string {
+				return "(" + this.angle + ":" + this.distance + ")";
+			}
+		}
+	}
+
+	// <tikzgraphforeachcolorednode>: the macro called with the name of each node of the color class (ForEachColoredNode)
+	export class ForEachColoredNode extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.name = c.name.withKey(P);
+			});
+		}
+		name: AST.Captured<AST.Text>;
+		macro: string;
+		readonly span: SourceSpan;
+
+		constructor(name: AST.Captured<AST.Text>, macro: string, span: SourceSpan) {
+			super();
+			this.name = name;
+			this.macro = macro;
+			this.span = span;
+		}
+		override toString(): string {
+			return "\\tikzgraphforeachcolorednode{" + this.name + "}{" + this.macro + "}";
 		}
 	}
 
@@ -3907,6 +4561,30 @@ export namespace AST {
 		}
 	}
 
+	// <edge-end-item>(E): an item that begins with > or <, read in both ways that it can mean: in the options of a node of
+	// a graph, what the node gives to the edges that end (>) or begin (<) at it, rest (a quote, or the text of options,
+	// EdgeEnd); elsewhere the key of its text, plain
+	export class EdgeEndItem extends AST.Parsed {
+		readonly kind = "edge end";
+		side: "target" | "source";
+		rest: AST.Quote | AST.Text<UserText>;
+		plain: AST.KeyItem;
+
+		constructor(side: "target" | "source", rest: AST.Quote | AST.Text<UserText>, plain: AST.KeyItem) {
+			super();
+			this.side = side;
+			this.rest = rest;
+			this.plain = plain;
+		}
+		/** The character that the item begins with. */
+		get sign(): ">" | "<" {
+			return this.side === "target" ? ">" : "<";
+		}
+		override toString(): string {
+			return this.sign + this.rest;
+		}
+	}
+
 	// ---- the values of the keys
 
 	// <path-value>
@@ -4396,6 +5074,107 @@ export namespace AST {
 		}
 	}
 
+	// <chain-spec>: the name of a chain (empty for none written) and its direction, split at the written words going
+	// and placed (the value of start chain, continue chain, on chain, chain default direction, start branch and
+	// continue branch)
+	export class ChainSpec extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.name = AST.keyed(c.name, P);
+				c.direction = c.direction.map((d) => d.withKey(P));
+			});
+		}
+		readonly kind = "chain spec";
+		name: AST.Captured<AST.Name>;
+		direction: Option<AST.ChainDirection>;
+
+		constructor(name: AST.Captured<AST.Name>, direction: Option<AST.ChainDirection>) {
+			super();
+			this.name = name;
+			this.direction = direction;
+		}
+		override toString(): string {
+			return (
+				this.name +
+				opt(this.direction, function (d) {
+					return " " + d;
+				})
+			);
+		}
+	}
+
+	// <chain-direction>: the direction of a chain, going (from the node before) or placed (from nothing), and how a
+	// node is placed: the keys that place it (a key list with an assignment) or one key that takes the value
+	// "of <the node before>"
+	export class ChainDirection extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.place = c.place.withKey(P);
+			});
+		}
+		readonly kind = "chain direction";
+		word: string;
+		place: AST.KeyList | AST.ChainKey;
+
+		constructor(word: string, place: AST.KeyList | AST.ChainKey) {
+			super();
+			this.word = word;
+			this.place = place;
+		}
+		override toString(): string {
+			return this.word + " " + this.place;
+		}
+	}
+
+	// <chain-place>: the name of the key that takes the value "of <the node before>" (the direction of a chain without
+	// an assignment)
+	export class ChainKey extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.key = AST.keyed(c.key, P);
+			});
+		}
+		readonly kind = "chain key";
+		key: AST.Captured<AST.Text>;
+
+		constructor(key: AST.Captured<AST.Text>) {
+			super();
+			this.key = key;
+		}
+		override toString(): string {
+			return String(this.key);
+		}
+	}
+
+	// <join-spec>: the node that a join starts from (with, none for the node before on the chain) and the options of
+	// its edge (by)
+	export class JoinSpec extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.from = c.from.map((n) => AST.keyed(n, P));
+			});
+		}
+		readonly kind = "join spec";
+		from: Option<AST.Captured<AST.NodeCoord>>;
+		by: Option<AST.KeyList>;
+
+		constructor(from: Option<AST.Captured<AST.NodeCoord>>, by: Option<AST.KeyList>) {
+			super();
+			this.from = from;
+			this.by = by;
+		}
+		override toString(): string {
+			return (
+				opt(this.from, function (n) {
+					return "with " + n + " ";
+				}) +
+				opt(this.by, function (b) {
+					return "by {" + b + "}";
+				})
+			);
+		}
+	}
+
 	// <named-part>: the name of a part, and the text of its value after the colon
 	export class NamedPart<S extends string = string> extends AST.Parsed {
 		name: AST.Text<S>;
@@ -4559,6 +5338,34 @@ export namespace AST {
 		}
 		override toString(): string {
 			return this.a + " and " + this.b;
+		}
+	}
+
+	// <three-points-value>: the places of one child and of two children of grow via three points
+	export class ThreePoints extends AST.Parsed {
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.a = c.a.withKey(P);
+				c.b = c.b.withKey(P);
+				c.c = c.c.withKey(P);
+			});
+		}
+		a: AST.Captured<AST.CoordExprType>;
+		b: AST.Captured<AST.CoordExprType>;
+		c: AST.Captured<AST.CoordExprType>;
+
+		constructor(
+			a: AST.Captured<AST.CoordExprType>,
+			b: AST.Captured<AST.CoordExprType>,
+			c: AST.Captured<AST.CoordExprType>
+		) {
+			super();
+			this.a = a;
+			this.b = b;
+			this.c = c;
+		}
+		override toString(): string {
+			return "one child at " + this.a + " and two children at " + this.b + " and " + this.c;
 		}
 	}
 
@@ -4844,6 +5651,30 @@ export namespace AST {
 		}
 		override toString(): string {
 			return this.a + ":" + this.b;
+		}
+	}
+
+	// <std-bounds>: the low bound of the exponents of std, and its high bound if written
+	export class StdBounds extends AST.Parsed {
+		readonly kind = "std bounds";
+		override withKey(P: string): this {
+			return copied(this, function (c) {
+				c.a = c.a.withKey(P);
+				c.b = c.b.map(function (b) {
+					return b.withKey(P);
+				});
+			});
+		}
+		a: AST.Expr;
+		b: Option<AST.Expr>;
+
+		constructor(a: AST.Expr, b: Option<AST.Expr>) {
+			super();
+			this.a = a;
+			this.b = b;
+		}
+		override toString(): string {
+			return this.a + this.b.map((b) => ":" + b).getOrElse("");
 		}
 	}
 
@@ -5157,9 +5988,9 @@ export namespace AST {
 	// <node-name>, <path-name>, <graph-name>, the name of <anchor-place>
 	export class Name extends AST.Parsed {
 		readonly kind = "name";
-		parts: List<string>;
+		parts: List<NameText>;
 
-		constructor(parts: List<string>) {
+		constructor(parts: List<NameText>) {
 			super();
 			this.parts = parts;
 		}
@@ -5254,19 +6085,17 @@ export namespace AST {
 	}
 
 	/**
-	 * A value read, with the scope of its macros, for a later step that uses it in that scope (ReadOperand of section 20,
-	 * which alone makes one: the steps of a coordinate, ReadCsValue; the controls of a curved to). No state keeps one.
+	 * A value read before, for a later step that uses it (ReadOperand of section 20, which alone makes one: the steps of
+	 * a coordinate, ReadCsValue; the controls of a curved to): the tree read, no result computed. No state keeps one.
 	 */
 	export class ReadValue<out T = unknown> {
 		// the kind of the value among the values (AST.Parsed)
 		readonly reading = "read";
 		// the value read (a field not named value: value is the method Eval of the values read where they are used)
 		readonly x: T;
-		readonly resume: ReadingScope;
 
-		constructor(x: T, resume: ReadingScope) {
+		constructor(x: T) {
 			this.x = x;
-			this.resume = resume;
 		}
 		/** WithKey(x, P): the value is read already, so no part of it is read by a rule of a key. */
 		withKey(): this {

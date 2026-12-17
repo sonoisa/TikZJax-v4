@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§118　Quick Commands | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§118　Quick Commands</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=1231">PGF/TikZ 3.1.12 · PDF p. 1231</a></header>
+<nav><a href="index.html#section.118">目次</a> <a href="section-116.html">← §116　Animations</a> <a href="part-010.html">部扉　X The System Layer →</a></nav>
+<p>4 組　掲載ページ</p>
+<nav class="pages"><a href="#p1231">1231</a><a href="#p1232">1232</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p1231"><a href="../../references/pgfmanual-3.1.12.pdf#page=1231">PDF p. 1231</a></div>
+<article id="p1231-ex-1">
+<h2><a href="#p1231-ex-1">p. 1231 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[help lines] (0,0) grid (3,2);
+  \pgftransformxshift{1cm}
+  \pgfpathqmoveto{0pt}{0pt} % not transformed
+  \pgfpathqlineto{1cm}{1cm} % not transformed
+  \pgfpathlineto{\pgfpoint{2cm}{0cm}}
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1231">原図（PDF p. 1231）</a></h3>
+<img width="123" alt="PDF p. 1231 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1232"><a href="../../references/pgfmanual-3.1.12.pdf#page=1232">PDF p. 1232</a></div>
+<article id="p1232-ex-1">
+<h2><a href="#p1232-ex-1">p. 1232 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[help lines] (0,0) grid (3,2);
+  \pgfpathqmoveto{0pt}{0pt}
+  \pgfpathqcurveto{1cm}{1cm}{2cm}{1cm}{3cm}{0cm}
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1232">原図（PDF p. 1232）</a></h3>
+<img width="123" alt="PDF p. 1232 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1232-ex-2">
+<h2><a href="#p1232-ex-2">p. 1232 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\colorlet{examplefill}{yellow!80!black}
+\begin{tikzpicture}
+  \draw[help lines] (0,0) grid (1,1);
+  \pgfpathqcircle{10pt}
+  \pgfsetfillcolor{examplefill}
+  \pgfusepath{stroke,fill}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1232">原図（PDF p. 1232）</a></h3>
+<img width="47" alt="PDF p. 1232 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEYAAABGCAIAAAD+THXTAAAACXBIWXMAAA7EAAAOxAGVKw4bAAACIElEQVR4nO3b3ytkYRzHcf+FiTFSWs05c8Y4BqM5ZoghtLVtobWzN7sXzJX8SLhauxdCLkgpRrlgUmZ2zKnJ7prdpnGGJqaQibtJUsYtCkWeUlqSZmt4Ht++9f4DPq9zLp7n5km7vEycnx+A6fr6Iu3sbOf0dANMV1cnSGI+JL2GHietr/vCYQ/7hUILiUQ4KZKiuKl/7GSKx//u7f1CEtshifZcJCGJ2ZBEey6SkMRsSKI9F0lIYjYk0Z6LJCQxG5Joz0USkpgNSbTnIglJzIYk2nORdJ+0v7/idH5rbXlnLeMFnVo0ZGnz0o2iRserq20FXZ12j2f0+FihDvgPkmjIcHzJc46JypJ1N2K7K7ZWFViURgf09qZcXqtqbLAEgzPUGUmR/mU80fx0ca0tu0ziFGWWOiY1pNt+us0VFs0ne83hYRAI6bbBfj2nzVhdnYNDIi0tmAVeJcvjcEiktd9WgU/3+yfgkEghv0XHqTY3f8AhkXxzJoM+m8rB9Vwk0tcencPxHhSJHMolxsxo1A2HRHJNFdXXlYAikcwm9fb2IijSyHeho/0DKNLWSqVeyAJFIlVX5sRiMihSdxs3OdkPijQ9JnZ2fARFkl2lTY3loEh/fFJdbSE0kmTmolH5ZYpEvEdHD++WKSYFvNLb+uIX+0uPlmKSd9Zkb64CRRofyu/r/QyK1NbKuVzDoEhSqSYeX4ZDigTKi4xvWHjeeAP/I0Z9pOSXpwAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1232-ex-3">
+<h2><a href="#p1232-ex-3">p. 1232 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{pgfpicture}
+  \pgfpathqcircle{5pt}
+  \pgfusepathqstroke
+\end{pgfpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1232">原図（PDF p. 1232）</a></h3>
+<img width="24" alt="PDF p. 1232 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAIAAABuYg/PAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADSklEQVR4nM2XS0gqYRiG7UZklBRFF7q4kAiirIiKELRaVBQRbooIgsxFtHDTIqJVC6FFF8haBLXRRVIEEVR02QWJHCy0RRRC5GVhKllW5nQ57zlybGbwONoM0cssHBj/5//++S7v8D6+UbwfCnt7ezOZTHq9fmFhYXp6emlpaXNz8/z8nEvY+/v7wcFBX19fZmZmQkJCSUlJQ0NDa2trbW1tYWEhj8fLy8tTKpUnJydsYbu7u1VVVenp6QMDA0dHR36/n/aA1+tFfN3d3ampqVKp1GAwfAX29PQ0ODiYkpIyNjbmdrsZd2232xFfYmLi+Pj46+trHDD8s6amprKy8uLighFDFg6zuLi4ubnZ5/PFBHM4HCKRqK2t7f7+Pi5SSE6ns66urrGxEWfDAHt5eWlqasLWgsHgF0ghIayKiore3l4G2OTkZEFBwe3tLX4Hg86HB1O8F0H8ecGXl5fI3tXV1f/Crq6ukpOTDw8PQ7eBgM3v/xXvRRCu0N+1Wm12djY5uSgw5HdnZ2f4liUMQopNTU1FgLlcLiQ6uTbZw9bW1rKyssKV8AlbXl4uKysjB8oeFggEMjIydnZ26DB0AZVKxS0M6unpCS/7CUMxbmxscA6bmZmRSCQUGOJFSz09PeUchu6an59PgaHsAbNarZzDjo+PUXAUmM1mA+z6+vo7YI+Pj4BZLBbOYWgROTk5FBiEk93e3uYcptFoMGzpMAzfiYkJzmHoSsPDw3TY7OxsfX09tzBYChwY+ggdhuzAnCVPS/aw/f19Pp+PhKDDoPb29qGhIQ5hMplsdHQ0fEuBGY1GBHd2dsYJbG9vLy0tjVxO9OEJkyMWi5+fn1nC7u7uhEIheb5EgMF3oPf39/d/sBAsRUdHB2wIQRDRYBBMLspwZGQEufQFElyMXC4vLS0NeQsGGASbjSGAoROLYyQLbwglXF5eTut80WDQzc0Nyg7WWqfTxRIixvHi4qJAIOjq6sILi/hMNPsNxvz8PNoodjo3Nxdxs5DZbEYiFBUVoX5hcqIsyPxhARMIUnV1NTo1zhbmVflXCoWipaUlNzc3KSkJVnNlZQVDMfpScXwyYQytr6/DWCr/Sa1Wb21teTyeGFf4qR+D7PUbHfR1jWnVMVEAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.118">目次</a> <a href="section-116.html">← §116　Animations</a> <a href="part-010.html">部扉　X The System Layer →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

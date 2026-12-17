@@ -18,8 +18,8 @@
 // The kinds of the AST in the evaluation (Part II of docs/tikz_language_specification.html): augment adds the
 // methods of a layer to the classes of the AST, and the procedures here only call those methods, so that every
 // layer can use them. The layers of the evaluation, each a module of this directory, are in the order
-//   Kinds -> Values -> Coordinates -> Scopes -> Paths -> Arrows -> Decorating -> PathUses -> Plots -> Nodes
-//   -> Connections -> Statements -> the libraries (lib/: a file for each library)
+//   Kinds -> Values -> NumberPrinting -> Coordinates -> ShapeKeys -> Scopes -> Paths -> Arrows -> Decorating
+//   -> PathUses -> Plots -> Nodes -> Connections -> Statements -> the libraries (lib/: a file for each library)
 // a layer imports only the layers before it (.dependency-cruiser.cjs), and reaches a later one only through a
 // method of the AST. Each layer declares the methods it adds (declare module of TikzNodes.js) and the fields of the
 // state it adds (declare module of Env.js, with their first values in Env.initializers).
@@ -29,15 +29,15 @@ import {List} from "../../../fp/List.js";
 import {AST} from "../../../input/tikz/TikzNodes.js";
 import type {TikzCommand, UseValue} from "../../../input/tikz/TikzNodes.js";
 import type {DrawingContext} from "../DrawingContext.js";
-import type {TikzMmlNode} from "../TikzMmlNodes.js";
-import {readAt, readingScope, readWholeMacro} from "../Macros.js";
+import type {CommandSite} from "../Env.js";
+import {readAt, readWholeMacro} from "../Macros.js";
 
 declare module "../../../input/tikz/TikzNodes.js" {
 	namespace AST {
 		// WithReadValue(v, use) of section 20 for each kind of value (Read.ts calls it, the one entry where a value is
 		// used): a value read when it was parsed is itself, a written value is read by ReadAt, and a whole macro is
-		// expanded once and read again (ReadWholeMacro), use running while its name is in use; a value read by an earlier
-		// step of a coordinate is used in the scope of the macros that it was read from
+		// expanded once and read again (ReadWholeMacro), use running as a level of the evaluation; a value read by an
+		// earlier step of a coordinate is the tree read then
 		interface Parsed {
 			using<R>(context: DrawingContext, use: UseValue<this, R>): R;
 		}
@@ -56,11 +56,10 @@ declare module "../../../input/tikz/TikzNodes.js" {
 /** The names of the methods that the layers have added to each class (augment). */
 const addedMethods = new Map<{prototype: unknown}, Set<string>>();
 
-// (a value read, used with the way to come back later to the names in use here: inside the whole macros that gave
-// it, those names, WithReadValue of section 20)
+// (a value read, used as it is: WithReadValue of section 20)
 augment(AST.Parsed, {
-	using: function (context, use) {
-		return use(this, readingScope(context));
+	using: function (_context, use) {
+		return use(this);
 	}
 });
 
@@ -88,7 +87,7 @@ augment<AST.WholeMacro<AST.Parsed>>(AST.WholeMacro, {
 
 augment(AST.ReadValue, {
 	using: function (_context, use) {
-		return this.resume(() => use(this.x, this.resume));
+		return use(this.x);
 	}
 });
 
@@ -119,38 +118,60 @@ function addMethod(klass: {prototype: unknown; name: string}, name: string, f: u
 
 /**
  * InPicture(c): the statements of the paths, the scopes and the calendars are defined in a picture only (TikZ defines
- * \path, \draw, \node, \scope, … in \tikz@installcommands, tikz.code.tex 1919-1959): on the page (the code of a key
- * used there), the command c is not usable at this place (section 20, ReportMacroProblem).
+ * \path, \draw, \node, \scope, … in \tikz@installcommands, tikz.code.tex 1919-1959): in a text (the page, a text of a
+ * node, a print), the command c is not defined (section 20, ReportMacroProblem).
  */
 /** @spec InPicture */
 export function inPicture(context: DrawingContext, what: string): void {
 	/** @branch InPicture[run] */
-	if (context.page) {
-		/** @branch InPicture[if Γ がページ] */
-		throw reportMacroProblem(what, "not usable at this place");
+	if (context.place.kind !== "picture") {
+		/** @branch InPicture[if Γ.place.kind ≠ "picture"] */
+		throw reportMacroProblem(what, "command not defined");
 	}
 }
 
 /**
- * A TikZ command of the page or of the text of a node, where MathJax reads it, in the context of its place (section 19,
- * TextCommand; section 37): a picture (asPicture) draws into its node from a new state and leaves the state of the place
- * as it is (Picture); any other command is a statement of the place, as in a picture. A declaration of the page that
- * MathJax runs too has no node (CommitDefinition).
+ * A TikZ command of the page or of a text, with its element and the output of the statements that run in it
+ * (CommandSite), or none for a definition that has no element (CommitDefinition): the command runs with that output
+ * (Γ.output).
  */
-export function evaluateCommand(command: TikzCommand, node: TikzMmlNode | undefined, context: DrawingContext): void {
-	var picture = command.asPicture();
-	if (picture !== undefined) {
-		picture.drawInto(node, context);
-	} else {
-		command.evaluate(context);
-	}
+export function evaluateCommand(command: TikzCommand, site: CommandSite | undefined, context: DrawingContext): void {
+	context.withOutput(site?.output, function () {
+		var picture = command.asPicture();
+		if (picture !== undefined) {
+			picture.drawInto(site?.node, context);
+		} else {
+			command.evaluate(context);
+		}
+	});
 }
 
-/** PlaceLabels(labels): the labels after an operation, placed on its segment (Ρ.timer), inheriting Λ.pos (Place). */
+/**
+ * How the next objects of a path (the nodes, the coordinates, the pics and the loops of them) are placed. PathElements
+ * gives it from each element to the next: the objects are placed by it and keep it, an edge from parent gives its own,
+ * and any other operation ends it (OnPath again).
+ */
+export type PlaceNext = (context: DrawingContext, x: AST.PathLabelType) => void;
+
+/** OnPath(x): the object x as an element of its path, which has a place on the last segment only by its own pos. */
+/** @spec OnPath */
+export const onPath: PlaceNext = function (context, x) {
+	/** @branch OnPath[run] */
+	x.place(context, context.pathEnv.timer, false);
+};
+
+/** OnSegment(x): the object x as a label of the last segment (Ρ.timer), inheriting Λ.pos (Place). */
+/** @spec OnSegment */
+export const onSegment: PlaceNext = function (context, x) {
+	/** @branch OnSegment[run] */
+	x.place(context, context.pathEnv.timer, true);
+};
+
+/** PlaceLabels(labels): the labels after an operation, placed on its segment. */
 /** @spec PlaceLabels */
 export function placeLabels(context: DrawingContext, labels: List<AST.PathLabelType>): void {
 	/** @branch PlaceLabels[run] */
 	labels.foreach(function (x) {
-		x.place(context, context.pathEnv.timer, true);
+		onSegment(context, x);
 	});
 }

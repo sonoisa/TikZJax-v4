@@ -145,12 +145,23 @@ class OffsetPosition {
 }
 
 /************ StringReader **************/
-/** The text a rule reads and its correspondence to the text from which it came. */
+/**
+ * The origin of a text that a rule reads (section 20): a text that the user wrote (with its macros replaced by their
+ * bodies and their arguments), or the text of a value that TikZJax computed, whose elements have no data-latex (section
+ * 39, policy-data-latex).
+ */
+export type SourceOrigin = "written" | "value";
+
+/**
+ * The text a rule reads and its correspondence to the text from which it came, and its origin: by default that of the
+ * text where it is (location), which a text made from it keeps.
+ */
 export class SourceText<T extends string = string> {
 	constructor(
 		readonly text: T,
 		readonly source = text,
-		readonly location?: SourceSpan
+		readonly location?: SourceSpan,
+		readonly origin: SourceOrigin = location?.input.origin ?? "written"
 	) {}
 
 	start(offset: number): number {
@@ -212,9 +223,18 @@ export class SourceSpan {
 		return {source: this.input.source, start, end: this.start === this.end ? start : this.input.end(this.end)};
 	}
 
-	/** Keep the range when a transformation left the text alone, or keep its location with the generated text. */
-	withText<T extends string>(text: T, location: SourceSpan = this): SourceSpan {
-		return text === this.text ? this : new SourceText(text, text, location).span();
+	/**
+	 * Keep the range when a transformation left the text alone, or keep its location with the generated text; its origin
+	 * is that of the location, unless given (the text of a computed value: MeaningText.asCode).
+	 */
+	withText<T extends string>(
+		text: T,
+		location: SourceSpan = this,
+		origin: SourceOrigin = location.input.origin
+	): SourceSpan {
+		return text === this.text && origin === this.input.origin
+			? this
+			: new SourceText(text, text, location, origin).span();
 	}
 
 	/** A subrange of the text, measured from its start in grammar input. */
@@ -238,14 +258,18 @@ export class SourceSpan {
 		return true;
 	}
 
-	/** Compare provenance without serializing the page for each cached reading. */
+	/**
+	 * Compare provenance without serializing the page for each cached reading: the same ranges of the same texts, of the
+	 * same origins (SourceOrigin).
+	 */
 	sameOrigin(other: SourceSpan): boolean {
 		let a: SourceSpan | undefined = this;
 		let b: SourceSpan | undefined = other;
 		while (a && b) {
 			if (a.start !== b.start || a.end !== b.end) return false;
 			if (a.input === b.input) return true;
-			if (a.input.source !== b.input.source || a.input.text !== b.input.text) return false;
+			if (a.input.source !== b.input.source || a.input.text !== b.input.text || a.input.origin !== b.input.origin)
+				return false;
 			a = a.input.location;
 			b = b.input.location;
 		}
@@ -254,13 +278,23 @@ export class SourceSpan {
 }
 
 /**
- * Where a rule stopped and the source range in which to show that position; unended when a path ended there without
- * its ';' (the mark of the parse that the grammar of TikZ makes, <unended-path>).
+ * The kind of a syntax error that the grammar of TikZ marks where the parse stopped: a path that ended there without its
+ * ';' (<unended-path>), a statement of \tikzmath whose text after its keyword w does not fit w, and a print of
+ * \tikzmath whose text is not in braces (the statements of a keyword, section 23).
+ */
+export type SyntaxIssue =
+	| {readonly kind: "unendedPath"}
+	| {readonly kind: "mathKeyword"; readonly word: string}
+	| {readonly kind: "printBraces"};
+
+/**
+ * Where a rule stopped and the source range in which to show that position; issue, the kind of the syntax error that
+ * the parse marked there (SyntaxIssue), if any.
  */
 export interface FailurePlace {
 	readonly span: SourceSpan;
 	readonly range: SourceSpan;
-	readonly unended: boolean;
+	readonly issue?: SyntaxIssue;
 }
 
 export class StringReader {

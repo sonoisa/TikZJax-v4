@@ -49,7 +49,7 @@ import {
 	textFrameAt,
 	withLines
 } from "../NodeShapes.js";
-import type {BoxSize, ShapeInput, ShapePlan, ShapeUse} from "../NodeShapes.js";
+import type {BoxSize, PartName, ShapeInput, ShapePlan, ShapeUse} from "../NodeShapes.js";
 import {circleGeometry, rectangleGeometry, rectanglePath} from "./Core.js";
 import {diamondCorner, diamondGeometry, ellipseGeometry} from "./Geometric.js";
 import type {AnchorEntries} from "./OutlineShape.js";
@@ -155,9 +155,14 @@ export function ellipseSplit(input: ShapeInput): ShapePlan {
 	var c = {x: t.w / 2, y: -iy - t.d - lw / 2};
 	var lower = {x: t.w / 2 - l.w / 2, y: -2 * iy - lw - t.d - l.h};
 	var line = [Piece.move({x: c.x - (R.x - o.x), y: c.y}), Piece.line({x: c.x + (R.x - o.x), y: c.y})];
-	return planAroundText(input.ex, withLines(ellipseGeometry(c, R, o, [["lower", lower]]), [], line), "at east and west", {
-		parts: ["text", "lower"]
-	});
+	return planAroundText(
+		input.ex,
+		withLines(ellipseGeometry(c, R, o, [["lower", lower]]), [], line),
+		"at east and west",
+		{
+			parts: ["text", "lower"]
+		}
+	);
 }
 
 /**
@@ -242,7 +247,7 @@ const SPLIT_AXES: {readonly [horizontal in "true" | "false"]: SplitAxes} = {
 
 /** A part of a rectangle split that it places: its name, its number (from 0), its box, and its place along and across. */
 interface SplitPart {
-	readonly name: string;
+	readonly name: PartName;
 	readonly i: number;
 	readonly box: BoxSize;
 	readonly a: number;

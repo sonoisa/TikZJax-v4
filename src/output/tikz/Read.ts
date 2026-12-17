@@ -17,16 +17,16 @@
 
 // The one entry where a value of the AST is used (section 20, WithReadValue): the value that an effect of a key or a
 // procedure of the evaluation gets (KeyArg, Readable) is read where it is used (a written value by ReadAt, a whole
-// macro by ReadWholeMacro), and used while the names of its macros are in use; a value that the state keeps is the
-// value as it was given. The readers below make it the kind that the effect uses (a length, a number, a name, a text,
-// a color, …).
+// macro by ReadWholeMacro, used in the one level of the evaluation that reads it: Nested of section 17); a value that
+// the state keeps is the value as it was given. The readers below make it the kind that the effect uses (a length, a
+// number, a name, a text, a color, …).
 
 import {lexTeX} from "../../input/tikz/TexInput.js";
 import {notRight, unknownKind} from "../../core/tikz/TikzError.js";
 import {AST} from "../../input/tikz/TikzNodes.js";
 import type {NoValue, Readable, UseValue} from "../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../input/tikz/TikzParser.js";
-import {TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
+import {NameText, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
 import type {CodeText, Degrees} from "../../util/tikz/TikzUtil.js";
 import type {Color} from "../../util/tikz/Colors.js";
 import type {KeyArg, NumberValue, PgfValue, ValuePart} from "./Env.js";
@@ -36,9 +36,8 @@ import type {TextSizeValue} from "./Repositories.js";
 
 /**
  * WithReadValue(v, use) of section 20: the value v read where it is used (a written value by ReadAt, a whole macro by
- * ReadWholeMacro, each answering by its method using: Kinds), and use of it, while the names of its whole macros are
- * in use (InUse); the resume that use gets runs a later part of the use in that scope again. The one entry where a
- * value that may hold a macro is used.
+ * ReadWholeMacro, each answering by its method using: Kinds), and use of the tree read. The one entry where a value
+ * that may hold a macro is used.
  */
 export function withReadValue<T extends AST.Parsed, R>(
 	context: DrawingContext,
@@ -52,22 +51,21 @@ export function withReadValue<R>(context: DrawingContext, value: UsedByKind, use
 }
 
 /**
- * ReadOperand(v) of section 20: the value v read (WithReadValue), with the scope of its macros, for a later step that
- * uses it (AST.ReadValue: that step uses it by WithReadValue, in that scope). The one maker of AST.ReadValue: so a
- * value read before another, or before the procedure that uses it, keeps its own scope (the steps of a coordinate,
- * ReadCsValue; the controls of a curved to; the color of the text of a decoration; the style of a text mark).
+ * ReadOperand(v) of section 20: the value v read (WithReadValue) before a later step that uses it (AST.ReadValue: a
+ * value read first and used later, that step uses the tree read by WithReadValue). The one maker of AST.ReadValue (the
+ * steps of a coordinate, ReadCsValue; the controls of a curved to; the color of the text of a decoration; the style of
+ * a text mark).
  */
 /** @spec ReadOperand */
 export function readOperand<T extends AST.Parsed>(context: DrawingContext, v: Readable<T>): AST.ReadValue<T> {
 	/** @branch ReadOperand[run] */
-	return withReadValue(context, v, (a: T, resume) => new AST.ReadValue(a, resume));
+	return withReadValue(context, v, (a: T) => new AST.ReadValue(a));
 }
 
 /**
  * Part(⟨v, p⟩, use) of section 20: use of the part p of the value v of a state that two keys set (ValuePart): the whole
  * value v as it is (use reads it), or the field p of the value v of the key that sets more (the pattern or the phase of
- * dash, a corner of bounding box, a control of controls), given to use in the scope of the macros of v; the result is
- * that of use.
+ * dash, a corner of bounding box, a control of controls), given to use; the result is that of use.
  */
 /** @spec Part */
 export function part<W, P extends AST.Parsed, K extends keyof P, R>(
@@ -152,15 +150,21 @@ export const Read = {
 
 	/** Size(v) of TextBox: an empty value, including an empty macro, removes the length setting. */
 	textSize: function (context: DrawingContext, v: TextSizeValue | undefined): number | undefined {
-		if (v === undefined) {
-			return undefined;
-		}
+		return v === undefined ? undefined : Read.unlessEmpty(context, v, (e) => Read.length(context, e));
+	},
+
+	/** What f reads of the expression of a value of <x-full-or-empty>, an empty macro too: undefined for the empty value. */
+	unlessEmpty: function (
+		context: DrawingContext,
+		v: Readable<AST.Expr | AST.Text<"">>,
+		f: (e: AST.Expr) => number
+	): number | undefined {
 		return withReadValue(context, v, (value) => {
 			switch (value.kind) {
 				case "text":
 					return undefined;
 				case "expr":
-					return Read.length(context, value);
+					return f(value);
 				default:
 					throw unknownKind(value);
 			}
@@ -175,6 +179,22 @@ export const Read = {
 	},
 
 	/**
+	 * IntegerValue(P, e): the integer that the expression e, a value of the key P, is: TikZ reads the value as an integer
+	 * of TeX, and puts the rest of its text in the picture; here the value is computed as any number, and one that is no
+	 * integer is not right (section 38, issue-tex-number-syntax and issue-number-format-integer).
+	 */
+	/** @spec IntegerValue */
+	integerValue: function (context: DrawingContext, key: string, e: Readable<AST.Expr>): number {
+		/** @branch IntegerValue[run] */
+		const n = Read.number(context, e);
+		if (!Number.isInteger(n)) {
+			/** @branch IntegerValue[if n が整数でない] */
+			throw notRight(key, TikzUtil.num(n));
+		}
+		return n;
+	},
+
+	/**
 	 * The expression of a text that TikZJax holds (the value of a macro, a word of a value that it splits, a text of a
 	 * value of TikzJax), read by ReadRequired (section 20), for Length and Number.
 	 */
@@ -183,19 +203,14 @@ export const Read = {
 	},
 
 	/**
-	 * Count(key, t): the count that the text t of a value of the key is, read by the rule of numbers (<x-full>), an integer;
-	 * another value is not right (the counts of .code n args and of the decorations of shapes; TikZ reads them, and the
-	 * dimensions of Dimension, as TeX registers: section 38, issue-tex-number-syntax).
+	 * Count(key, t): the count that the text t of a value of the key is, read by the rule of numbers (<x-full>), an integer
+	 * (IntegerValue; the counts of .code n args and of the decorations of shapes; TikZ reads them, and the dimensions of
+	 * Dimension, as TeX registers: section 38, issue-tex-number-syntax).
 	 */
 	/** @spec Count */
 	count: function (context: DrawingContext, key: string, t: UserText): number {
 		/** @branch Count[run] */
-		var c = Read.number(context, readKeyValue(key, TikzParser.xFull, lexTeX(t).span()));
-		if (!Number.isInteger(c)) {
-			/** @branch Count[if n が整数でない] */
-			throw notRight(key, t);
-		}
-		return c;
+		return Read.integerValue(context, key, readKeyValue(key, TikzParser.xFull, lexTeX(t).span()));
 	},
 
 	/** Dimension(key, t): the length that the text t of a value of the key is, read by the rule of lengths (<x-full>). */
@@ -209,15 +224,15 @@ export const Read = {
 	 * (Spaced: each run one space, none at the ends). A written value or a whole macro is read where the name is used
 	 * (F⟦v⟧ of section 20). The one reading of the names: every place that uses a name reads it here.
 	 */
-	name: function (context: DrawingContext, v: Readable<AST.Name | AST.Text>): string {
+	name: function (context: DrawingContext, v: Readable<AST.Name | AST.Text>): NameText {
 		// (a name, a key of a table of names: no text that is read again; a meaning that gives it, \tikzlastnode, writes
 		// it from the state, nameRow of Macros.ts)
 		return withReadValue(context, v, (x) => {
 			switch (x.kind) {
 				case "text":
-					return TikzUtil.spaced(x.text);
+					return TikzUtil.spaced(NameText.input(AST.writtenTextOf(x)));
 				case "name":
-					return TikzUtil.spaced(x.parts.mkString(""));
+					return TikzUtil.spaced(NameText.join(...x.parts.toArray()));
 				default:
 					throw unknownKind(x);
 			}

@@ -21,6 +21,7 @@
  *      (Copyright (c) Till Tantau and Mark Wibrow)
  *    tex/generic/pgf/libraries/shapes/pgflibraryshapes.misc.code.tex
  *    tex/generic/pgf/libraries/shapes/pgflibraryshapes.symbols.code.tex
+ *      (Copyright (c) Till Tantau and Mark Wibrow)
  *    tex/generic/pgf/libraries/shapes/pgflibraryshapes.arrows.code.tex
  *      (Copyright (c) Till Tantau and Mark Wibrow)
  *    tex/generic/pgf/libraries/shapes/pgflibraryshapes.multipart.code.tex
@@ -96,7 +97,12 @@ export type ShapeKeyType = (typeof ITEM_TYPES)[number];
  * pgflibraryshapes.multipart.code.tex 503), and the pointer of a callout, which its code keeps
  * (.code, pgflibraryshapes.callouts.code.tex 36-37).
  */
-const TEXTLESS_TYPES = ["boolean", "corners", "part fills", "callout pointer"] as const satisfies readonly ShapeKeyType[];
+const TEXTLESS_TYPES = [
+	"boolean",
+	"corners",
+	"part fills",
+	"callout pointer"
+] as const satisfies readonly ShapeKeyType[];
 
 /** A type of TEXTLESS_TYPES. */
 type TextlessType = (typeof TEXTLESS_TYPES)[number];

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§110　Declaring and Using Images | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§110　Declaring and Using Images</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=1176">PGF/TikZ 3.1.12 · PDF p. 1176</a></header>
+<nav><a href="index.html#section.110">目次</a> <a href="section-109.html">← §109　Patterns</a> <a href="section-112.html">§112　Creating Plots →</a></nav>
+<p>4 組　掲載ページ</p>
+<nav class="pages"><a href="#p1177">1177</a><a href="#p1178">1178</a><a href="#p1179">1179</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p1177"><a href="../../references/pgfmanual-3.1.12.pdf#page=1177">PDF p. 1177</a></div>
+<article id="p1177-ex-1">
+<h2><a href="#p1177-ex-1">p. 1177 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\pgfdeclareimage[interpolate=true,width=1cm,height=1cm]
+  {image1}{brave-gnu-world-logo}
+\pgfdeclareimage[interpolate=true,width=1cm]{image2}{brave-gnu-world-logo}
+\pgfdeclareimage[interpolate=true,height=1cm]{image3}{brave-gnu-world-logo}
+\begin{pgfpicture}
+  \pgftext[at=\pgfpoint{1cm}{5cm},left,base]{\pgfuseimage{image1}}
+  \pgftext[at=\pgfpoint{1cm}{3cm},left,base]{\pgfuseimage{image2}}
+  \pgftext[at=\pgfpoint{1cm}{1cm},left,base]{\pgfuseimage{image3}}
+
+  \pgfpathrectangle{\pgfpoint{1cm}{5cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{3cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{1cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfusepath{stroke}
+\end{pgfpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1177">原図（PDF p. 1177）</a></h3>
+<p>原図は、別の権利者のロゴを含むため載せていません。</p>
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p1177-ex-2">
+<h2><a href="#p1177-ex-2">p. 1177 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepackage{xxcolor}
+\pgfdeclareimage[interpolate=true,width=1cm,height=1cm]
+  {image1.!25!white}{brave-gnu-world-logo.25}
+\pgfdeclareimage[interpolate=true,width=1cm]
+  {image2.25!white}{brave-gnu-world-logo.25}
+\pgfdeclareimage[interpolate=true,height=1cm]
+  {image3.white}{brave-gnu-world-logo.25}
+\begin{colormixin}{25!white}
+\begin{pgfpicture}
+  \pgftext[at=\pgfpoint{1cm}{5cm},left,base]{\pgfuseimage{image1}}
+  \pgftext[at=\pgfpoint{1cm}{3cm},left,base]{\pgfuseimage{image2}}
+  \pgftext[at=\pgfpoint{1cm}{1cm},left,base]{\pgfuseimage{image3}}
+
+  \pgfpathrectangle{\pgfpoint{1cm}{5cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{3cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{1cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfusepath{stroke}
+\end{pgfpicture}
+\end{colormixin}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1177">原図（PDF p. 1177）</a></h3>
+<p>原図は、別の権利者のロゴを含むため載せていません。</p>
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1178"><a href="../../references/pgfmanual-3.1.12.pdf#page=1178">PDF p. 1178</a></div>
+<article id="p1178-ex-1">
+<h2><a href="#p1178-ex-1">p. 1178 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepackage{xxcolor}
+\begin{colormixin}{25!white}
+\begin{pgfpicture}
+  \pgftext[at=\pgfpoint{1cm}{5cm},left,base]
+    {\pgfimage[interpolate=true,width=1cm,height=1cm]{brave-gnu-world-logo}}
+  \pgftext[at=\pgfpoint{1cm}{3cm},left,base]
+    {\pgfimage[interpolate=true,width=1cm]{brave-gnu-world-logo}}
+  \pgftext[at=\pgfpoint{1cm}{1cm},left,base]
+    {\pgfimage[interpolate=true,height=1cm]{brave-gnu-world-logo}}
+
+  \pgfpathrectangle{\pgfpoint{1cm}{5cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{3cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfpathrectangle{\pgfpoint{1cm}{1cm}}{\pgfpoint{1cm}{1cm}}
+  \pgfusepath{stroke}
+\end{pgfpicture}
+\end{colormixin}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1178">原図（PDF p. 1178）</a></h3>
+<p>原図は、別の権利者のロゴを含むため載せていません。</p>
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p1179"><a href="../../references/pgfmanual-3.1.12.pdf#page=1179">PDF p. 1179</a></div>
+<article id="p1179-ex-1">
+<h2><a href="#p1179-ex-1">p. 1179 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>%% Draw a large colorful background
+\pgfdeclarehorizontalshading{colorful}{5cm}{color(0cm)=(red);
+color(2cm)=(green); color(4cm)=(blue); color(6cm)=(red);
+color(8cm)=(green); color(10cm)=(blue); color(12cm)=(red);
+color(14cm)=(green)}
+\hbox{\pgfuseshading{colorful}\hskip-14cm\hskip1cm
+\pgfimage[height=4cm]{brave-gnu-world-logo}\hskip1cm
+\pgfimage[height=4cm]{brave-gnu-world-logo-mask}\hskip1cm
+\pgfdeclaremask{mymask}{brave-gnu-world-logo-mask}
+\pgfimage[mask=mymask,height=4cm,interpolate=true]{brave-gnu-world-logo}}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=1179">原図（PDF p. 1179）</a></h3>
+<p>原図は、別の権利者のロゴを含むため載せていません。</p>
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.110">目次</a> <a href="section-109.html">← §109　Patterns</a> <a href="section-112.html">§112　Creating Plots →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

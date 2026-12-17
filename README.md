@@ -23,7 +23,7 @@ TikZJax needs MathJax's `textmacros` package, which reads the texts of the nodes
   MathJax = {
     loader: {
       load: ['[tex]/textmacros', '[custom]/tikz.js'],
-      paths: {custom: 'https://cdn.jsdelivr.net/gh/sonoisa/TikZJax-v4@4/build/'}
+      paths: {custom: 'https://cdn.jsdelivr.net/gh/sonoisa/TikZJax-v4/build/'}
     },
     tex: {
       packages: {'[+]': ['textmacros', 'tikz']}

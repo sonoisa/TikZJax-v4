@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§18　Pics: Small Pictures on Paths | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§18　Pics: Small Pictures on Paths</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=262">PGF/TikZ 3.1.12 · PDF p. 262</a></header>
+<nav><a href="index.html#section.18">目次</a> <a href="section-017.html">← §17　Nodes and Edges</a> <a href="section-019.html">§19　Specifying Graphs →</a></nav>
+<p>16 組　掲載ページ</p>
+<nav class="pages"><a href="#p262">262</a><a href="#p263">263</a><a href="#p264">264</a><a href="#p265">265</a><a href="#p266">266</a><a href="#p267">267</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p262"><a href="../../references/pgfmanual-3.1.12.pdf#page=262">PDF p. 262</a></div>
+<article id="p262-ex-1">
+<h2><a href="#p262-ex-1">p. 262 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \fill [fill=blue!20]
+     (1,1)
+  -- (2,2) pic             {seagull}
+  -- (3,2) pic             {seagull}
+  -- (3,1) pic [rotate=30] {seagull}
+  -- (2,1) pic [red]       {seagull};</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz \fill [fill=blue!20]
+     (1,1)
+  -- (2,2) pic             {seagull}
+  -- (3,2) pic             {seagull}
+  -- (3,1) pic [rotate=30] {seagull}
+  -- (2,1) pic [red]       {seagull};</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=262">原図（PDF p. 262）</a></h3>
+<img width="96" alt="PDF p. 262 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAABSCAIAAAA0BMpQAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAE8klEQVR4nO3d7U9TZxgGcP8XolWsLaIMKjMZVB1zE6zEqFUhQbMMFA3oRJ2MrYQwqdTUOSCFxI0RUdJNGDhgyAashEE7oOFFYicWoQwKo2tLESFlezaWfWhpaenpy/2cO7k+Nc+V5+V32p5+Od1kt1sXF8cxILKy8nrT0tLv8/MaDIiQdxeCQQqCAQuCAQuCAQuCAUvogj179n15+afnz4tFon3x8dGHDr2VmpoklV5ua/vSVUWna3SopKQkFhVdclNhJB0dlTLZFbK8xMQ4Mq9IJDx3TlxWlvf0aYOrSmdn1f+VuLg3ViulpR+7qYQo2NRUh0yWExPDFwpjJJLM2trPtdpHev2T4eH69vav7ty5fuLEwfDwMLK9gYHa1YrRqLp9+yqpkJ07VMhRksrJk+85VBjJ4GDdhQuneDzOsWPvkAWQy2Jo6LuxsSdk9oaGkvz8TLIFsipyxZBNrVbIgKysFC5385qVgoKLzpXQBbNa1cXFH5KTJYf+8mWrm5Fmc3dNjYzwHD369s2b2d5WRkebfVwqOeK0tCPkZCsrC02mX9yMNBjayKa2bQvLzU0/ezbZwwq5ZEklLy/DYukJXTCS+/elMzMqz8crleXZ2YXd3SatdtHDVFT80Nqq93z8munqmpXLlZ6P12gsOTmfVVff8nxrc3Nd9+4VOL8eWmBeZXZ2qLd3WaP5C0T6+18zsmuoYLC02A4GTovVYBC12AsGVIulYHC12AgGWot1YNC12AVGgRaLwOjQYgsYNVqsAKNJi34wyrQoB6NPi2YwKrWoBaNVi04wirUoBKNbizYw6rWoAmODFj1gLNGiBIw9WjSAsUoLPBjbtGCDsVALMBg7taCCsVYLJBibteCBsVwLGBhqQQJDLUhgqAUJjGj19aEWEDDUggSGWpDAUAsSGGpBAkMtSGCoBQkMtSCBoRYkMNSCBIZakMBQCxIYakECQy1IYKjlbzCrVW00unwGoXdgqOUPMJ2uUS6/Jha/GxkZvmPHloiIrVLpZQbA/tVaCvrOgWZNsObmcqEwJjZ2Z2FhVmdnlfPzRzcOhlrMgj1/3pSUFC8SCdXqGua/w1CLWbCWlgryuVdXd9crKk/BUItZsJoa2e7d28k7bANa64MB1lKvBH8NTmBNTQqBgP/iRcvGtNYBC6KWttGgv1b2x4Hjti18GydifmukjbPTtplnjoo3vP/J8NcaTY/d8USaJvUfKbyqBBhsdLQ5Korri5Y7sGBpjSja/9yTYOUJ9FdLBpQjDqfc32L8TfrtbIJ4IYw7duXur6qF/yqxB0mFvLJmRVdc51AJClhCwpuPH5f6ouUSzGTSDg7O+/hwd6/T/8q0TzSbnDZSq1138IBqeuK63LZ9l0Ug9K7CjRp51B+YHalU0wpFY35+eUZG7uHDp86cOeKj1vrfYYGOoc278VMdtl6ld5UZ1bzbP2bwPeSH8I0bH0RH8/bu3ZWefryo6FJ19a36+i8mJn6iDgx4yL3f6dOJhKqiQjI56eXF51kQjLGQ+3Uej/PwYbFfZ0EwZiKRZO7fv2d8/Ed/T4RgDKSg4GJqapLZ3B2AuRDM15SU5CYnH7Ba1YGZDsF8Sl/fN3w+x9Wfs/kjCLbxWCw9AgFfpaoK5KQItvFMT//84IF/7wmdg2DAgmDAgmDAgmDAgmDA8g/Y8vLcwsIIBkTs9ld/AwAqswVIJ9sNAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p263"><a href="../../references/pgfmanual-3.1.12.pdf#page=263">PDF p. 263</a></div>
+<article id="p263-ex-1">
+<h2><a href="#p263-ex-1">p. 263 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz {
+  \path (0,0) pic [pic type = seagull]
+        (1,0) pic                      {seagull};
+}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz {
+  \path (0,0) pic [pic type = seagull]
+        (1,0) pic                      {seagull};
+}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=263">原図（PDF p. 263）</a></h3>
+<img width="70" alt="PDF p. 263 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGkAAAARCAIAAABRkRXBAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABwUlEQVR4nGP49+/379+vRxGpCBhuDH//fv7y5cwoIhUBw2007EbDbjTshhAaDbvRsBu0Yffp06njx5fNmtVYU5NRWBhXWpo0YULlpk1TX7w4RLyW/v4K/Fqogl69OrJt2wyg88rKkoD2VlWlAd1w+PDijx9P4tLy+jUWLQcPLsSjhaiw27Nnbmysn5aWckSEV1tbwbJl3Zs3T123biLQpszMCBMTbUdHs9mzG4HWw7Xs2zc/Lg6LlokTQVrMzfUwtVCO3rw5On9+q7OzhampTmpqKNB5a9dOBNoLtL2jozAqyltTUxlI7tgx6/Pn03Atixa1A7WYmekia1m+vAeoJTraB6glMtILWQuxYQdMI9bWhmFhHng0A9H161uAKUtHR7WxMWfDhsnEa9HWVgFqoTwE37073tNTCjQNmGquXt2ER+XevfOA6QAYuEuXdvX2QrVcurQBv5aEhACgFmCAEht2QJ/X1WXeuLGFSA+8f3+iu7sEGFckaenrK7twYR2FYXfnzg5gHAATEZHqb9/eDswW9fVZxGsBWlFengwshYgKu1FEDBoNu9GwGw27oYVGw46ysPv37/u3b3dGEakIGG4ArBNf3gavrjAAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p263-ex-2">
+<h2><a href="#p263-ex-2">p. 263 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz { % different ways of placing pics
+  \draw [help lines] (0,0) grid (3,2);
+  \pic  at (1,0)     {seagull};
+  \path (2,1)    pic {seagull};
+  \pic  [at={(3,2)}] {seagull};
+}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz { % different ways of placing pics
+  \draw [help lines] (0,0) grid (3,2);
+  \pic  at (1,0)     {seagull};
+  \path (2,1)    pic {seagull};
+  \pic  [at={(3,2)}] {seagull};
+}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=263">原図（PDF p. 263）</a></h3>
+<img width="134" alt="PDF p. 263 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p263-ex-3">
+<h2><a href="#p263-ex-3">p. 263 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz [scale=2] {
+  \pic at (0,0)                   {seagull};
+  \pic at (1,0) [transform shape] {seagull};
+}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz [scale=2] {
+  \pic at (0,0)                   {seagull};
+  \pic at (1,0) [transform shape] {seagull};
+}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=263">原図（PDF p. 263）</a></h3>
+<img width="119" alt="PDF p. 263 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALIAAAAUCAIAAACmrfDMAAAACXBIWXMAAA7EAAAOxAGVKw4bAAACjUlEQVR4nO2W30taYRjH+19ia/ZDCwtdW3PTftgynbsoN6FswlhGFxFL5tpk7KKxYcxi2WjdtBQdBmMuCmGDLdPUIayfN0WQg6Lo51FwF8aeIcjh9FqnVCJ44HMhep738x6e7/v45sRif2KxMIIkOTz8m0NRoUjkF4IkiccpjAXCBGOBEMBYIAQwFggBjAVCAGOBEMBYZJ6Dg4DPZxsYeKbT3auvvykQcEtLC3i8PEAo5AENDdKurgcjI6+Wlr6maRkcNLa13U9aiouv0C2dnZqzWTAWGWNt7ZvF8lwuvwXtUalu9/R0jI9bFha+7O3N0B/b3PQEgw673WQwPJTJRCUlHK327tiYeXd3ho0lHP4+NPQCLFDY2FibsMzNfWZYtrbA8oluaW5WOJ1vWVpYxQLWmpr6aLO96eszACDzeq2MfRwt8XhG6SXT06PHl1xQKCrocr1TKiVwXo1GXSBgP1X59rZ3YuJ9a6uqqOgynPtQyJnqSbrF77eDl70F2uF2f4DplbCcuMnjYgGJGx5+WVl5NT8/F+Lf3f0o0WMIIAwoDie3ru4GzCh4MUZJTc21VCVS6XVGycVlf98PBxeGdkuLEvqU/mowM6qryyUSIbSQYeHzCzJoqaoqF4sFdAurWKyv/4BGFhZegr7CgEpVDNHW67UQQHhseXkSSrjcPPg8O3tCSWLljY2f597aM2O1voaXbW9Xr666M7sy9F6hEEPnYCQ7HCa4LmTPIhKVgeXor+RYmM1Penv1Ozs+NgI4+ibTY9j9aUv6+5+eY1/TYXHRpdHcWVmZzJ4C/nMrKvhNTfJsW9RqGdxeGd/jlRMhgLFACGAsEAIYC4QAxgIh8D8W0eh8JPIbQZLE49F/sTnML1ykJfwAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p263-ex-4">
+<h2><a href="#p263-ex-4">p. 263 · 例 4</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz [rotate=30] {
+  \pic at (0,0)             {seagull};
+  \pic at (1,0) [rotate=90] {seagull};
+}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz [rotate=30] {
+  \pic at (0,0)             {seagull};
+  \pic at (1,0) [rotate=90] {seagull};
+}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=263">原図（PDF p. 263）</a></h3>
+<img width="53" alt="PDF p. 263 の原図（例 4）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAA7CAIAAABjQJpjAAAACXBIWXMAAA7EAAAOxAGVKw4bAAACCElEQVR4nO3azUvCYBwH8P6VInC1crP5golCdag8GBUGUV3SU2BBl4oOgSRht7BuYq9CYAerS28WgVnSOnrslSBQi8xKELWe6OaW1Cn5/R74HsYefrAP29jDl1Vksw9vbzEkyeffKzKZm9dXEUny+TQFgw4FQw9k8Oqq+/7+CAv46mqX55nn5zMs4OHhfq/XKT0PE5xKRTlO8fR0igUcDHocjj7ZJZhg8jxvbs4jAhsMqng8jAjMMJU/LcEEq1Q1uMCCwOICM0wVLrBWWy/7EQYLttm6Dg8XEYH9/tmxMRsi8ONjRK1m0+lzLGCSgQGL7GYLLFgUA3o9J73JYMEkZrNpf9+LBXx9vUdeY1oAAAWnUlGWrUZUAGxvL9ACADSYFgDQwTzP4ALTAgA6WKdT4ioABgfxFQDj43ZEYIwFQG+vmWwwEYFFMWA0CrgKALd79Pb2ABFYNhQMPRQMPRQMPRQsSSTid7lGLJYmsnFpaKjlOEVjI0+O7fbulZWZu7uQdCQaXS8a0es5k0ldYuT/wfF4eG5uQhDYzs6WpSVXLLZVtHp8vDw1NaTR1FmtraGQ7/ukxzP5PeLzTReNJBIyI+UCvrjY4HnG6XRIt2bSkEvv6GhubzcqlQri+f1IT09buYCTyRPpf6ilEw6v/XXk8nKnXMCAQ8HQQ8HQ8wUuFDK53AuSfHzkPgGqvmY8Q+je0QAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p263-ex-5">
+<h2><a href="#p263-ex-5">p. 263 · 例 5</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \draw
+  (0,0) to [bend left]
+           pic [near start]       {seagull}
+           pic                    {seagull}
+           pic [sloped, near end] {seagull} (4,0);</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz \draw
+  (0,0) to [bend left]
+           pic [near start]       {seagull}
+           pic                    {seagull}
+           pic [sloped, near end] {seagull} (4,0);</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=263">原図（PDF p. 263）</a></h3>
+<img width="161" alt="PDF p. 263 の原図（例 5）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p264"><a href="../../references/pgfmanual-3.1.12.pdf#page=264">PDF p. 264</a></div>
+<article id="p264-ex-1">
+<h2><a href="#p264-ex-1">p. 264 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \pic [pics/code={\draw (-3mm,0) to[bend left] (0,0)
+                                      to[bend left] (3mm,0);}]
+      {}; % no pic type specified</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=264">原図（PDF p. 264）</a></h3>
+<img width="37" alt="PDF p. 264 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADcAAAARCAIAAAD2TKM6AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAA4klEQVR4nGP4+/fbly9nBjP6+/czw6grR1052NCwc+WbN0evXt107NjSc+fW3L+/m3Qtu2jlys+fT+/YMSszM8LISMvcXC8oyDUxMTA21s/BwczQUNPNzWry5OpHj/ZiasnOjkLT4uhoZmCggVUL+a589+54X1+5np460I4tW6a9fn0EU82FC+t6ekqBTgkNdT95cgVEC9ApQC2bNk3FquXSpQ3IWih1ZXCwW1VV2tOnB4gxZdeuOfb2ptraKiRpcXIy37dvPhVinCSENfCogoZdHh915agr6erK/yDwZ3Cj/wAKGqjxjocxtwAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p264-ex-2">
+<h2><a href="#p264-ex-2">p. 264 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \draw (0,0) .. controls(1,0) and (2,1) .. (3,1)
+  foreach \t in {0, 0.125, ..., 1} {
+    pic [pos=\t] {code={\draw circle [radius=2pt];}}
+  };</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=264">原図（PDF p. 264）</a></h3>
+<img width="128" alt="PDF p. 264 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p264-ex-3">
+<h2><a href="#p264-ex-3">p. 264 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \pic                      {my pic}; \space
+\tikz \pic [red]                {my pic}; \space
+\tikz \pic [draw]               {my pic}; \space
+\tikz \pic [draw=red]           {my pic}; \space
+\tikz \pic [draw, shading=ball] {my pic}; \space
+\tikz \pic [fill=red!50]        {my pic};</code></pre>
+<p class="input-note">図中で参照する my pic の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  my pic/.pic = {
+    \path [pic actions] (0,0) circle[radius=3mm];
+    \draw (-3mm,-3mm) rectangle (3mm,3mm);
+  }
+}
+\tikz \pic                      {my pic}; \space
+\tikz \pic [red]                {my pic}; \space
+\tikz \pic [draw]               {my pic}; \space
+\tikz \pic [draw=red]           {my pic}; \space
+\tikz \pic [draw, shading=ball] {my pic}; \space
+\tikz \pic [fill=red!50]        {my pic};</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=264">原図（PDF p. 264）</a></h3>
+<img width="192" alt="PDF p. 264 の原図（例 3）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p265"><a href="../../references/pgfmanual-3.1.12.pdf#page=265">PDF p. 265</a></div>
+<article id="p265-ex-1">
+<h2><a href="#p265-ex-1">p. 265 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \fill [fill=blue!20]
+     (1,1)
+  -- (2,2) pic [behind path]      {seagull}
+  -- (3,2) pic                    {seagull}
+  -- (3,1) pic [rotate=30]        {seagull}
+  -- (2,1) pic [red, behind path] {seagull};</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz \fill [fill=blue!20]
+     (1,1)
+  -- (2,2) pic [behind path]      {seagull}
+  -- (3,2) pic                    {seagull}
+  -- (3,1) pic [rotate=30]        {seagull}
+  -- (2,1) pic [red, behind path] {seagull};</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=265">原図（PDF p. 265）</a></h3>
+<img width="96" alt="PDF p. 265 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAABSCAIAAAA0BMpQAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEeElEQVR4nO3d708TSRgHcP+TMzGKwHkIBUkDFekRXqCCFTBqIhRSiEpMIOAFkBdGAzl/R/AuvpA7pWKrxNrI6eUUEGgLLbQKiNhGo+YMYlHcUggoFnROEl8A0m479vrMPMn31Wa/3Zn97HT7qrPC4xGmpp5iQGRubnrFzMzI5KQVAyKzsxMIBikIBiwIBiwIBiwIBiwhCuZymTs6LtXUFO/cmZaQEB0VFSaRRGZkyIuLc5qazgwPty9ZMRjUCyrp6cnLVKhkZKRDpztbVpZHhhcbG7l+/VqpNIqM4ciRA62tf5BRLVnR6+u+VshQ5yuHDxd9qxK6YA7HrdJS5erVP+Tnb29o+LW7+wqZHjkuCOb+/hvNzb9VVhauW7dmy5akO3cuzFeePPmbTJ5UcnMzFlQGBvSkUlW1d0GFStra/lQofiafXF6uIgBkeO/edc97WCxatfqYSpUZFrayqGi33f7X10pWVmpExKoFldevO0mlsfH44krogk1M9JaU5CQmxly8WP32rWn5k7u6GvfsSU9Jke7fv0ts5dGjmwEOlTwimzdvJLf+7l0vTwBZLhrNSZlMkpen2Lp1k48VrfYUqRA8t7sndMFIjMbLhM33863We2bz5P37H32P1frBZpsRVVkci2VKq7WJqtTWNpEnRtTdIMtx8cHQAhOV0VG7zeaxWj+BSF/fByqzhgoGS4t3MHBaXINB1OIXDKgWp2BwtXgEA63FHRh0Lb7AGNDiCIwNLV7AmNHiAuyL1uz/fqMRjEctxsHY02IZjEktZsFY1WITjGEtBsHY1mINjHktpsB40GIHjBMtRsD40WIBjCst8GC8acEG41ALMBifWlDBuNUCCeZ08qsFD4xzLWBgqAUJDLUggaEWJDDUggTmdDpQCwwYakECQy1IYKgFCQy1IIGhFiQw1IIEhlqQwFALEhhqQQJDLUhgqAUJDLUggaHWdwUbHm53OG69eNFCBwy1vgeYyXS5oqJALo+XSCJlMkla2sZz56oogKEWXTC3u6e+/mhc3I+ZmakazcmXL9tofiWiFl2wvj6dVBpVUpLz7Nk/9N9hqEUXjKynmJiI3t6roqh8BUMtumC1tZVJSXFOp8EPLe9gqEUXTKs9lZy8YXTU6J+WFzDUogv24MH1+PifXr0KaMuDb4KhFt3YbFOJiTFi/wndVzBB6LfbhaGh8SDHrrE8bh4c6h/z4WTX4/bn9gaT/ZJJXEXdNdQ7EoS5DA4KOp2xuvr3fft+yc5WJiRsKi1VBqjl/R0W7IxbxJ3v7pn8t1V0RcxeBn7EYFDn5maEh69SKFJOnCi7du202ax5+FA/NtbFHBjwkF/qcnl8VlZqS0u9qC0ufA+CUUtd3aHo6PAl99+gGASjELKYCgt3KJXbvG7YE3gQjEIKCrIPHswPzrUQLNDU1BSrVJlBuxyCBZTOzgaZTCIIy+2pRzcI5n9cLnNsbOTAgD6YF0Uw//PmjfH27fNBviiCAQuCAQuCAQuCAQuCAct/YB7P+PT0cwyIzM29/wy5l+CJd2EaqQAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p265-ex-2">
+<h2><a href="#p265-ex-2">p. 265 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \pic foreach \x in {1,2,3} at (\x,0) {seagull};</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\tikz \pic foreach \x in {1,2,3} at (\x,0) {seagull};</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=265">原図（PDF p. 265）</a></h3>
+<img width="107" alt="PDF p. 265 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKEAAAASCAIAAAC8bSk6AAAACXBIWXMAAA7EAAAOxAGVKw4bAAACU0lEQVR4nGP4///PKBrW6D/Dly8Xv3w5M4qGK/r79/NoHA9zNBrHwx+NxvHwR6NxPPzRaBwPf0RsHH/8ePL69S2HDy8Gops3twK5JGm5cWMLMVqogl6/PnL27BqgpcePL3v4cA+pWh48IEoLVRDQeSdOLAfae/r0KqAbaKSFQByfOrWioiLFwkJfW1vFy8suMTEQiDw9bbW0lC0t9SsrU4FBg6YFaDdQHFMLkItLC+Xo06dT69dPSkgI0NFRNTHRDglxA1oaE+NrZ2eioaEItH3SpKrHj/ehadmwYXJSUhCaFnt7U1xaqIKePz84dWqtj4890Bag86KjfYD2Am03M9MFhmpsrN+aNRPQ8gNEi5+fI7KW0FB3oBZNTexaiIrj1av7gb719rZbtKgda3p58eLQvHkt7u7WtrbGa9dOBIoASbgWoCxWLQsWtCJroRwB3dbRUQiMp7S0sN2753z+fBpTzeXLG9rbC42NtYFReO7cGogWPT11oJadO2dj1XLt2mZkLVRxKrAwS04OAtrb0pIHdBKmAqBL9u6dl50dBfROY2PO06cHIFoMDTWBXPxadHXVGhqygVqIjePW1vzU1NCrVzcR43Sg3UB3KCpKA/MEVnfg0tLUlEthqAF96OJi2dNTijVJYaLt22cCk5eGhhJJWoAJF1g8UuhUYKIBlhbAlI01SaGhN2+O9vWVA3Mt8VrevTs+YUIlsKQElk9ExTEZiMi6YTCgoeLUV6+OEBO7BNFou3r4o9E4Hv5oNI6HPxqN4+GPRuN4+CNQHP8fBcMdAAAmDw8lRa8LsAAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p265-ex-3">
+<h2><a href="#p265-ex-3">p. 265 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[every pic/.style={scale=2,transform shape}]
+  \pic foreach \x in {1,2,3} at (\x,0) {seagull};
+\end{tikzpicture}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \draw (-3mm,0) to [bend left] (0,0) to [bend left] (3mm,0);
+  },
+}
+\begin{tikzpicture}[every pic/.style={scale=2,transform shape}]
+  \pic foreach \x in {1,2,3} at (\x,0) {seagull};
+\end{tikzpicture}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=265">原図（PDF p. 265）</a></h3>
+<img width="130" alt="PDF p. 265 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMMAAAAVCAIAAAB0es3PAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEWElEQVR4nO2Y6U9UZxSH/TvapmhBGAEpZatsStAiS4lBKCrQGq3jUhbFBhCiIEltEGU0pC1ELTsoYOIC1JZ9UyyDfDEuoBHjCtKIOn6baPs0txknMyx37r2JafJOfh8mmXvPc97z/t5z3swis/kvs3laSEiN3r41LzKZRl+/HhESUqM3b0zCSUIaSDhJSBsJJwlpI+EkIW0knCSkjYSThLSRQifdvfv7uXOlRUWZen1CfHxEWFiApMTESL3+q+Li7y9c+OnevT9UJmdNSUh4R+G7TMrMzNVr1842NBzJy9u+ZUtcVFSoFGHNmsCUlNj09OTy8oKuroqpqQE1eb54cXV09B0lOnqlNSU1NamsLH9BCr92d1eeOFFIVrzFu1IQciZmbq6e+EZjIytSkyqU3t6qkyfnpNTVHVZGccBJz54N1tYexiuurk4UKzPzm6qqQxSIIj582C3JaGzq7Py1ouKHjIyUiIggne6T5OQvT58+Oj09KDMhibJxY7ROtyQyMmTPnv8oGMJCGRlplii7d3/NM+STlBRjTRkf/81gyA4P/9zd3ZlQ+fm7mpoM/f01Y2NtUoSJifahoYa2tjIew6YBAct9fNyzsrb29FS9ejUsM1ULhVQpi4Vy+3arDeX48VwLhbrhGIliMhkhZmdv9fX18Pf35JmSkqzW1l94i3elIOQ8MFBL5IKC7zZtivbwcGHjeezWrVb520wEKND9/DwkSkvLz/aU5uZj1hTO6o0bFzVzEquFum5duKfnUrLp66t++fJPmdE5rFRq797Ny5Y5U+v29lPzUKh4XNxqNRQ3tyXe3jqMtWqVP3t8/fp5+bV++rSvsbFkw4YoF5ePCYVL5noSv5aW5q1Y8aliCs3A2fkjPz9PJ6cPKEt9ffGTJ73yg+AhgyEHOs4gk3lO6Z07l1gLK4JCs8Ex8il4i+D4SaIs2LbncxI7VFl5iONC36Mlyk/CXhxBbMR6SKumpsj63PO9uvpHHED36ug4haUUxH/woGvfvm1eXq6kih0538SU70VrTU720+1CQ31jYlZeuVJvQ9m/f6eXl9uBA7sotLJSDA+fIcPAQG96Q1CQtz1FvrA7LYR86NwTEx02FKodEuLDIGNFavZOotClmAA2FGvN7iS2k2rSjQ8eTKV8avKwEVefnJxvcSczCw9Bod8ynmmzygI+etRDQDoEBrVMdxbMrCF/KMqsiQYH67gCxsaGXb5cx2bYUxwV94/167+guzMBrSlc+5jRUJSF5cDT1YKDP8NP9+93MvpJ24aiXhYK1z4o9g/M7iS2gYvO48cOtFyHRCo7diQuXvwhaTnUcm2ES9gD7rOzXm4wWVpaUmFhmppU2WnmCNN5LopM3bzZwjYwhWf9lba0dm0wFxc1peBYci+kz81FUS+JwsizL8X7/Bfg+fOh98JVUL7/S6rkqbgHq5T4P0lIGwknCWkj4SQhbSScJKSNhJOEtNG/TvpbfMRHi88/roHOHXGzljcAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p266"><a href="../../references/pgfmanual-3.1.12.pdf#page=266">PDF p. 266</a></div>
+<article id="p266-ex-1">
+<h2><a href="#p266-ex-1">p. 266 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{animations}
+\tikz {
+  \pic :rotate={0s="0", 20s="90"} {seagull};
+  \pic at (1.5,1.5)               {seagull};
+}</code></pre>
+<p class="input-note">図中で参照する seagull の形状を指定するため、<samp>\tikzset</samp> で pic の定義を補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\usetikzlibrary{animations}
+\tikzset{
+  seagull/.pic={
+    % Code for a "seagull". Do you see it?...
+    \coordinate (-left wing) at (-3mm,0);
+    \coordinate (-head)      at (0,0);
+    \coordinate (-right wing) at (3mm,0);
+    %
+    \draw (-left wing) to [bend left] (0,0) (-head) to [bend left] (-right wing);
+  }
+}
+\tikz {
+  \pic :rotate={0s="0", 20s="90"} {seagull};
+  \pic at (1.5,1.5)               {seagull};
+}</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=266">原図（PDF p. 266）</a></h3>
+<img width="206" alt="PDF p. 266 の原図（例 1）" src="data:image/png;base64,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NsEezIndunXDdlxcHC4jal62bJntX2SueigVBD8TExNjY2Px+hMRETFp0qRVq1apX2Ebo4bOTps2DedU99NPl6FK+OTJk9atW7/00kvnz58XvgI7d+7s3Lnz/fv3sX3v3r2mTZvGx8crX8EliPH55597eHg8rODp06fKfhj46quvqud58OABlINI2K/suXnzJm6F7777LjIyEqtr9TUYk8X48eOVY44dO1a/fv2zZ89alm3DT/zcvn37c889hzOod3l0dDR6d+rUqWovSLXNUc9HH32kThn42KJFC+WjPV2ulPXr17/11lvq+wW08fHxwUZxcTFePdTf9eWXX+Jaqa0wHPC5Xr16SUlJeL/Antu3b9etW3fXrl02fpeNoVSw9HPLli2YL9SvMB+pM/iwYcPUMQKYRtWP9NNlWEp48uTJF154oX379sokbfkV5k7cZIcPH1Y+jhs3zt3d3fI8/fv3r3R9i8Msz5OWlibcrF9//XWjRo2UvxLjKaooAdsbNGigHgM38OyyPG2161tPT8+ePXuqH/FUVIu3h6qaw0AUg4eG5cHoIO54+7ssAAkbNmyIp7G6p3HjxgMGDDBXXBC0VZ/GmzdvxkdMauqRGzZsqFOnjuWz68MPP7T9YlLtUFr66evr6+3trX6FWSAmJkb5vZjKLS84FhF4RUJnzfTThQhjiQkSgxccHCx8hUfimTNnzP9+RGBQIZVlw6r8xKOmWj87duwotMJzQHmY4A64cOFCp06dsG60PKBaP3fs2IE92dnZykcsBW1eBpGqmptMJuxPTU21PBjreexUn3LVdlkAq0QcsHfvXnUPHm64zsr26dOnlfVIYWHh2rVrcST2qEfCE+yx/MMe1tJDhw610bVqh9LSTywlcH58xJSECtXVNd5oMI8LZ8Y6Ai8s2Ph/q1lssGMmw/8AAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p266-ex-2">
+<h2><a href="#p266-ex-2">p. 266 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{animations}
+\begin{tikzpicture} [flapping seagull/.pic={
+    \draw (0,0) :path={
+      0s= {"{(180:3mm) to [bend left] (0,0) to [bend left] (0:3mm)}"=base},
+      1s=  "{(160:3mm) to [bend left] (0,0) to [bend left] (20:3mm)}",
+      2s=  "{(180:3mm) to [bend left] (0,0) to [bend left] (0:3mm)}",
+      repeats };
+  }]
+  \pic :rotate={0s="0", 20s="90"} {flapping seagull};
+  \pic at (1.5,1.5)               {flapping seagull};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=266">原図（PDF p. 266）</a></h3>
+<img width="153" alt="PDF p. 266 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p267"><a href="../../references/pgfmanual-3.1.12.pdf#page=267">PDF p. 267</a></div>
+<article id="p267-ex-1">
+<h2><a href="#p267-ex-1">p. 267 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{angles,quotes}
+\tikz \draw (3,0) coordinate (A)
+         -- (0,1) coordinate (B)
+         -- (1,2) coordinate (C)
+            pic [draw, "$\alpha$"] {angle};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=267">原図（PDF p. 267）</a></h3>
+<img width="123" alt="PDF p. 267 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p267-ex-2">
+<h2><a href="#p267-ex-2">p. 267 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikzset{
+  pics/my circle/.style = {
+    background code = { \fill circle [radius=#1]; }
+  }
+}
+\tikz [fill=blue!30]
+  \draw (0,0) pic {my circle=2mm} -- (1,1) pic {my circle=5mm};</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=267">原図（PDF p. 267）</a></h3>
+<img width="73" alt="PDF p. 267 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.18">目次</a> <a href="section-017.html">← §17　Nodes and Edges</a> <a href="section-019.html">§19　Specifying Graphs →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

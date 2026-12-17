@@ -20,13 +20,10 @@ import {TikzUtil} from "./TikzUtil.js";
 export type ColorModel = "rgb" | "gray" | "cmyk";
 
 /**
- * A color of xcolor: its model and components, and q, the part of the color of the surrounding text
- * (currentColor) in it. The value is q * (the surrounding color) + (1 - q) * (model, c).
- */
-/**
- * A color of the text of a node (Foreground, the color of a text part): its value, whose part of the current color is
- * that of the state where it is read, the color whose part of the current color is the color around what it colors
- * (around), and the CSS value of that color.
+ * A color of the text of a node (Foreground, the color of a text part): its value, whose part of the reference color
+ * is evaluated in the state where it is read, the color evaluated with the reference color of the text for the current
+ * color (around: its reference color is that of the text, around what it colors), and the CSS value of that color
+ * (ColorCSS).
  */
 export interface ForegroundColor {
 	readonly value: Color;
@@ -34,6 +31,11 @@ export interface ForegroundColor {
 	readonly css: string;
 }
 
+/**
+ * A color of xcolor: its model and components, and q, the part of the reference color in it (section 26, sem-color:
+ * the color where the color is interpreted, currentColor in SVG and CSS). The value is q * (the reference color) +
+ * (1 - q) * (model, c).
+ */
 export interface Color {
 	// (a fill is a color or a pattern: Fill)
 	readonly kind: "color";
@@ -58,8 +60,11 @@ export const Colors = {
 		return {kind: "color", model: "cmyk", c: [c, m, y, k], q: 0};
 	},
 
-	/** The color of the surrounding text (the color of a picture at its start). */
-	current: {kind: "color", model: "gray", c: [0], q: 1} as Color,
+	/**
+	 * The reference color itself (q = 1): what it is depends on where the color is interpreted (section 26, sem-color:
+	 * the color of the text where a picture is put, black in a fading, the color of the text around a text part).
+	 */
+	base: {kind: "color", model: "gray", c: [0], q: 1} as Color,
 
 	/** The basic colors of xcolor. */
 	basicColors: function (): Record<string, Color> {
@@ -119,14 +124,17 @@ export const Colors = {
 		return {kind: "color", model: model, c: out, q: color.q};
 	},
 
-	/** Whether the two colors are the same: their models, components and parts of the surrounding color. */
+	/** Whether the two colors are the same: their models, components and parts of the reference color. */
 	same: function (a: Color, b: Color): boolean {
 		return a.model === b.model && a.q === b.q && a.c.length === b.c.length && a.c.every((x, i) => x === b.c[i]);
 	},
 
-	/** The color c whose part of the surrounding color (q) is the color around instead. */
-	within: function (c: Color, around: Color): Color {
-		return Colors.mix(around, 100 * c.q, {...c, q: 0});
+	/**
+	 * ApplyBase(C, D) of section 26: the color c whose reference color is the color d instead; the result has the part of
+	 * the reference color of d, for its own reference color.
+	 */
+	applyBase: function (c: Color, d: Color): Color {
+		return Colors.mix(d, 100 * c.q, {...c, q: 0});
 	},
 
 	/** p% of c and (100 - p)% of d (Mix of the specification). */
@@ -156,7 +164,7 @@ export const Colors = {
 		return {kind: "color", model: c.model, c: comps, q: q};
 	},
 
-	/** The complement of the color; the surrounding color is taken as black (the result has q = 0). */
+	/** The complement of the color; the reference color is taken as black (the result has q = 0). */
 	complement: function (color: Color): Color {
 		var c = color;
 		if (c.q > 0) {
@@ -237,8 +245,9 @@ export const Colors = {
 	},
 
 	/**
-	 * The value of the color for SVG and CSS: #rrggbb, currentColor, or color-mix() (mix is then true; such a
-	 * value is written in the style, not as an attribute).
+	 * ColorCSS(C, m) of section 16 of the AST document: the value of the color for SVG and CSS, with its reference color
+	 * as currentColor: #rrggbb, currentColor, or color-mix() (mix is then true; such a value is written in the style,
+	 * not as an attribute).
 	 */
 	css: function (color: Color, cmyk: CmykConversion): {value: string; mix: boolean} {
 		if (color.q <= 0) {

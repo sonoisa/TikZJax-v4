@@ -28,6 +28,7 @@ import {HandlerType} from "@mathjax/src/js/input/tex/HandlerTypes.js";
 import type {Macro} from "@mathjax/src/js/input/tex/Token.js";
 import type {TokenMap} from "@mathjax/src/js/input/tex/TokenMap.js";
 import type {Meaning, SharedNames} from "./Env.js";
+import {applicableMacroMap} from "./MathJaxMacroMap.js";
 import type {Color} from "../../util/tikz/Colors.js";
 
 // (the name of the tables of the user's macros of MathJax: NewcommandTables.NEW_COMMAND of the newcommand package,
@@ -55,8 +56,9 @@ export class PageNames implements SharedNames {
 	 */
 	definition(n: string): Macro | undefined {
 		var token = n.slice(1);
-		var handler = this.options.handlers.get(HandlerType.MACRO);
-		return handler.applicable(token)?.name === USER_MACROS ? (handler.lookup<Macro>(token) ?? undefined) : undefined;
+		return applicableMacroMap(this.options, token)?.name === USER_MACROS
+			? (this.options.handlers.get(HandlerType.MACRO).lookup<Macro>(token) ?? undefined)
+			: undefined;
 	}
 
 	/**

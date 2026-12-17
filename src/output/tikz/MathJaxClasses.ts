@@ -17,8 +17,8 @@
 
 /**
  * The classes of MathJax that TikZJax needs when it runs: the output jax and the base of the wrappers of each output,
- * and the parser of the text mode of textmacros. TikZJax takes them from the setup of MathJax and does not import them
- * as values, so the component has no copy of them (a copy would be another class, of which no value of MathJax is an
+ * the parser of the text mode of textmacros, and the utilities of newcommand. TikZJax takes them from the setup of
+ * MathJax and does not import them as values, so the component has no copy of them (a copy would be another class, of which no value of MathJax is an
  * instance, and the parser of textmacros is not there yet when the component runs with input/tex-base). The component
  * reads them from the library of MathJax when they are needed (an output that the menu loads later, and textmacros that
  * the component loads, have them then); a setup by imports gives the classes that it imports (ImportedClasses.ts).
@@ -27,6 +27,7 @@
 
 import TexParser from "@mathjax/src/js/input/tex/TexParser.js";
 import type {TextParser} from "@mathjax/src/js/input/tex/textmacros/TextParser.js";
+import type {NewcommandUtil} from "@mathjax/src/js/input/tex/newcommand/NewcommandUtil.js";
 import type {CHTML} from "@mathjax/src/js/output/chtml.js";
 import type {SVG} from "@mathjax/src/js/output/svg.js";
 import type {ChtmlWrapper} from "@mathjax/src/js/output/chtml/Wrapper.js";
@@ -52,11 +53,19 @@ export interface MathJaxClasses {
 	chtml(): {jax: typeof CHTML; wrapper: typeof ChtmlWrapper} | undefined;
 	svg(): {jax: typeof SVG; wrapper: typeof SvgWrapper} | undefined;
 	textParser(): typeof TextParser | undefined;
+	// the utilities of the package newcommand, there once the package is loaded (MathJaxEdef: an indexed variable of
+	// \tikzmath of the page, a macro of the user that addMacro adds)
+	newcommandUtil(): typeof NewcommandUtil | undefined;
 }
 
 // the classes of the setup of MathJax, which TikzHandler gives (none before it: a MathJax without TikzHandler draws no
 // picture, section 37)
-let given: MathJaxClasses = {chtml: () => undefined, svg: () => undefined, textParser: () => undefined};
+let given: MathJaxClasses = {
+	chtml: () => undefined,
+	svg: () => undefined,
+	textParser: () => undefined,
+	newcommandUtil: () => undefined
+};
 
 /** The classes of the setup of MathJax are these (TikzHandler). */
 export function useClasses(classes: MathJaxClasses): void {
@@ -69,8 +78,8 @@ export function mathjaxClasses(): MathJaxClasses {
 }
 
 /**
- * What a reader of a text of a node, of the text mode or of a math, does (Typeset.ts, Typeset, BodyArgument and
- * TextMath): at the start of its input (a reader of a math gives what it does at the end of its math too: MathReading),
+ * What a reader of a text reading (the text of a node or the group of a print), of the text mode or of a math, does
+ * (Typeset.ts, Typeset, ReadGroup, BodyArgument and TextMath): at the start of its input (a reader of a math gives what it does at the end of its math too: MathReading),
  * at its end (while it still reads: true where it has given the reader more input, which the reader reads on in the same
  * state), and, in the text mode, for a text argument that a command reads by the public readers of MathJax (ParseArg,
  * ParseTextArg): the node of the text of the node, or undefined to read the argument as MathJax does.
@@ -81,18 +90,19 @@ export interface TextReaderHooks {
 	textArgument(reader: TextParser, env: EnvList): MmlNode | undefined;
 }
 
-// the hooks of the readers of the texts of the nodes (Typeset.ts gives them), and their classes for each class of the
+// the hooks of the readers of the text readings (Typeset.ts gives them), and their classes for each class of the
 // parser of the text mode
 let readerHooks: TextReaderHooks | undefined = undefined;
 const readerClasses = new WeakMap<typeof TextParser, typeof TextParser>();
 
-/** The readers of the texts of the nodes read with these hooks (Typeset.ts). */
+/** The readers of the text readings (texts of nodes, groups of prints) read with these hooks (Typeset.ts). */
 export function useTextReaderHooks(hooks: TextReaderHooks): void {
 	readerHooks = hooks;
 }
 
 /**
- * The class of the readers of the text mode of the texts of the nodes, undefined while textmacros is not loaded:
+ * The class of the readers of the text mode of the text readings (texts of nodes, groups of prints), undefined while
+ * textmacros is not loaded:
  * TikZJax's own subclass of the parser of the text mode of textmacros of the setup (NodeTextReader), which reads as
  * that parser, with the steps of TextReaderHooks at the start and the end of its input (where the end gives more input,
  * the reader reads it on with the loop of the parser of the TeX input, in its state, as TextMathReader does: the parser
@@ -130,7 +140,8 @@ export function textReaderClass(): typeof TextParser | undefined {
 }
 
 /**
- * The reader of a math of the text of a node (Typeset.ts, TextMath and BodyArgument): TikZJax's own subclass of the
+ * The reader of a math of a text reading (the text of a node or the group of a print: Typeset.ts, TextMath, ReadGroup
+ * and BodyArgument): TikZJax's own subclass of the
  * parser of the TeX input (the one of the library of MathJax, which textmacros extends too), which reads as that parser,
  * with the steps of TextReaderHooks at the start and the end of its input, as NodeTextReader (textReaderClass).
  */
@@ -149,7 +160,7 @@ export class TextMathReader extends TexParser implements MathReading {
 }
 
 /**
- * What a reader of a math of a text of a node does where it reads the end of its math (Typeset.ts, MathEnd of TextMath):
+ * What a reader of a math of a text reading does where it reads the end of its math (Typeset.ts, MathEnd of TextMath):
  * its input ends before the place at of the end, and the reader stays past the end, as it read it, so that its loop
  * ends there, and the data-latex of the math, which MathJax takes from its input, has no code of the end.
  */

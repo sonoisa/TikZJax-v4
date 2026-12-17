@@ -38,7 +38,7 @@
 // The use of the paths of the evaluation (Part II of docs/tikz_language_specification.html, section 26): the path
 // statement, the steps of the use of a path (Finish), the dashes, the patterns, the shadings and the fadings.
 
-import {error} from "../../../core/tikz/TikzError.js";
+import {error, unknownKind} from "../../../core/tikz/TikzError.js";
 import {NameTable} from "../../../core/tikz/NameTable.js";
 import type {DeclaredPattern, PatternUse} from "../Patterns.js";
 import type {Pattern} from "../Graphics.js";
@@ -59,8 +59,11 @@ import type {KeyArg} from "../Keys.js";
 import {Made, expandTokens, follow, resolveMeaning} from "../Macros.js";
 import {Read, part, readAngle, withReadValue} from "../Read.js";
 import {Modes} from "../Modes.js";
-import {Shape} from "../Shapes.js";
-import type {DrawAttrs, FadingPicture, Shading, ShadingStop, Fading} from "../Shapes.js";
+import type {Animation, AnimationValue} from "../Graphics.js";
+import {sample} from "../Graphics.js";
+import type {Contour} from "../Objects.js";
+import {Shape, fadingFit, isGradient} from "../Shapes.js";
+import type {MarkerSet, DrawAttrs, Shading, ShadingStop, Fading} from "../Shapes.js";
 import {Colors} from "../../../util/tikz/Colors.js";
 import type {Color} from "../../../util/tikz/Colors.js";
 import type {ShapeUse} from "../NodeShapes.js";
@@ -75,6 +78,37 @@ import type {PartOf} from "./Scopes.js";
 import {emit, emitCanvas, pathElements, round} from "./Paths.js";
 import {arrows} from "./Arrows.js";
 import {decorate} from "./Decorating.js";
+
+/** BaseContour(geometry): later explicit values override earlier ones on the same element. */
+/** @spec BaseContour */
+function baseContour(geometry?: readonly Contour[]): Contour | undefined {
+	return geometry?.filter((a) => a.base).at(-1);
+}
+
+/** DataOfFirst(geometry): the first timed path supplies bounds if there is no resting path. */
+/** @spec DataOfFirst */
+function dataOfFirst(geometry?: readonly Contour[]): PathData {
+	for (const a of geometry ?? []) for (const v of a.values) if (v.kind === "path") return v.path;
+	return [];
+}
+
+/** PathAnimations(geometry): keep evaluated arrow options out of the drawing and of MathML. */
+/** @spec PathAnimations */
+function pathAnimations(geometry?: readonly Contour[]): Animation[] | undefined {
+	return geometry?.map(({tips: _tips, frame: _frame, ...a}) => a);
+}
+
+/** Bounded(geometry): a resource with fixed bounds needs a finite range. */
+/** @spec Bounded */
+function bounded(geometry?: readonly Animation[]): void {
+	const track = geometry?.find(
+		(a) => a.repeat?.accumulate && a.repeat.count === undefined && a.repeat.dur === undefined
+	);
+	if (track)
+		throw error(
+			`An accumulating ${track.attribute === "stroke-width" ? "line width" : "path"} here needs a repeat count or duration`
+		);
+}
 
 declare module "../../../input/tikz/TikzNodes.js" {
 	namespace AST {
@@ -151,6 +185,19 @@ function drawAttrs(context: DrawingContext, data: PathData): Partial<DrawAttrs> 
 	return {...env.outState, rule: env.rule};
 }
 
+/** DashLengths(pattern): evaluate the alternating lengths with the current line width. */
+/** @spec DashLengths */
+export function dashLengths(context: DrawingContext, pattern: AST.DashPattern): number[] {
+	return pattern.parts.toArray().map((p) => Read.length(context, p.len));
+}
+
+/** PendingDash(d): resolve the pattern of either a dash or a dash pattern at its use. */
+/** @spec PendingDash */
+export function pendingDash(context: DrawingContext, d: NonNullable<Env["dash"]>): number[] {
+	/** @branch PendingDash[run] */
+	return part(context, d, (v) => withReadValue(context, v, (pattern) => dashLengths(context, pattern)));
+}
+
 /**
  * SetDash(): the \pgfsetdash that dash pattern, dash phase and dash add to the options (Λ.pending), with Λ.dash: when
  * the options are used, the dash of the graphic state is its lengths and the phase Λ.dashPhase then (with the line
@@ -168,13 +215,7 @@ function setDash(context: DrawingContext): void {
 		} else {
 			/** @branch SetDash[else of if d = ⊥] */
 			// (the lengths of the on and off parts of the dash pattern, as written)
-			var ds = part(context, d, (v) =>
-				withReadValue(context, v, (x) =>
-					x.parts.toArray().map(function (p) {
-						return Read.length(context, p.len);
-					})
-				)
-			);
+			var ds = pendingDash(context, d);
 			context.env.setGraphic({
 				dashState:
 					ds.length === 0
@@ -187,7 +228,7 @@ function setDash(context: DrawingContext): void {
 
 /** Phase(): the phase of the dash now (Λ.dashPhase; none is 0pt). */
 /** @spec Phase */
-function phase(context: DrawingContext): number {
+export function phase(context: DrawingContext): number {
 	/** @branch Phase[run] */
 	var p = context.env.dashPhase;
 	return p === undefined
@@ -299,7 +340,7 @@ function usePattern(c: DrawingContext, x: AST.PatternValue | AST.Missing): void 
 	}
 	var env = c.env,
 		color = env.patternColor;
-	var value = color !== undefined ? Read.color(c, color) : Colors.current;
+	var value = color !== undefined ? Read.color(c, color) : Colors.base;
 	env.setGraphic({
 		fillc: {
 			kind: "pattern",
@@ -396,7 +437,8 @@ export function declaredInstance(context: DrawingContext, d: DeclaredPattern): P
 		var corner = (p: ValuePart<AST.CoordExprType, AST.PatternBox, "ll" | "ur">): Point => part(c, p, at);
 		var b = d.box;
 		var t = d.transformation;
-		var T = t !== undefined ? withReadValue(c, t, (keys) => canvasTransform(c, keys)(Geometry.identity)) : Geometry.identity;
+		var T =
+			t !== undefined ? withReadValue(c, t, (keys) => canvasTransform(c, keys)(Geometry.identity)) : Geometry.identity;
 		switch (b.kind) {
 			case "points":
 				read.push({box: {ll: corner(b.ll), ur: corner(b.ur), tile: at(b.tile)}, padding: 0, T: T});
@@ -418,7 +460,9 @@ export function declaredInstance(context: DrawingContext, d: DeclaredPattern): P
 	var picture = new AST.Picture(new Option.Some(new AST.Options(start)), body);
 	var typesetter = context.typesetter;
 	var done = typesetter.collect(function () {
-		return picture.evaluate(new DrawingContext(context.env.nestedPictureStart(), typesetter, resolveMeaning));
+		return picture.evaluate(
+			new DrawingContext(context.env.nestedPictureStart(), typesetter, resolveMeaning, context.evaluation)
+		);
 	});
 	if (done.texts.length > 0) {
 		/** @branch DeclaredInstance[if r に文字がある] */
@@ -477,18 +521,9 @@ function expandedDash(context: DrawingContext, data: PathData): DashLengths {
 	var env = context.env;
 	var phi = phase(context);
 	// (one on and one off: \pgfutil@firstoftwo and \pgfutil@secondoftwo of the pattern, 164-165; TikZ stops otherwise)
-	var lengths = function (x: AST.DashPattern): {on: number; off: number} | undefined {
-		var parts = x.parts.toArray();
-		return parts.length === 2
-			? {on: Read.length(context, parts[0].len), off: Read.length(context, parts[1].len)}
-			: undefined;
-	};
-	var onOff = env.dash !== undefined ? part(context, env.dash, (v) => withReadValue(context, v, lengths)) : undefined;
-	if (onOff === undefined) {
-		throw error("dash expand off needs a dash pattern of one on and one off");
-	}
-	var on = onOff.on,
-		off = onOff.off;
+	const lengths = env.dash === undefined ? [] : pendingDash(context, env.dash);
+	if (lengths.length !== 2) throw error("dash expand off needs a dash pattern of one on and one off");
+	const [on, off] = lengths;
 	// (the rest is divided by on + off, 175-177: TikZ stops when it is 0, \pgfmathdivide@ of
 	// pgfmathfunctions.basic.code.tex 71)
 	if (TikzUtil.sameDimension(on + off, 0)) {
@@ -503,7 +538,7 @@ function expandedDash(context: DrawingContext, data: PathData): DashLengths {
 }
 
 /**
- * Finish(): the use of the path, in the steps of \tikz@finish of tikz.code.tex: the background (Step 1), the
+ * Finish(o, inherited): take the contour from this path or its enclosing action. The use of the path, in the steps of \tikz@finish of tikz.code.tex: the background (Step 1), the
  * decoration (2), the preactions (3), then, in the scope of the options of the path (5': transform canvas and
  * path fading), the fill, the shading, the path picture, the stroke with its tips and the clip (6–10), the
  * postactions (12) and the nodes (13). options, when it is given, are the options that the path uses and the graphic
@@ -513,7 +548,8 @@ function expandedDash(context: DrawingContext, data: PathData): DashLengths {
 /** @spec Finish */
 export function finish(
 	context: DrawingContext,
-	options?: {pending: ((data: PathData) => void)[]; from: GraphicState; around: PartOf}
+	options?: {pending: ((data: PathData) => void)[]; from: GraphicState; around: PartOf},
+	inherited?: readonly Contour[]
 ): void {
 	/** @branch Finish[run] */
 	var path = context.pathEnv;
@@ -547,12 +583,26 @@ export function finish(
 	// before them, which is that of now: \tikz@preactions; the frame of a node: from the state of the first use of the
 	// options of the node, in which TikZ runs its \tikz@finish, tikz.code.tex 4109, 4132-4135)
 	// (the actions use the path before the codes of the mode: \tikz@actions@path, tikz.code.tex 2223, 2461-2479)
-	var actions = data;
+	const claim = claimId(context, "path", options?.around);
+	const part = options?.around;
+	const specs = part?.specs ?? claim.specs;
+	const tracks = specs.animations.get(part?.part ?? "object") ?? [];
+	const own = tracks.filter((a) => a.attribute === "d").map((a) => ({...a, ...specs.contours.get(a)}));
+	const geometry = own.length ? own : inherited;
+	const value = baseContour(geometry)?.base;
+	const widths = tracks.filter((a) => a.attribute === "stroke-width");
+	const base = value?.kind === "path" ? value.path : undefined;
+	const actionPath = base ?? data;
+	const actions = geometry?.map((a) => ({...a, id: undefined}));
+	if (mode.has("clip") && claim.id !== undefined) {
+		/** @branch Finish[if clip ∈ mode and claim.id ≠ ⊥] */
+		context.clipTarget(claim.id);
+	}
 	// (in the canvas where the path is used: that of the box of a node, tikz.code.tex 4109, 2230; none for a path,
 	// whose options are used after them)
 	canvasScope(context, function () {
 		for (var a = 0; a < uses.preactions.length; a++) {
-			action(context, actions, uses.preactions[a]);
+			action(context, actionPath, uses.preactions[a], actions);
 		}
 	});
 	// (the codes of the mode, in their order, after the preactions: \tikz@mode, tikz.code.tex 2247)
@@ -592,21 +642,25 @@ export function finish(
 			// (Step 5'': the id scope of the path, after its options, 2288-2297; none for a clip)
 			idScope(
 				context,
-				claimId(context, "path", options?.around),
+				claim,
 				function () {
 					// (the fading of the path, when it has the mode: an option of the path, \iftikz@mode@fade@path,
 					// tikz.code.tex 2248-2259; the soft mask of the graphics state, which each painting uses)
 					if (mode.has("fade")) {
 						/** @branch Finish[if fade ∈ mode] */
-						context.env.setGraphic({softMask: SoftMask.of(fade(context, context.env.fading, context.env.lw))});
+						context.env.setGraphic({
+							softMask: SoftMask.of(fade(context, context.env.fading, context.env.lw, geometry, widths))
+						});
 					}
-					use(context, data, mode);
+					const main = base ?? data;
+					use(context, main, mode, geometry, data);
 					if (mode.has("clip")) {
 						/** @branch Finish[if clip ∈ mode] */
-						context.clip(data, context.env.rule);
+						bounded(geometry);
+						context.clip(main, context.env.rule, pathAnimations(geometry));
 					}
 					for (var b = 0; b < uses.postactions.length; b++) {
-						action(context, actions, uses.postactions[b]);
+						action(context, actionPath, uses.postactions[b], actions);
 					}
 					// (Step 13: the box of the objects of the path, put out in the drawing state after its options, 2415)
 					putOut(context, path.front);
@@ -638,32 +692,45 @@ function modeCode(context: DrawingContext, m: ModeCode, data: PathData): PathDat
 }
 
 /**
- * Action(path, keys): a preaction or a postaction, which is a path \path[keys]; on the path (with every path, its own
+ * Action(path, keys, geometry): a preaction or a postaction, which is a path \path[keys]; on the path (with every path, its own
  * decoration, actions and nodes: \tikz@extra@preaction), from the drawing state where it runs: before the options of
  * the path are used for a preaction, after them for a postaction.
  */
 /** @spec Action */
-function action(context: DrawingContext, data: PathData, keys: KeyArg<AST.KeyList>): void {
+function action(
+	context: DrawingContext,
+	data: PathData,
+	keys: KeyArg<AST.KeyList>,
+	geometry?: readonly Contour[]
+): void {
 	/** @branch Action[run] */
 	var main = context.pathEnv;
 	context.group(function () {
-		subPath(context, function () {
-			var path = context.pathEnv;
-			path.segs = data.slice();
-			path.bbox = main.bbox;
-			path.start = main.start;
-			withReadValue(context, keys, (k) => Keys.keys(context, k));
-		});
+		subPath(
+			context,
+			function () {
+				var path = context.pathEnv;
+				path.segs = data.slice();
+				path.bbox = main.bbox;
+				path.start = main.start;
+				withReadValue(context, keys, (k) => Keys.keys(context, k));
+			},
+			geometry
+		);
 	});
 }
 
 /**
- * SubPath(body): a path, \path …; — of a statement (PathStatement), or made by a procedure (an edge, the edge of a
+ * SubPath(body, geometry): a path, \path …; — of a statement (PathStatement), or made by a procedure (an edge, the edge of a
  * child, the node of a child, an action): a new path in which every path and body are evaluated, then Finish.
  * It gives the state of the finished path and Γ.lastMove at its end (which newpath restores).
  */
 /** @spec SubPath */
-export function subPath(context: DrawingContext, body: () => void): {path: PathEnv; lastMove: Point} {
+export function subPath(
+	context: DrawingContext,
+	body: () => void,
+	geometry?: readonly Contour[]
+): {path: PathEnv; lastMove: Point} {
 	/** @branch SubPath[run] */
 	return context.newpath(function () {
 		context.pathEnv.read = true;
@@ -672,43 +739,54 @@ export function subPath(context: DrawingContext, body: () => void): {path: PathE
 		context.pathEnv.S = {x: 0, y: 0};
 		Keys.styledOptions(context, [Keys.styleTry("every path")]);
 		body();
-		finish(context);
+		finish(context, undefined, geometry);
 		return {path: context.pathEnv, lastMove: context.lastMove};
 	});
 }
 
 /**
- * Use(path, mode): the fill, the shading, the path picture, and the stroke with its tips (Steps 6–10 of
+ * Use(path, mode, geometry, original): the fill, the shading, the path picture, and the stroke with its tips (Steps 6–10 of
  * \tikz@finish). A stroke adds half its line width around the path to the size of the picture (\pgfusepath).
  */
 /** @spec Use */
-function use(context: DrawingContext, data: PathData, mode: Set<string>): void {
+function use(
+	context: DrawingContext,
+	data: PathData,
+	mode: Set<string>,
+	geometry?: readonly Contour[],
+	original = data
+): void {
 	/** @branch Use[run] */
 	var path = context.pathEnv;
-	var env = context.env;
 	var items: Shape[] = [];
+	const animations = pathAnimations(geometry);
 	if (mode.has("fill") && (mode.has("shade") || mode.has("pathpicture"))) {
 		/** @branch Use[if fill ∈ mode and (shade ∈ mode or pathpicture ∈ mode)] */
-		items.push(new Shape.Paint(data, true, false, drawAttrs(context, data)));
+		items.push(new Shape.Paint(data, true, false, drawAttrs(context, data), animations));
+	}
+	function shade(sh: Shading): void {
+		if (!isGradient(sh)) {
+			/** @branch Use[if not IsGradient(s)] */
+			bounded(geometry);
+		}
+		items.push(new Shape.Shade(data, sh, drawAttrs(context, data), animations));
 	}
 	if (mode.has("shade")) {
 		/** @branch Use[if shade ∈ mode] */
-		var sh = shading(context, path.bbox);
+		var sh = shading(context, path.bbox ?? Geometry.pathRange(data) ?? Geometry.pathRange(dataOfFirst(geometry)));
 		if (sh !== undefined) {
-			/** @branch Use[if sh ≠ ⊥] */
-			items.push(new Shape.Shade(data, sh, env.rule, drawAttrs(context, data)));
+			shade(sh);
 		}
 	}
 	if (path.bar !== undefined) {
-		/** @branch Use[if Ρ.bar ≠ ⊥] */
-		items.push(new Shape.Shade(data, path.bar, env.rule, drawAttrs(context, data)));
+		shade(path.bar);
 	}
 	for (var i = 0; i < items.length; i++) {
 		context.emit(items[i]);
 	}
 	if (mode.has("pathpicture")) {
 		/** @branch Use[if pathpicture ∈ mode] */
-		pathPicture(context, data);
+		pathPicture(context, original);
 	}
 	var f = mode.has("fill") && !mode.has("shade") && !mode.has("pathpicture");
 	var d = mode.has("draw");
@@ -720,7 +798,7 @@ function use(context: DrawingContext, data: PathData, mode: Set<string>): void {
 				/** @branch Use[if d and double ∈ mode] */
 				doubleSetup(context);
 			}
-			stroke(context, data, f, d, mode.has("clip"), true);
+			stroke(context, data, f, d, mode.has("clip"), true, geometry);
 		});
 	} else if (!mode.has("clip") && getsTips(context, data, false)) {
 		// (a path used without drawing, filling or clipping gets its tips only, with tips=true or proper: the branch
@@ -753,26 +831,94 @@ function doubleSetup(context: DrawingContext): void {
 	env.setGraphic({lwState: env.lw});
 }
 
+/** SamePath(a, b): compare the commands and all their points, including the controls. */
+/** @spec SamePath */
+function samePath(a: PathData, b: PathData): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i++) {
+		if (a[i].op !== b[i].op) return false;
+		const points = Geometry.segmentPoints(b[i]);
+		if (Geometry.segmentPoints(a[i]).some((p, k) => !Geometry.equals(p, points[k]))) return false;
+	}
+	return true;
+}
+
 /**
- * Stroke(data, f, d, c, t): the fill and the stroke of the path with its tips (Step 10, \pgfusepath): the inner line of
+ * Stroke(data, f, d, c, t, geometry): the fill and the stroke of the path with its tips (Step 10, \pgfusepath): the inner line of
  * a double line is stroked after the path, before the tips (\pgf@stroke@inner@line, pgfcorepathusage.code.tex 159-166,
  * 256-266). A path that clips (c) is used as it is, with no tips and no inner line (the branch of the clip, 168-172).
  * A path that a shape uses itself (not t) has no tips and no shortening (\pgfsetarrows{-} and \pgfsetshortenstart{0pt}
  * in its code, ShapeUse). A stroke adds half its line width around the path to the size of the picture.
  */
 /** @spec Stroke */
-function stroke(context: DrawingContext, data: PathData, f: boolean, d: boolean, c: boolean, t: boolean): void {
+function stroke(
+	context: DrawingContext,
+	data: PathData,
+	f: boolean,
+	d: boolean,
+	c: boolean,
+	t: boolean,
+	geometry?: readonly Contour[]
+): void {
 	/** @branch Stroke[run] */
 	var env = context.env,
 		path = context.pathEnv;
-	var shortened =
-		d && !c && t && getsTips(context, data, true)
-			? /** @branch Stroke[if d and not c and t and GetsTips(path, 真)] */ arrows(context, data)
-			: /** @branch Stroke[else of if d and not c and t and GetsTips(path, 真)] */ {path: data, tips: []};
-	// (the length of dash expand off is that of the path before the tips shorten it: \pgfgetpath of the options,
-	// Step 5' of \tikz@finish)
-	var attrs = drawAttrs(context, data);
-	var items: Shape[] = [new Shape.Paint(shortened.path, f, d, attrs)];
+	function prepare(p: PathData) {
+		return d && !c && t && getsTips(context, p, true)
+			? /** @branch Stroke[if d and not c and t and GetsTips(path, 真)] */ arrows(context, p, !!geometry)
+			: /** @branch Stroke[else of if d and not c and t and GetsTips(path, 真)] */ {path: p, tips: []};
+	}
+	const resting = baseContour(geometry);
+	const shortened = env.bind(resting?.tips ?? {}, () => prepare(data));
+	let strokePath = shortened.path;
+	const attrs = drawAttrs(context, data);
+	const markers: MarkerSet[] = [];
+	if (!resting?.frame && shortened.markers)
+		markers.push({resting: true, start: shortened.markers.start ?? [], end: shortened.markers.end ?? []});
+	const contours = geometry?.map((track, index) => {
+		const {tips, frame, ...a} = track;
+		const source = frame?.source ?? a;
+		if (!source.times.length) return {...a, base: undefined};
+		const local = {
+			...source,
+			id: undefined,
+			base: undefined,
+			repeat: source.repeat && {...source.repeat, accumulate: false}
+		};
+		const frames = env.bind(tips ?? {}, () =>
+			source.values.map((v) => (v.kind === "path" ? prepare(v.path) : undefined))
+		);
+		// The movie interpolates shortened paths and marker outlines, in their respective coordinates.
+		function atSnapshot(values: AnimationValue[], fallback: PathData, clock = source): PathData {
+			if (!frame) return fallback;
+			const {value: v} = sample({...clock, values}, frame.time, frame.after, frame.start);
+			return v?.kind === "path" ? v.path : fallback;
+		}
+		function side(name: "start" | "end"): Shape.Paint[] {
+			const first = frames.find((f) => f?.markers?.[name]?.length)?.markers?.[name] ?? [];
+			return first.map((tip, i) => {
+				const paths = frames.map((f) => f?.markers?.[name]?.[i]?.path ?? [{op: "M" as const, p: Geometry.origin}]);
+				if (paths.every((p) => samePath(p, tip.path))) return tip;
+				const values = paths.map((path): AnimationValue => ({kind: "path", path}));
+				if (frame) return new Shape.Paint(atSnapshot(values, tip.path, local), tip.fill, tip.stroke, tip.gs);
+				return new Shape.Paint(tip.path, tip.fill, tip.stroke, tip.gs, [{...local, values}]);
+			});
+		}
+		const start = side("start"),
+			end = side("end");
+		markers.push({index, resting: !!frame, start, end});
+		const values = source.values.map((v, i): AnimationValue => {
+			const frame = frames[i];
+			return frame ? {kind: "path", path: frame.path} : v;
+		});
+		if (frame) {
+			strokePath = atSnapshot(values, strokePath);
+			return {...a, base: undefined, values: []};
+		}
+		return {...a, base: undefined, values};
+	});
+	const ends = markers.some((m) => m.start.length || m.end.length) ? markers : undefined;
+	var items: Shape[] = [new Shape.Paint(strokePath, f, d, attrs, contours, ends)];
 	if (d && !c && TikzUtil.compareDimensions(env.innerLw, 0) > 0) {
 		// (the inner color, as written, evaluated now: \pgf@stroke@inner@line, pgfcorepathusage.code.tex 256)
 		/** @branch Stroke[if d and not c and Sp(Λ.innerLw) > 0] */
@@ -787,7 +933,7 @@ function stroke(context: DrawingContext, data: PathData, f: boolean, d: boolean,
 				? /** @branch Stroke[if x = ⊥ or x が色でない] */ Colors.gray(1)
 				: /** @branch Stroke[else of if x = ⊥ or x が色でない] */ p;
 		items.push(
-			new Shape.Paint(shortened.path, false, true, Object.assign({}, attrs, {stroke: inner, lw: env.innerLw}))
+			new Shape.Paint(strokePath, false, true, Object.assign({}, attrs, {stroke: inner, lw: env.innerLw}), contours)
 		);
 	}
 	items = items.concat(shortened.tips);
@@ -926,7 +1072,8 @@ function shading(context: DrawingContext, bb: Rect | undefined): Shading | undef
 
 /**
  * NamedShading(T): the shading of the name Λ.shading with the colors of the shading keys in Λ, mapped by T (the
- * declarations of TikZ: axis a vertical shading, radial and ball radial ones, tikz.code.tex 628-652). The name is the
+ * declarations of TikZ: axis a vertical shading, radial and ball radial ones, tikz.code.tex 628-652; bilinear
+ * interpolation of the library shadings a bilinear one, pgflibraryshadings.code.tex 271-305). The name is the
  * AST of the value of the key shading (\def\tikz@shading{#1}, tikz.code.tex 600), or a name that a color key puts,
  * read here (Name); a name that is not in the table is UnknownName, as \pgfuseshading stops (Undefined shading,
  * pgfcoreshade.code.tex 774-778).
@@ -992,12 +1139,37 @@ const namedShadings = new NameTable(
 								[1, black]
 							])
 						};
+					},
+					// (the library shadings: the colors of the four corners, pgflibraryshadings.code.tex 271-305)
+					"bilinear interpolation": function (s, T) {
+						return {
+							kind: "bilinear",
+							corners: {ll: s.shadeLowerLeft, lr: s.shadeLowerRight, ul: s.shadeUpperLeft, ur: s.shadeUpperRight},
+							T: T
+						};
 					}
 				};
 			})()
 		)
 	)
 );
+
+/** The shadings that \pgfdeclarefading may use (section 38, issue-fading-declaration), which are those of namedShadings. */
+const declarationShadings = new NameTable(
+	"shading",
+	new Map(["axis", "radial"].map((name) => [name, namedShadings.get(name)] as const))
+);
+
+/**
+ * DeclarationShading(n): the shading of the name n of \pgfuseshading in \pgfdeclarefading, with the colors of the
+ * shading keys in the state s; it is not turned (\pgfuseshading puts the shading as it is, pgfcoreshade.code.tex
+ * 774-814).
+ */
+/** @spec DeclarationShading */
+export function declarationShading(s: Env, name: string): Shading {
+	/** @branch DeclarationShading[run] */
+	return declarationShadings.get(name)(s, Geometry.identity);
+}
 
 /**
  * ShadingAlong(S, E, stops): a horizontal shading laid from S to E (its x from −50bp to 50bp on the segment), as
@@ -1027,14 +1199,31 @@ function pathPicture(context: DrawingContext, data: PathData): void {
 		context.drawingScope(function () {
 			context.clip(data, context.env.rule);
 			context.newpath(function () {
-				if (stmts !== undefined) withReadValue(context, stmts, (code) => runUserStatements(context, code.span));
+				switch (stmts?.kind) {
+					case undefined:
+						break;
+					case "native":
+						/** @branch PathPicture[case stmts: AST.Native(n, f)] */
+						stmts.run(context);
+						break;
+					case "code": /** @branch PathPicture[case stmts: Code⟨c⟩] */ {
+						// (the code of the user is a level of the evaluation: Nested)
+						const written = stmts.code;
+						context.evaluation.nested(() =>
+							withReadValue(context, written, (code) => runUserStatements(context, code.span))
+						);
+						break;
+					}
+					default:
+						throw unknownKind(stmts);
+				}
 			});
 		});
 	});
 }
 
 /**
- * Fade(name, lw): the fading of the name for the current path (\pgfsetfadingforcurrentpath and its stroked form, or
+ * Fade(name, lw, geometry, widths): the fading of the name for the current path (\pgfsetfadingforcurrentpath and its stroked form, or
  * \pgfsetfading without fit fading: pgfcoretransparency.code.tex 20-90). Its picture is fitted to the box of the path
  * (widened by lw, the line width, when the path is drawn), each side of 100bp to 2% of the side of the box (at least
  * 0.1pt); a path without points, or fit fading=false, leaves it at its own size at the origin. The keys of fading
@@ -1043,37 +1232,46 @@ function pathPicture(context: DrawingContext, data: PathData): void {
  * has is an error, as \pgfsys@usefading stops.
  */
 /** @spec Fade */
-function fade(context: DrawingContext, name: KeyArg<AST.Text | NoValue> | undefined, lw: number): Fading {
+function fade(
+	context: DrawingContext,
+	name: KeyArg<AST.Text | NoValue> | undefined,
+	lw: number,
+	geometry?: readonly Contour[],
+	widths: readonly Animation[] = []
+): Fading {
 	/** @branch Fade[run] */
 	var env = context.env;
 	// (Name: the value of path fading and scope fading, read here, its spaces as TeX reads them; a macro whose value is
 	// empty now is the empty name)
 	var key = name === undefined ? "" : withReadValue(context, name, (x) => (isMissing(x) ? "" : Read.name(context, x)));
-	// (the fadings by their names: those that the picture made already, Π.fadings, else made by its typesetter)
-	var fadings = new NameTable<FadingPicture>("fading", {
-		get: function (n: string) {
-			return context.fadings.get(n) ?? context.typesetter.page.fadings.get(n, context.typesetter);
-		}
-	});
-	var picture = fadings.get(key);
-	context.fadings.set(key, picture);
+	// (the declaration that has the name now, and its picture: the one that the picture made already, or a new one)
+	var source = context.typesetter.page.fadings.table.get(key);
+	var picture = context.fadings.get(source) ?? source(context.typesetter, context.evaluation);
+	context.fadings.set(source, picture);
 	var F: Transform;
 	var bb = context.pathEnv.bbox;
-	if (!env.fadeFit || bb === undefined) {
-		/** @branch Fade[if not Λ.fadeFit or Ρ.bbox = ⊥] */
+	const stroke = env.modes.has("draw");
+	const extra = stroke ? /** @branch Fade[if draw ∈ Λ.modes] */ lw : /** @branch Fade[else of if draw ∈ Λ.modes] */ 0;
+	const lineWidths = stroke ? widths : [];
+	const base = baseContour(geometry)?.base;
+	const bounds =
+		(base?.kind === "path" && Geometry.pathRange(base.path)) || bb || Geometry.pathRange(dataOfFirst(geometry));
+	const fit =
+		env.fadeFit && bounds && (geometry || lineWidths.length)
+			? {
+					bounds,
+					extra,
+					geometry: pathAnimations(geometry) ?? [],
+					widths: lineWidths
+				}
+			: undefined;
+	if (fit) bounded([...fit.geometry, ...fit.widths]);
+	if (!env.fadeFit || bb === undefined || fit) {
+		/** @branch Fade[if not Λ.fadeFit or Ρ.bbox = ⊥ or fit ≠ ⊥] */
 		F = Geometry.identity;
 	} else {
-		/** @branch Fade[else of if not Λ.fadeFit or Ρ.bbox = ⊥] */
-		var extra = context.env.modes.has("draw")
-			? /** @branch Fade[if draw ∈ Λ.modes] */ lw
-			: /** @branch Fade[else of if draw ∈ Λ.modes] */ 0;
-		// (at least 0.1pt, as dimensions: pgfcoretransparency.code.tex 190, 193, 234, 238)
-		var W = TikzUtil.maxDimension(bb.x1 - bb.x0 + extra, 0.1),
-			H = TikzUtil.maxDimension(bb.y1 - bb.y0 + extra, 0.1);
-		F = Geometry.compose(
-			Geometry.shift({x: (bb.x0 + bb.x1) / 2, y: (bb.y0 + bb.y1) / 2}),
-			Geometry.scale(0.02 * W, 0.02 * H)
-		);
+		/** @branch Fade[else of if not Λ.fadeFit or Ρ.bbox = ⊥ or fit ≠ ⊥] */
+		F = fadingFit(bb, extra);
 	}
 	// (the keys of fading transform change at once the transformation that fits the fading: \tikz@do@fade@transform,
 	// tikz.code.tex 588, run after it, pgfcoretransparency.code.tex 200, 245)
@@ -1083,7 +1281,7 @@ function fade(context: DrawingContext, name: KeyArg<AST.Text | NoValue> | undefi
 					canvasTransform(context, keys)(F)
 				)
 			: /** @branch Fade[else of if Λ.fadeTransform ≠ ⊥] */ F;
-	return {picture: picture, T: T};
+	return {picture: picture, T: T, fit};
 }
 
 // (the keys of \pgfusepath: \pgfusepath sets back what they set before it uses them, so they do nothing in the

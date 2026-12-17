@@ -27,8 +27,8 @@
  */
 
 // The fadings of the page (Π.fadings of the specification, section 19): the fadings of the library fadings, which are
-// always there (section 38, issue-libraries), and those that \tikzfadingfrompicture and \tikzfading declare (globally,
-// as \pgfsys@fadingfrombox defines them with \xdef).
+// always there (section 38, issue-libraries), and those that \tikzfadingfrompicture, \tikzfading and \pgfdeclarefading
+// declare (globally, as \pgfsys@fadingfrombox defines them with \xdef).
 
 import {Geometry} from "../../util/tikz/Geometry.js";
 import type {Rect} from "../../util/tikz/Geometry.js";
@@ -38,6 +38,7 @@ import {Piece} from "../../util/tikz/PathConstruction.js";
 import {PageRepository} from "./Repositories.js";
 import {Shape, mapPath} from "./Shapes.js";
 import type {FadingPicture, Shading} from "./Shapes.js";
+import type {EvaluationState} from "./EvaluationState.js";
 
 /**
  * ShadingPicture(sh): the picture of a fading made of a shading (\pgfdeclarefading{…}{\pgfuseshading{…}}, and the
@@ -45,7 +46,9 @@ import type {FadingPicture, Shading} from "./Shapes.js";
  * the square of 100bp around the origin. In the PDF of TikZ, a shading of a fading paints its whole square, beyond
  * the circle of a radial one (as mutool, Ghostscript and pdftocairo draw it).
  */
+/** @spec ShadingPicture */
 export function shadingPicture(sh: Shading): FadingPicture {
+	/** @branch ShadingPicture[run] */
 	var r = 50 * TikzConstants.units.bp;
 	var box: Rect = {x0: -r, y0: -r, x1: r, y1: r};
 	return {
@@ -136,44 +139,48 @@ var LIBRARY: Record<string, {kind: "horizontal" | "vertical" | "radial"; stops: 
 };
 
 /**
- * The picture of a fading for a picture that uses it: made by its typesetter (the texts of the picture of
- * tikzfadingfrompicture are typeset as texts of the picture that uses the fading, so that they are drawn in its mask;
- * the picture keeps it: Γ.fadings).
+ * A declaration of a fading: it takes the typesetter of a picture that uses the fading and gives the picture of the
+ * fading (the texts of the picture of tikzfadingfrompicture are typeset as texts of the picture that uses the fading,
+ * so that they are drawn in its mask), with the state of the evaluation of that picture, in which the picture of the
+ * fading is evaluated (not that of the declaration: a later picture does not go on with the expansions of an earlier
+ * one). Each declaration is a new function, by which a picture keeps the picture made of it (Γ.fadings).
  */
-export type FadingSource = (typesetter: object) => FadingPicture;
+export type FadingSource = (typesetter: object, evaluation: EvaluationState) => FadingPicture;
 
-/** The fadings of the page (Π.fadings): Get(name), and Define(name, source). */
+/** The declarations of the fadings of the library, by their names. */
+function libraryFadings(): [string, FadingSource][] {
+	return Object.keys(LIBRARY).map(function (name) {
+		var f = LIBRARY[name];
+		return [
+			name,
+			constant(
+				shadingPicture({
+					kind: f.kind,
+					focus: Geometry.origin,
+					T: Geometry.identity,
+					stops: f.stops.map(function (s) {
+						return {at: s[0], color: Colors.gray(s[1])};
+					})
+				})
+			)
+		];
+	});
+}
+
+/**
+ * The fadings of the page (Π.fadings): Lookup(name) and Define(name, source). A name that no fading has is
+ * UnknownName, as \pgfsys@usefading stops (Undefined fading).
+ */
 export class FadingRepository extends PageRepository<FadingSource> {
 	constructor() {
-		super(
-			Object.keys(LIBRARY).map(function (name): [string, FadingSource] {
-				var f = LIBRARY[name];
-				return [
-					name,
-					constant(
-						shadingPicture({
-							kind: f.kind,
-							focus: Geometry.origin,
-							T: Geometry.identity,
-							stops: f.stops.map(function (s) {
-								return {at: s[0], color: Colors.gray(s[1])};
-							})
-						})
-					)
-				];
-			})
-		);
-	}
-
-	/** The picture of the fading of the name for the typesetter, or undefined if no fading has the name. */
-	get(name: string, typesetter: object): FadingPicture | undefined {
-		var source = this.entry(name);
-		return source !== undefined ? source(typesetter) : undefined;
+		super("fading", libraryFadings());
 	}
 }
 
-/** A source of one picture, for every typesetter. */
+/** Constant(picture): a new declaration, which gives the picture to every typesetter. */
+/** @spec Constant */
 export function constant(picture: FadingPicture): FadingSource {
+	/** @branch Constant[run] */
 	return function () {
 		return picture;
 	};

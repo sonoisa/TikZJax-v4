@@ -23,6 +23,7 @@
 
 import {constantSpan} from "../../input/tikz/TexInput.js";
 import {TikzParser} from "../../input/tikz/TikzParser.js";
+import {TikzConstants} from "../../util/tikz/TikzConstants.js";
 import {Code} from "./Env.js";
 import type {Env} from "./Env.js";
 import {ArrowTips, TipOps} from "./ArrowTips.js";
@@ -56,8 +57,8 @@ function runTikzLibrary(env: Env, name: string): void {
 	if (name === "graphdrawing") {
 		/** @branch RunTikzLibrary[if m = "graphdrawing"] */
 		// (the distances of the trees, the same as those of the layouts: tikzlibrarygraphdrawing.code.tex 12, 19)
-		env.levelDistance = Code.xFull("1cm");
-		env.siblingDistance = Code.xFull("1cm");
+		env.levelDistance = TikzConstants.units.cm;
+		env.siblingDistance = TikzConstants.units.cm;
 	}
 	(tikzPgfLoads[name] || []).forEach(function (n) {
 		usePgfLibrary(env, n);

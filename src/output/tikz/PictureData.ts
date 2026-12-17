@@ -50,6 +50,11 @@ function boolean(value: unknown): boolean {
 	if (typeof value !== "boolean") throw invalid;
 	return value;
 }
+// (the mark of a group that is a copy: Shape.Group)
+function copyMark(value: unknown): true {
+	if (value !== true) throw invalid;
+	return value;
+}
 function list<T>(value: unknown, read: (v: unknown) => T): T[] {
 	if (!Array.isArray(value)) throw invalid;
 	return value.map(read);
@@ -106,7 +111,15 @@ function segment(value: unknown): Segment {
 	}
 }
 function shading(value: unknown): Shading {
-	const {kind, stops, focus, T} = fields(value);
+	const {kind, stops, focus, corners, T} = fields(value);
+	if (kind === "bilinear") {
+		const c = fields(corners);
+		return {
+			kind: "bilinear",
+			corners: {ll: color(c.ll), lr: color(c.lr), ul: color(c.ul), ur: color(c.ur)},
+			T: transform(T)
+		};
+	}
 	return {
 		kind: member(shadingKinds, kind),
 		stops: list(stops, (v) => {
@@ -156,7 +169,18 @@ class PictureReader {
 		if (value === null) return undefined;
 		const m = fields(value),
 			p = fields(m.picture);
-		return {T: transform(m.T), picture: {box: rect(p.box), items: this.items(p.items)}};
+		return {
+			fit: optional(m.fit, (v) => {
+				const f = fields(v);
+				const geometry = list(f.geometry, animation);
+				if (geometry.some((a) => a.attribute !== "d")) throw invalid;
+				const widths = list(f.widths, animation);
+				if (widths.some((a) => a.attribute !== "stroke-width")) throw invalid;
+				return {bounds: rect(f.bounds), extra: number(f.extra), geometry, widths};
+			}),
+			T: transform(m.T),
+			picture: {box: rect(p.box), items: this.items(p.items)}
+		};
 	}
 	private state(value: unknown): Partial<DrawAttrs> {
 		const input = fields(value);
@@ -184,16 +208,44 @@ class PictureReader {
 	group(value: unknown): Shape.Group {
 		const g = fields(value);
 		if (g.kind !== "Group") throw invalid;
-		return new Shape.Group(this.items(g.items), transform(g.canvas), this.state(g.state));
+		return new Shape.Group(
+			this.items(g.items),
+			transform(g.canvas),
+			this.state(g.state),
+			g.copy === undefined ? undefined : copyMark(g.copy)
+		);
+	}
+	private tips(value: unknown): Shape.Paint[] {
+		return list(value, (v) => {
+			const tip = fields(v);
+			if (tip.kind !== "Paint" || tip.markers !== undefined) throw invalid;
+			return this.shape(tip) as Shape.Paint;
+		});
 	}
 	private shape(s: Fields): Shape {
+		const geometry = optional(s.geometry, (v) => list(v, animation));
+		if (geometry?.some((a) => a.attribute !== "d")) throw invalid;
 		switch (s.kind) {
 			case "Paint":
-				return new Shape.Paint(list(s.path, segment), boolean(s.fill), boolean(s.stroke), this.state(s.gs));
+				return new Shape.Paint(
+					list(s.path, segment),
+					boolean(s.fill),
+					boolean(s.stroke),
+					this.state(s.gs),
+					geometry,
+					optional(s.markers, (v) => {
+						return list(v, (m) => {
+							const sides = fields(m);
+							const index = optional(sides.index, number);
+							if (index !== undefined && (!Number.isInteger(index) || index < 0 || !geometry?.[index])) throw invalid;
+							return {index, resting: boolean(sides.resting), start: this.tips(sides.start), end: this.tips(sides.end)};
+						});
+					})
+				);
 			case "Shade":
-				return new Shape.Shade(list(s.path, segment), shading(s.sh), fillRule(s.rule), this.state(s.gs));
+				return new Shape.Shade(list(s.path, segment), shading(s.sh), this.state(s.gs), geometry);
 			case "Clip":
-				return new Shape.Clip(list(s.path, segment), fillRule(s.rule));
+				return new Shape.Clip(list(s.path, segment), fillRule(s.rule), geometry);
 			case "Text":
 				return new Shape.Text(
 					list(s.lines, (v) => this.line(v)),
@@ -268,8 +320,12 @@ function attributeValue(value: unknown): AttributeValue {
 function animationValue(value: unknown): AnimationValue {
 	const v = fields(value);
 	switch (v.kind) {
+		case "list":
+			return {kind: "list", data: list(v.data, number)};
+		case "path":
+			return {kind: "path", path: list(v.path, segment)};
 		case "color":
-			return {kind: "color", color: color(v.color)};
+			return {kind: "color", color: color(v.color), gain: optional(v.gain, number)};
 		case "number":
 			return {kind: "number", x: number(v.x)};
 		case "point":
@@ -292,17 +348,38 @@ function animationEvent(value: unknown): AnimationEvent {
 function animation(value: unknown): Animation {
 	const a = fields(value);
 	const along = a.along === undefined ? undefined : fields(a.along);
+	const times = list(a.times, number),
+		values = list(a.values, animationValue);
+	const attribute = member(Object.keys(animationAttributes) as (keyof typeof animationAttributes)[], a.attribute);
+	const base = optional(a.base, animationValue);
+	const splines = list(a.splines, (v) => {
+		const controls = list(v, number);
+		if (controls.length !== 4 || controls.some((x) => x < 0 || x > 1)) throw invalid;
+		const [x1, y1, x2, y2] = controls;
+		return [x1, y1, x2, y2] as const;
+	});
+	if (times.length !== values.length || splines.length !== Math.max(0, times.length - 1)) throw invalid;
+	const kind = animationAttributes[attribute];
+	for (const v of base ? [...values, base] : values) {
+		if (v.kind !== kind) throw invalid;
+		if (v.kind === "list" && attribute === "viewBox" && v.data.length !== 4) throw invalid;
+		if (v.kind === "path" && v.path.length && v.path[0].op !== "M") throw invalid;
+	}
+	if ((attribute === "motion" && !along) || (a.view !== undefined && attribute !== "viewBox")) throw invalid;
 	return {
 		id: optional(a.id, objectId),
-		attribute: member(animationAttributes, a.attribute),
-		times: list(a.times, number),
-		values: list(a.values, animationValue),
-		splines: list(a.splines, (v) => {
-			const [x1, y1, x2, y2] = list(v, number);
-			if (y2 === undefined) throw invalid;
-			return [x1, y1, x2, y2] as const;
+		attribute,
+		view: optional(a.view, (v) => {
+			const r = fields(v);
+			const box = list(r.box, number),
+				window = list(r.window, number);
+			if (box.length !== 4 || window.length !== 4) throw invalid;
+			return {box, window, fit: member(["meet", "slice"] as const, r.fit), transform: transform(r.transform)};
 		}),
-		base: optional(a.base, animationValue),
+		times,
+		values,
+		splines,
+		base,
 		begin: list(a.begin, animationEvent),
 		end: list(a.end, animationEvent),
 		repeat: optional(a.repeat, (v) => {

@@ -22,6 +22,7 @@
 
 import "./eval/Kinds.js";
 import "./eval/Values.js";
+import "./eval/NumberPrinting.js";
 import "./eval/Coordinates.js";
 import "./eval/Scopes.js";
 import "./eval/Paths.js";
@@ -33,8 +34,15 @@ import "./eval/Nodes.js";
 import "./eval/Connections.js";
 import "./eval/Statements.js";
 import "./eval/lib/Mindmap.js";
+import "./eval/lib/Chains.js";
+import "./eval/lib/Automata.js";
 import "./eval/lib/Angles.js";
+import "./eval/lib/Turtle.js";
+import "./eval/lib/Folding.js";
 import "./eval/lib/Backgrounds.js";
+import "./eval/lib/Spy.js";
+import "./eval/lib/Shadows.js";
+import "./eval/lib/Views.js";
 import "./eval/lib/Intersections.js";
 import "./eval/lib/Calendar.js";
 import "./eval/lib/DataVisualization.js";
@@ -42,5 +50,22 @@ import "./eval/lib/Animations.js";
 import "./eval/lib/Rdf.js";
 import "./eval/lib/GraphDrawing.js";
 import "./eval/lib/TextEffects.js";
+import {defineMeaningReads} from "./Macros.js";
+import {Keys} from "./Keys.js";
+import {printNumber} from "./eval/NumberPrinting.js";
+import {graphAnchorOf, graphList, lineAnchor} from "./eval/Connections.js";
+import {mathIndex} from "./eval/lib/MathLibrary.js";
+
+// (the readings of the meanings, procedures of the layers that read the keys and the values, which import Macros.ts:
+// given here, where those layers are loaded, so that Macros.ts imports none of them)
+defineMeaningReads({
+	keyValueText: Keys.keyValueText,
+	printNumber: printNumber,
+	lineAnchor: lineAnchor,
+	graphAnchorOf: graphAnchorOf,
+	graphList: graphList,
+	mathIndex: mathIndex
+});
 
 export {evaluateAtPage, pageContext} from "./eval/Statements.js";
+export {textEvaluation} from "./eval/Nodes.js";

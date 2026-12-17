@@ -36,7 +36,7 @@ import {AST} from "../../../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../../../input/tikz/TikzParser.js";
 import {Geometry} from "../../../../util/tikz/Geometry.js";
 import type {Point} from "../../../../util/tikz/Geometry.js";
-import {TikzUtil} from "../../../../util/tikz/TikzUtil.js";
+import {NameText, TikzUtil} from "../../../../util/tikz/TikzUtil.js";
 import {Env, Code} from "../../Env.js";
 import type {KeyArg} from "../../Env.js";
 import {Anchor} from "../../NodeShapes.js";
@@ -170,9 +170,10 @@ function angleMarks(c: DrawingContext, x: AngleOfPic): void {
 		new AST.Path.Close(List.empty)
 	]);
 	var M = Geometry.add(x.B, Geometry.polar((x.s + x.e) / 2, Read.number(c, env.angleEccentricity) * x.r));
-	env.picFg = pathOf(Code.keys("pic actions, fill=none, shade=none"), [new AST.Path.Move(AST.pointCoord(P1)), A]).concat(
-		angleText(c, M)
-	);
+	env.picFg = pathOf(Code.keys("pic actions, fill=none, shade=none"), [
+		new AST.Path.Move(AST.pointCoord(P1)),
+		A
+	]).concat(angleText(c, M));
 }
 
 /**
@@ -225,9 +226,9 @@ function angleText(c: DrawingContext, M: Point): List<AST.StmtType> {
 	var textNode = new AST.Path.Node(
 		new AST.NodeSpec(
 			List.fromArray<AST.NodeItemType>([
-				nameItem(""),
+				nameItem(NameText.constant("")),
 				optionsItem(AST.keyList(Keys.madeItem("at", Made.point(M)))),
-				// (the options of the pic text, used in the scope of the macros of their value)
+				// (the options of the pic text, read from their value where they are used)
 				optionsItem(AST.keyList(new Option.Some(picTextOptions(env.picTextOptions))))
 			]),
 			new AST.ParsedPart(Code.tokens("\\tikzpictext"))

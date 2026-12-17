@@ -24,6 +24,8 @@ import type {MmlNode} from "@mathjax/src/js/core/MmlTree/MmlNode.js";
 import type {ParseMethod, ParseResult} from "@mathjax/src/js/input/tex/Types.js";
 import type {Handler} from "@mathjax/src/js/core/Handler.js";
 import type {AbstractMathDocument, MathDocument, MathDocumentConstructor} from "@mathjax/src/js/core/MathDocument.js";
+import {STATE} from "@mathjax/src/js/core/MathItem.js";
+import type {AbstractMathItem} from "@mathjax/src/js/core/MathItem.js";
 import type {OptionList} from "@mathjax/src/js/util/Options.js";
 import {HandlerType} from "@mathjax/src/js/input/tex/HandlerTypes.js";
 
@@ -34,8 +36,9 @@ import type {PageDocument} from "../../output/tikz/Page.js";
 import {PlaceChain} from "../../output/tikz/PlaceChain.js";
 import {openMeaningText} from "../../output/tikz/MeaningText.js";
 import type {MeaningText} from "../../output/tikz/MeaningText.js";
-import type {Env, Font, PageDefinition} from "../../output/tikz/Env.js";
-import {pageValue} from "../../output/tikz/Macros.js";
+import type {CommandOutput, CommandSite, Env, Font, PageDefinition} from "../../output/tikz/Env.js";
+import {macroArguments, pageValue} from "../../output/tikz/Macros.js";
+import {EvaluationState} from "../../output/tikz/EvaluationState.js";
 import {TikzUtil} from "../../util/tikz/TikzUtil.js";
 import {Colors} from "../../util/tikz/Colors.js";
 import type {Parser} from "../../fp/Parsers.js";
@@ -43,7 +46,7 @@ import {Work} from "../../fp/Work.js";
 import type {AST, TikzCommand, TextTikzCommand} from "../../input/tikz/TikzNodes.js";
 import {TikzMmlNode, TikzMml, TikzSetupMml} from "../../output/tikz/TikzMmlNodes.js";
 import {registerTikz} from "../../output/tikz/Registration.js";
-import {useClasses, isTextParser} from "../../output/tikz/MathJaxClasses.js";
+import {useClasses, isTextParser, mathjaxClasses} from "../../output/tikz/MathJaxClasses.js";
 import type {MathJaxClasses} from "../../output/tikz/MathJaxClasses.js";
 import {readCommand, commandRules, environmentRules, tikzCommands} from "../../input/tikz/TikzParser.js";
 import type {DefinitionName} from "../../input/tikz/TikzParser.js";
@@ -59,23 +62,27 @@ import {
 	textFontCommands,
 	usedPackages,
 	pictureMacros,
+	pictureMacro,
 	TIKZ_TEXT_PACKAGE,
 	mathjaxReads,
 	handedCommand,
-	handedToMathjax
+	handedToMathjax,
+	textLookup
 } from "../../output/tikz/Typeset.js";
+import {applicableMacroMap} from "../../output/tikz/MathJaxMacroMap.js";
 import {tikzPostFilter, stepTo, commandStart, definitionAt, parserInput} from "../../output/tikz/Typeset.js";
 import type {FilterData, TextState} from "../../output/tikz/Typeset.js";
 import {noteJax} from "../../output/tikz/TextOptions.js";
 
 // (for its side effect too: it adds the evaluation methods to the AST classes)
-import {evaluateAtPage, pageContext} from "../../output/tikz/Evaluation.js";
+import {evaluateAtPage, pageContext, textEvaluation} from "../../output/tikz/Evaluation.js";
 import {PageNames} from "../../output/tikz/PageNames.js";
 
 /**
  * Reads a TikZ command from the current position of the TeX parser, and makes its MathML node. The command runs where
- * MathJax reads it: in the page state, or in the state of the text of a node, with the font of its place (section 19):
- * a command of a node text is a TextTikzCommand (a declaration of a node text is read by PictureMacros).
+ * MathJax reads it: in the page state, or in the state of a text reading (the text of a node or the group of a print),
+ * with the font of its place (section 19): a command of such a text is a TextTikzCommand (a declaration in it is read
+ * by PictureMacros).
  */
 function parseTikz(texParser: TexParser, tikzParser: Parser<TextTikzCommand>, input: AST.SourceSpan): MmlNode {
 	const result = readCommand(tikzParser, input);
@@ -86,25 +93,31 @@ function parseTikz(texParser: TexParser, tikzParser: Parser<TextTikzCommand>, in
 	// (the parser goes past the command by the public methods of MathJax, as the input is read as written: its range,
 	// which the grammar has settled, may have a \verb with a brace of its own, StepTo)
 	stepTo(texParser, parserInput(texParser).end(result.span));
-	return commandNode(texParser, command, function (node, state, outer) {
+	return commandNode(texParser, command, function (site, state, outer) {
 		if (readingOf(texParser) !== undefined) {
-			textCommand(texParser, command, node, state);
+			textCommand(texParser, command, site, state);
 		} else {
-			pageCommand(texParser, outer ?? texParser, command, node, state);
+			pageCommand(texParser, outer ?? texParser, command, site, state);
 		}
 	});
 }
 
 /**
- * The MathML node of a TikZ command read where the TeX parser is; run runs the command where MathJax reads it, with
- * the node, the state of the text mode there and the parser of the math around a text mode. The node of a picture
- * draws it (TikzMml); that of any other command draws nothing (TikzSetupMml).
+ * CommandNode (section 19): the MathML of a TikZ command read where the TeX parser is; run runs the command where
+ * MathJax reads it, with its site (its node, and the output of the command: CommandOutput), the state of the text mode
+ * there and the parser of the math around a text mode. The node of a picture draws it (TikzMml); that of any other
+ * command draws nothing (TikzSetupMml). Each element that the output makes while the command runs (a text is read as a
+ * group where the TeX parser is: ReadGroup, a level of the evaluation in a group of the state, Nested; a picture is the
+ * node of a command of its own: CommandNode again) is put after the node of the command, in the order they are made,
+ * outside the size that the node keeps.
  */
+/** @spec CommandNode */
 function commandNode(
 	texParser: TexParser,
 	command: TikzCommand,
-	run: (node: TikzMmlNode, state: TextState | undefined, outer: TexParser | undefined) => void
+	run: (site: CommandSite, state: TextState | undefined, outer: TexParser | undefined) => void
 ): MmlNode {
+	/** @branch CommandNode[run] */
 	{
 		const mmlKind = command.asPicture() !== undefined ? TikzMml.prototype.kind : TikzSetupMml.prototype.kind;
 		// (the record of the command, in the records of the compile of the math being read: a command of the text of a
@@ -124,7 +137,21 @@ function commandNode(
 			throw illegalState("the node of " + mmlKind + " is not a node of TikZJax");
 		}
 		node.hold(command);
-		run(node, state, outer);
+		// (the elements that the output of the command makes (CommandOutput), in the order they are made; a picture is
+		// the element of a command of its own, drawn in the state where its statement runs)
+		const parts: MmlNode[] = [];
+		const output: CommandOutput = {
+			kind: "command",
+			text(c, body) {
+				parts.push(
+					c.evaluation.nested(() => c.group(() => c.typesetter.readGroup(texParser, c, body, textEvaluation(c))))
+				);
+			},
+			picture(c, p) {
+				parts.push(commandNode(texParser, p, (site) => p.drawInto(site.node, c)));
+			}
+		};
+		run({node, output}, state, outer);
 		// (the size at the place is that of the font of the place, which 1em of the picture has: the picture is not scaled
 		// by it, nor by the scriptlevel of a sub- or superscript, as TikZ puts a picture in a box of its own sizes; the
 		// scale of MathJax is that of the nearest mathsize and scriptlevel: Wrapper.getScale)
@@ -132,40 +159,51 @@ function commandNode(
 		// put around the text after the math is read: Typesetter.typeset)
 		const unscaled = factory.create("node", "mstyle", [node], {mathsize: "100%", scriptlevel: 0});
 		unscaled.setProperty("keep-attrs", "mathsize scriptlevel");
+		if (parts.length !== 0) {
+			/** @branch CommandNode[if ps が空でない] */
+			return factory.create("node", "mrow", [unscaled, ...parts]);
+		}
 		return unscaled;
 	}
 }
 
 /**
- * A command or a picture of the text of a node where MathJax reads it (TextBox of the specification), as TeX runs it
- * there: in the state of the text at its place (Page.at: local to the groups of the text), with the font of its place
+ * A command or a picture of a text reading (the text of a node: TextBox of the specification, or the group of a print)
+ * where MathJax reads it, as TeX runs it there: in the state of the text at its place (Page.at: local to the groups of the text), with the font of its place
  * (the font of the text, with the size and the family that the text mode declares before it: state), and it leaves
  * the state there.
  */
 function textCommand(
 	parser: TexParser,
 	command: TextTikzCommand,
-	node: TikzMmlNode,
+	site: CommandSite,
 	state: TextState | undefined
 ): void {
 	const reading = readingOf(parser);
 	if (reading === undefined) {
-		throw illegalState("a command of the text of a node is read out of a text");
+		throw illegalState("a command of a text reading is read out of a text");
 	}
 	Page.setAt(
 		parser,
-		reading.evaluation.command(command, node, Page.at(parser), placeFont(parser, state, reading.font))
+		reading.evaluation.command(
+			command,
+			site,
+			Page.at(parser),
+			placeFont(parser, state, reading.font),
+			textLookup(reading)
+		)
 	);
 }
 
 /**
- * The font of the place of a TikZ command, in the text of a node and on the page, in the text mode and in the math
- * mode alike (section 19, TextCommand): the size that TeX gives the text at the place of the parser (placeSize, from
- * the size of f), and the axes that the text mode declares before it (its state), over the font f of the text or of
- * the page state.
+ * PlaceFont(p, f): the font of the place of a TikZ command, in the text of a node and on the page, in the text mode and
+ * in the math mode alike (section 19, TextCommand): the size that TeX gives the text at the place of the parser
+ * (placeSize, from the size of f), and the axes that the declarations of the text of a node request, else those that the
+ * text mode declares before it (its state), over the font f of the text or of the page state.
  */
+/** @spec PlaceFont */
 function placeFont(parser: TexParser, state: TextState | undefined, f: Font): Font {
-	const axes = state?.font ?? f;
+	const axes = TextCommands.requested(parser) ?? state?.font ?? f;
 	return {size: TextCommands.placeSize(parser, f.size), family: axes.family, series: axes.series, shape: axes.shape};
 }
 
@@ -191,14 +229,16 @@ function pageCommand(
 	parser: TexParser,
 	math: TexParser,
 	command: TikzCommand,
-	node: TikzMmlNode,
+	site: CommandSite,
 	state: TextState | undefined
 ): void {
 	const env = pageStateAt(parser, math);
+	// (the state of the evaluation of this command, with the definitions that it gives to MathJax: section 19)
+	const evaluation = new EvaluationState();
 	let after: Env;
 	try {
 		after = Page.command(env, placeFont(parser, state, env.font), (e) =>
-			evaluateAtPage(command, node, e, parseTypesetter(parser))
+			evaluateAtPage(command, site, e, parseTypesetter(parser), evaluation)
 		);
 	} catch (err) {
 		throw asTexError(err);
@@ -211,7 +251,7 @@ function pageCommand(
 	const made = after.definitionsMade();
 	if (!isTextParser(parser)) {
 		try {
-			made.forEach((d) => mathjaxEdef(parser, after, d));
+			made.forEach((d) => mathjaxEdef(parser, after, d, evaluation));
 		} catch (err) {
 			throw asTexError(err);
 		}
@@ -222,12 +262,12 @@ function pageCommand(
 
 /**
  * The math of a document being read (the preFilter keeps it), and the typesetter of its commands of the page, which
- * typesets the texts of their pictures where MathJax reads them (Typeset, with TikZJax's own parse options:
- * TextOptions).
+ * typesets the texts of their pictures and the groups of their prints where MathJax reads them (Typeset and ReadGroup,
+ * with TikZJax's own parse options: TextOptions).
  */
 const readings = new WeakMap<PageDocument, {arg: FilterData; typesetter: Typesetter | undefined}>();
 
-/** The reading of the math that a parser reads (that of the math around it for a text of a node). */
+/** The reading of the math that a parser reads (that of the math around it for a text reading). */
 function mathReading(parser: TexParser): {arg: FilterData; typesetter: Typesetter | undefined} {
 	const reading = readings.get(Page.documentOf(parser));
 	if (reading === undefined) {
@@ -238,7 +278,7 @@ function mathReading(parser: TexParser): {arg: FilterData; typesetter: Typesette
 
 function parseTypesetter(parser: TexParser): Typesetter {
 	const reading = mathReading(parser);
-	return (reading.typesetter ??= new Typesetter(reading.arg, parser));
+	return (reading.typesetter ??= new Typesetter(reading.arg));
 }
 
 const TikzMethods: Record<string, ParseMethod> = {};
@@ -263,8 +303,9 @@ function parseMethods(methods: Record<string, TikzCommandMethod>): Record<string
 // (\def, \edef, \let, \newcommand, \renewcommand of the math of the page: a name of the page, which MathJax keeps; the
 // definition, read with the rule of the statement, gives the meaning that TikZJax attaches to MathJax's definition:
 // CommitDefinition for the commands of MathJax, one declaration at a time; MathJax has no \edef, which is given to
-// MathJax here as the \def of the body that the command of the page expanded (mathjaxEdef). In the math of a text of a
-// node, PictureMacros alone reads the definitions (false leaves a command to the next table, MathJax's))
+// MathJax here as the \def of the body that the command of the page expanded (mathjaxEdef). In the math of a text
+// reading (a node text or the group of a print), PictureMacros alone reads the definitions (false leaves a command to
+// the next table, MathJax's))
 type PageDeclaration = NonNullable<ReturnType<typeof definitionAt>>;
 
 function pageDefinition(
@@ -281,7 +322,7 @@ function pageDefinition(
 	const handed = handedCommand(parser, commandStart(parser, name));
 	if (handed) return handed(parser, name);
 	if (readingOf(parser) !== undefined) {
-		// (in the math of a text of a node, PictureMacros has read the declaration with TextMeaning (section 19, Typeset);
+		// (in the math of a text reading, PictureMacros has read the declaration with TextMeaning (section 19, Typeset);
 		// one that it leaves, a \let of a name without a meaning of the picture, is MathJax's alone)
 		return false;
 	}
@@ -296,8 +337,8 @@ function pageDefinition(
 /** The page evaluates \edef and publishes the expanded definition through MathJaxEdef. */
 function pageEdef(parser: TexParser, _name: string, d: PageDeclaration): ParseResult {
 	parser.Push(
-		commandNode(parser, d.stmt, function (node, state) {
-			pageCommand(parser, parser, d.stmt, node, state);
+		commandNode(parser, d.stmt, function (site, state) {
+			pageCommand(parser, parser, d.stmt, site, state);
 		})
 	);
 	stepTo(parser, parserInput(parser).end(d.span));
@@ -328,8 +369,9 @@ function commitDefinition(parser: TexParser, name: string, d: PageDeclaration): 
 	const cs = d.stmt.cs;
 	let r: PageDefinition | undefined;
 	try {
+		// (a definition of its own: a new state of the evaluation, section 19)
 		r = Page.command(env, env.font, (e) =>
-			evaluateAtPage(d.stmt, undefined, e, parseTypesetter(parser))
+			evaluateAtPage(d.stmt, undefined, e, parseTypesetter(parser), new EvaluationState())
 		).definitionsMade()[0];
 		if (r?.kind === "defined") {
 			/** @branch CommitDefinition[if r ≠ none] */
@@ -397,7 +439,9 @@ function readNativeDeclaration(parser: TexParser, name: string, d: PageDeclarati
  * - a macro, as PageValue gives it (a \let of a built-in meaning of the picture is not usable on the page): the whole
  *   definition that the meaning of a definition of the user gives (its body: \def, or \newcommand with the default of
  *   its first argument; ## stays a parameter character, as in the body that TeX keeps), or the \def of the fixed text
- *   of another meaning (a computed value), which MathJax reads as for its own definition;
+ *   of another meaning (a computed value, the value of a variable of \tikzmath without an index: an empty body when it
+ *   has none), which MathJax reads as for its own definition; an indexed variable of \tikzmath is a macro of the user
+ *   that the newcommand package adds (its public addMacro), whose function is PageVariable;
  * - a color: the \definecolor of MathJax's color package, in its model named with the value that TikZJax gives the
  *   color (the color of the strokes and fills of the pictures), as MathJax has the models rgb, RGB, gray and named only,
  *   where TikZJax reads HTML and cmyk too (section 39, policy-page-colors).
@@ -407,7 +451,7 @@ function readNativeDeclaration(parser: TexParser, name: string, d: PageDeclarati
  * text that the user wrote.
  */
 /** @spec MathJaxEdef */
-function mathjaxEdef(parser: TexParser, env: Env, d: PageDefinition): void {
+function mathjaxEdef(parser: TexParser, env: Env, d: PageDefinition, evaluation: EvaluationState): void {
 	/** @branch MathJaxEdef[run] */
 	switch (d.kind) {
 		case "defined": /** @branch MathJaxEdef[case d: macro(r)] */ {
@@ -442,10 +486,31 @@ function mathjaxEdef(parser: TexParser, env: Env, d: PageDefinition): void {
 				case "fixed": /** @branch MathJaxEdef[case v: fixed(m)] */ {
 					// (the text of the meaning now, fixed: a computed value, a text that \let fixed)
 					Work.expansions++;
-					const text: MeaningText = v.meaning.emit(pageContext(env, parseTypesetter(parser)), [], false);
+					const text: MeaningText = v.meaning.emit(pageContext(env, parseTypesetter(parser), evaluation), [], false);
 					mathjaxReads(parser, () =>
 						new TexParser("\\def" + d.name + "{" + openMeaningText(text) + "}", {}, parser.configuration).mml()
 					);
+					break;
+				}
+				case "mathValue":
+					/** @branch MathJaxEdef[case v: mathValue(b)] */
+					// (the text of the value of a variable of \tikzmath, empty for a declaration alone)
+					mathjaxReads(parser, () =>
+						new TexParser("\\def" + d.name + "{" + openMeaningText(v.text) + "}", {}, parser.configuration).mml()
+					);
+					break;
+				case "indexed": /** @branch MathJaxEdef[case v: indexed(m)] */ {
+					// (an indexed variable of \tikzmath, whose item the body of a \def of MathJax cannot look up: MathJax
+					// reads the \def of the name with an empty body, as for a body (newcommand, or autoload, which loads it
+					// and reads the math again), and then the name is a macro of the user whose function looks the item up
+					// where MathJax reads it, PageVariable; its argument is that of its meaning, which PictureMacros reads, so
+					// addMacro is given none)
+					mathjaxReads(parser, () => new TexParser("\\def" + d.name + "{}", {}, parser.configuration).mml());
+					const util = mathjaxClasses().newcommandUtil();
+					if (util === undefined) {
+						throw illegalState("the package newcommand gives no NewcommandUtil after a \\def");
+					}
+					util.addMacro(parser, d.name.slice(1), pageVariable, []);
 					break;
 				}
 			}
@@ -463,6 +528,83 @@ function mathjaxEdef(parser: TexParser, env: Env, d: PageDefinition): void {
 		}
 	}
 }
+
+/**
+ * PageVariable(p) (section 21, MathJaxEdef): the function of an indexed variable of \tikzmath of the page, which MathJax
+ * runs where it reads the name: PictureMacros with the meaning attached to the name (SharedMeaning), in the page state
+ * of the place, as MathJaxEdef gives the text of a meaning of the page. One function for every variable, which keeps
+ * nothing: the name is the one that MathJax reads now (p.currentCS), as the \let of MathJax copies the token of the name
+ * that it copies with the function. The parser p reads the name and its argument: that of the math of the page, or that
+ * of a \text{…} in it (TextPageVariable relays the name to the definition); the meaning and the page state are those of
+ * the math (the math around the text: TextParser.texParser), as pageCommand reads them.
+ */
+/** @spec PageVariable */
+function pageVariable(p: TexParser): ParseResult {
+	/** @branch PageVariable[run] */
+	const math = isTextParser(p)
+		? /** @branch PageVariable[if p が文字モードの構文解析器] */ p.texParser
+		: /** @branch PageVariable[else of if p が文字モードの構文解析器] */ p;
+	const m = new PageNames(math.configuration).meaning(p.currentCS);
+	if (m === undefined) {
+		// (the definitions that carry this function are made by the registration and by \let of the math mode of the
+		// page, CommitDefinition, which both attach the meaning)
+		throw illegalState("a variable of \\tikzmath of the page without its meaning: " + p.currentCS);
+	}
+	const env = pageStateAt(p, math);
+	const typesetter = parseTypesetter(p);
+	// (a variable of the math of the page is used alone: a new state of the evaluation, section 19; in a text of a
+	// node, PictureMacros looks the name up by TextMeaning, in the evaluation of the picture)
+	const evaluation = new EvaluationState();
+	return pictureMacro(p, p.currentCS.slice(1), {
+		meaning: m,
+		macroArguments: macroArguments,
+		inContext: (run) => run(pageContext(env, typesetter, evaluation))
+	});
+}
+
+/**
+ * TextPageVariable(p, cs) (section 21): an indexed variable of \tikzmath of the page in \text{…} of the page. The text
+ * mode of textmacros reads a name that its tables do not know in the tables of the math around it, and stops at a
+ * definition whose function is not a macro of its own (the fallback of TextMacrosConfiguration.ts, 61-71), as the
+ * function of a variable, PageVariable, is. So when the definition that the math has now for the name has the function
+ * PageVariable, the table of MathJax that has it reads it with the parser of the text (the public parse of the table, as
+ * SubHandler.parse calls it: MapHandler.ts 116-128), whose function reads the argument and puts the value there; for
+ * another name, false: the next table reads it.
+ */
+/** @spec TextPageVariable */
+function textPageVariable(p: TexParser, cs: string): ParseResult {
+	/** @branch TextPageVariable[run] */
+	if (!isTextParser(p)) {
+		// (the table is in the tables of the text mode only, tikz-text)
+		throw illegalState("a variable of \\tikzmath of the page relayed out of the text mode: \\" + cs);
+	}
+	const math = p.texParser;
+	if (new PageNames(math.configuration).definition("\\" + cs)?.func !== pageVariable) {
+		/** @branch TextPageVariable[if MathJax の定義の関数が PageVariable でない] */
+		return false;
+	}
+	return applicableMacroMap(math.configuration, cs)!.parse([p, cs]);
+}
+
+/**
+ * The table of the text mode that relays an indexed variable of \tikzmath of the page to its definition
+ * (TextPageVariable). It knows no name (contains: the tables of MathJax read the names that they know, MapHandler.ts
+ * 139-142, 175-182).
+ */
+class TextPageVariableMap extends CommandMap {
+	constructor() {
+		super("tikz-text-page-variable", {});
+	}
+
+	override contains(_cs: string): boolean {
+		return false;
+	}
+
+	override parse([parser, cs]: [TexParser, string]): ParseResult {
+		return textPageVariable(parser, cs);
+	}
+}
+const textPageVariables = new TextPageVariableMap();
 
 /**
  * \begingroup and \begingroupSandbox of the begingroup package, in the math: MathJax's own commands, run once in the
@@ -623,7 +765,8 @@ export const TikzCommandMap = new CommandMap("tikz-command", commandMethods, Tik
  * fonts, the colors, the lines of a text (\\ and \[: sections 18 and 19), the parts of a text (\nodepart: section 19),
  * a math of a text (\(…\), as $…$: TextMath of section 19), and \verb (in the text mode only: in a math
  * of a node text, and on the page, the \verb of MathJax, which its autoload gives). A command that is not that of
- * TikZJax where it is read (outside a text of a node) gives false, and the next table, that of textmacros, reads it.
+ * TikZJax where it is read (outside the text of a node and the group of a print; a color command where the outside of
+ * the reading is the page: ColorCommand) gives false, and the next table, that of textmacros, reads it.
  */
 const textMethods: Record<string, ParseMethod> = {
 	...Object.fromEntries(tikzCommands.map((name) => [name, TikzMethods[name]])),
@@ -660,7 +803,7 @@ export const TikzTextCharacterMap = new MacroMap(
 	parseMethods({display: TextCommands.display})
 );
 
-// (the ends of a math of the text of a node, in the math: \), \] and $, which the reader of the math reads where it
+// (the ends of a math of a text reading (the text of a node or the group of a print), in the math: \), \] and $, which the reader of the math reads where it
 // reads them, after the macros: MathEnd of TextMath, section 19; elsewhere MathJax's)
 const mathEndMethods = parseMethods({mathEnd: TextCommands.mathEnd});
 const mathEnds: Record<string, string> = {")": "mathEnd", "]": "mathEnd"};
@@ -702,18 +845,21 @@ export const tableNames: Record<
 		kind: "none",
 		why: "the macros of the picture: it knows no name, and reads the meanings of the picture (PictureMacros)"
 	},
+	[textPageVariables.name]: {
+		kind: "none",
+		why: "the indexed variables of \\tikzmath of the page in the text mode: it knows no name, and relays a name whose definition in the math is such a variable (TextPageVariable)"
+	},
 	[TEXT_VISIT]: {kind: "none", why: "a visit table: it knows no name (VisitMap)"},
 	[TEXT_VISIT_CHARACTER]: {kind: "none", why: "a visit table: it knows no name (VisitMap)"}
 };
 
 /**
- * The handler extension of TikZJax (as the extensions of the a11y parts of MathJax: AssistiveMmlHandler): convert
- * makes a new math item each time it runs, also when it runs again after a stop to load a file (MathDocument.ts
- * convert and convertPromise, Retries.ts handleRetriesFor), so its documents tell the math of a convert and of the
- * converts that run it again (Page.conversion), each document with its own page state. Its documents also have the MathML nodes of TikZJax and their wrappers
- * (registerTikz): when they are made, and before each convert and render, as the menu of MathJax replaces the output
- * jax of a document and then renders it again. A document made without it (before the component is loaded) draws no
- * picture. The component registers it with the startup of MathJax (components/tikz/tikz.ts), with the classes of
+ * The handler extension of TikZJax (as the extensions of the a11y parts of MathJax: AssistiveMmlHandler): its documents
+ * tell TikZJax each compile of a math item (Page.compile) and each convert, from its compile to its output
+ * (Page.conversion), which MathJax may run again, so that the commands of the page act once; each document has its own
+ * page state. Its documents also have the MathML nodes of TikZJax and their wrappers (registerTikz): when they are made,
+ * and before each convert and render, as the menu of MathJax replaces the output jax of a document and then renders it
+ * again. A document made without it (before the component is loaded) draws no picture. The component registers it with the startup of MathJax (components/tikz/tikz.ts), with the classes of
  * MathJax that TikZJax needs (MathJaxClasses), which it gives to TikZJax here.
  */
 export function TikzHandler<N, T, D>(handler: Handler<N, T, D>, classes: MathJaxClasses): Handler<N, T, D> {
@@ -725,8 +871,8 @@ export function TikzHandler<N, T, D>(handler: Handler<N, T, D>, classes: MathJax
 }
 
 /**
- * The class of the documents of TikzHandler: they have the nodes of TikZJax and their wrappers (registerTikz), and each
- * convert is the conversion of one math (Page.conversion).
+ * The class of the documents of TikzHandler: they have the nodes of TikZJax and their wrappers (registerTikz), their math
+ * items are those of TikzMathItemMixin, and each convert is one attempt (Page.conversion).
  */
 function TikzMathDocumentMixin<N, T, D, B extends MathDocumentConstructor<AbstractMathDocument<N, T, D>>>(
 	BaseDocument: B
@@ -737,20 +883,38 @@ function TikzMathDocumentMixin<N, T, D, B extends MathDocumentConstructor<Abstra
 			// handler mixins do: a11y/assistive-mml.ts 255)
 			// oxlint-disable-next-line typescript/no-unsafe-argument
 			super(...args);
+			this.options.MathItem = TikzMathItemMixin<N, T, D, Constructor<AbstractMathItem<N, T, D>>>(
+				this.options.MathItem as Constructor<AbstractMathItem<N, T, D>>
+			);
 			registerTikz(this);
 		}
 
 		override convert(math: string, options: OptionList = {}): MmlNode | N {
 			registerTikz(this);
-			// (display is true by default: MathDocument.ts convert)
 			// (the convert of the base, by the type that MathJax's interface MathDocument declares for it)
 			const base: MathDocument<N, T, D>["convert"] = super.convert.bind(this);
-			return Page.conversion(this, math, options.display !== false, () => base(math, options));
+			return Page.conversion(this, () => base(math, options));
 		}
 
 		override render(): this {
 			registerTikz(this);
 			return super.render();
+		}
+	};
+}
+
+/** A class that a mixin extends (as Constructor of MathJax's handler mixins: ui/lazy/LazyHandler.ts). */
+type Constructor<T> = new (...args: any[]) => T;
+
+/** The class of the math items of the documents of TikzHandler: the compile of an item runs in Page.compile. */
+function TikzMathItemMixin<N, T, D, B extends Constructor<AbstractMathItem<N, T, D>>>(BaseMathItem: B): B {
+	return class extends BaseMathItem {
+		override compile(document: MathDocument<N, T, D>): void {
+			if (this.state() >= STATE.COMPILED) {
+				// (a compiled item, which MathJax asks again at each pass over the page, has nothing to do)
+				return super.compile(document);
+			}
+			Page.compile(this, document, () => super.compile(document));
 		}
 	};
 }
@@ -830,7 +994,8 @@ export const configurations = [
 		init: initTikz,
 		// (the TeX input jax, for the parse options of the texts of the nodes: TextOptions)
 		config: noteJax,
-		preprocessors: [startMath],
+		// (after that of begingroup, of the default priority 5, which drops the groups of a compile that stopped)
+		preprocessors: [[startMath, 6]],
 		// (before the postFilters of MathJax (-7 to -1, tex.ts), which then normalize the lines of a text of a node)
 		postprocessors: [[tikzPostFilter, TIKZ_POSTFILTER_PRIORITY]]
 	}),
@@ -843,10 +1008,11 @@ export const configurations = [
 	// option textmacros.packages, to which tikz-text-option adds it)
 	Configuration.create(TIKZ_TEXT_PACKAGE, {
 		parser: "text",
-		// (the visits first, then the macros of the picture: MathJax reads the tables of a configuration of the same
-		// priority from the last one, as SubHandler.add of MapHandler.ts adds them in the reverse order)
+		// (the visits first, then the macros of the picture, then the commands of TikZJax, then the indexed variables of
+		// \tikzmath of the page, TextPageVariable: MathJax reads the tables of a configuration of the same priority from
+		// the last one, as SubHandler.add of MapHandler.ts adds them in the reverse order)
 		handler: {
-			macro: [TikzTextCommandMap.name, pictureMacros.name, TEXT_VISIT],
+			macro: [textPageVariables.name, TikzTextCommandMap.name, pictureMacros.name, TEXT_VISIT],
 			character: [TikzTextCharacterMap.name, TEXT_VISIT_CHARACTER]
 		},
 		priority: BEFORE_MATHJAX

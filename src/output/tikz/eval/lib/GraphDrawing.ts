@@ -54,9 +54,9 @@ import {Option} from "../../../../fp/Option.js";
 import {AST} from "../../../../input/tikz/TikzNodes.js";
 import {Geometry} from "../../../../util/tikz/Geometry.js";
 import type {Point, Rect, Transform} from "../../../../util/tikz/Geometry.js";
-import {TikzConstants} from "../../../../util/tikz/TikzConstants.js";
 import {TikzUtil} from "../../../../util/tikz/TikzUtil.js";
-import type {TableItem} from "../../../../util/tikz/TikzUtil.js";
+import type {NameText, TableItem} from "../../../../util/tikz/TikzUtil.js";
+import type {CompassName} from "../../../../util/tikz/ShapeKeyDeclarations.js";
 import {
 	GD_NAMES,
 	gdAlgorithm,
@@ -80,7 +80,7 @@ import {treeLayout} from "../../../../util/tikz/TreeLayout.js";
 import type {TreeNode} from "../../../../util/tikz/TreeLayout.js";
 import type {LayoutEdge, LayoutEdgeKind} from "../../../../util/tikz/LayoutEdge.js";
 import {Env, Code} from "../../Env.js";
-import type {KeyArg, LayoutHost} from "../../Env.js";
+import type {KeyArg, LayoutHost, ToEnd} from "../../Env.js";
 import type {DrawingContext} from "../../DrawingContext.js";
 import {Keys} from "../../Keys.js";
 import type {KeyEffect, KeyEffectOf} from "../../Keys.js";
@@ -90,15 +90,16 @@ import type {DrawingSequence, Shape} from "../../Shapes.js";
 import {Read, withReadValue} from "../../Read.js";
 import {ValueTable} from "../../ValueTables.js";
 import type {TableRow, TableValues} from "../../ValueTables.js";
-import {optionsOf} from "../Values.js";
+import {collectOptions} from "../Values.js";
 import {nodeAnchor, nodeNamed, ppName, scanPoint} from "../Coordinates.js";
 import type {AtTaker} from "../Coordinates.js";
 import {pathStatement} from "../PathUses.js";
 import {pathElements} from "../Paths.js";
+import {addScopeHooks} from "../Scopes.js";
 import {afterPlacement, madeContent, nameItem, nodeAt, nodeText, optionsItem, putAside, textPart} from "../Nodes.js";
 import type {NodePlace} from "../Nodes.js";
-import {graphName, growAngle, redirectUnknownToTikz} from "../Connections.js";
-import type {GraphName, GraphState, ToPath} from "../Connections.js";
+import {graphName, graphNodeName, graphNodeOptions, growAngle, lineAnchor, newGraphNode} from "../Connections.js";
+import type {GraphNodeNames, GraphState, ToPath} from "../Connections.js";
 
 // ======== the parameters of graph drawing (Λ.gd)
 
@@ -111,6 +112,7 @@ type GdTypeItems = {
 	"direction": {written: Parameters<KeyEffectOf<"/graph drawing/grow">>[1]; converted: number};
 	"coordinate": {written: GdCoordinate; converted: Point};
 	"canvas coordinate": {written: GdCoordinate; converted: Point};
+	"anchor": {written: Parameters<KeyEffectOf<"/graph drawing/tail anchor">>[1]; converted: Anchor | undefined};
 };
 
 /** The parameters of graph drawing by their items of Λ.gd (TableItem): the name of the key of each. */
@@ -151,15 +153,16 @@ type GdTypeRow<T extends GdType> = Omit<
 /**
  * GD_TYPES: the row of a parameter of each type (GD_DECLARATIONS): the item keeps the written value of its key, and its
  * conversion is done where the object that takes the value is made (GraphDrawingOptions; section 38,
- * issue-kept-value-timing): a length, the angle of a direction, and a point of the layout (coordinate and canvas
- * coordinate both scan one point, tikzlibrarygraphdrawing.code.tex 152-165). A type without its row is an error of the
- * types.
+ * issue-kept-value-timing): a length, the angle of a direction, a point of the layout (coordinate and canvas
+ * coordinate both scan one point, tikzlibrarygraphdrawing.code.tex 152-165), and an anchor of the end of an arc (none
+ * for border: LineAnchor). A type without its row is an error of the types.
  */
 const GD_TYPES: {[T in GdType]: GdTypeRow<T>} = {
 	"length": {value: (w) => w, convert: (c, v) => Read.length(c, v)},
 	"direction": {value: (w) => w, convert: (c, v) => withReadValue(c, v, (g) => growAngle(c, g))},
 	"coordinate": {value: (w) => w, convert: scanGdPoint},
-	"canvas coordinate": {value: (w) => w, convert: scanGdPoint}
+	"canvas coordinate": {value: (w) => w, convert: scanGdPoint},
+	"anchor": {value: (w) => w, convert: lineAnchor}
 };
 
 /** The point of the written value of a coordinate (ScanPoint, on the last point of the path). */
@@ -372,7 +375,7 @@ abstract class LayoutCollection implements LayoutHost {
 		v: string | undefined,
 		k: LayoutEdgeKind,
 		opts: List<AST.Options>,
-		draw: (u: NodeRef, v: NodeRef, p: ToPath) => void
+		draw: (u: ToEnd, v: ToEnd, p: ToPath) => void
 	): void {
 		depositArc(context, this, u, v, k, opts, draw);
 	}
@@ -381,7 +384,7 @@ abstract class LayoutCollection implements LayoutHost {
 		joinLayout(context, this, n);
 	}
 
-	subgraphNode(context: DrawingContext, n: AST.Graph.Node, st: GraphState): {name: string; subgraph: LayoutHost} {
+	subgraphNode(context: DrawingContext, n: AST.Graph.Node, st: GraphState): {name: NameText; subgraph: LayoutHost} {
 		return subgraphNode(context, this, n, st);
 	}
 }
@@ -462,7 +465,14 @@ function vertexPlace(
 						ref,
 						aside: box,
 						group: sequence.group,
-						after: context.atFrame(() => pathStatement(context, () => afterPlacement(context, ref.name, after)))
+						// (a path whose last node is the vertex, \path[late options={name=…, append after command=…}]: an
+						// edge after it starts at the vertex, tikz.code.tex 4207, 4433-4458)
+						after: context.atFrame(() =>
+							pathStatement(context, () => {
+								context.pathEnv.lastNode = ref;
+								afterPlacement(context, ref.name, after);
+							})
+						)
 					};
 				}
 			};
@@ -574,10 +584,12 @@ function subgraphNode(
 	C: LayoutHost,
 	n: AST.Graph.Node,
 	st: GraphState
-): {name: string; subgraph: LayoutSubgraph} {
+): {name: NameText; subgraph: LayoutSubgraph} {
 	/** @branch SubgraphNode[run] */
-	var gn = graphName(context, n);
-	var full = ppName(context, gn.name);
+	// (its name has the path of the names, as that of any node of the graph: \tikz@lib@layout@node@parsed,
+	// tikzlibrarygraphs.code.tex 1145; GraphNodeName)
+	var nn = graphNodeName(context, graphName(context, n), st);
+	var full = ppName(context, nn.full);
 	if (
 		C.graph.written.some(function (v) {
 			return v.name === full;
@@ -593,7 +605,7 @@ function subgraphNode(
 	var G = C.graph;
 	var make = context.atFrame(function () {
 		context.inState(state, function () {
-			subgraphNodeStatement(context, G, v, gn, n.opts, size);
+			subgraphNodeStatement(context, G, v, nn, n.opts, size);
 		});
 	});
 	var S = new LayoutSubgraph(C, C.graph, v, function (s) {
@@ -602,9 +614,8 @@ function subgraphNode(
 	});
 	v.subgraph = S;
 	C.nearestLayout().subgraphs.push(S);
-	st.made.push(gn.name);
-	st.nodes.set(gn.name, full);
-	return {name: gn.name, subgraph: S};
+	st.nodes.set(nn.full, newGraphNode(full));
+	return {name: nn.full, subgraph: S};
 }
 
 /**
@@ -618,7 +629,7 @@ function subgraphNodeStatement(
 	context: DrawingContext,
 	G: LayoutGraph,
 	v: LayoutVertex,
-	gn: GraphName,
+	gn: GraphNodeNames,
 	opts: Option<AST.Options>,
 	size: SubgraphSize
 ): void {
@@ -626,22 +637,14 @@ function subgraphNodeStatement(
 	// (the name after the options: the node has the name of its vertex, which no option changes, as TikZ makes it with
 	// \pgfnode and the name of the vertex, \pgfgdcallbackcreatevertex, pgflibrarygraphdrawing.code.tex 792-799)
 	var items: AST.NodeItemType[] = [
-		optionsItem(
-			redirectUnknownToTikz(),
-			Code.keys("/tikz/graphs/.cd, anchor=base, /tikz/every subgraph node/.try"),
-			...opts
-				.map(function (o) {
-					return [o.keys];
-				})
-				.getOrElse([])
-		),
-		nameItem(gn.name)
+		optionsItem(graphNodeOptions([Code.keys("anchor=base, /tikz/every subgraph node/.try")], opts).item),
+		nameItem(gn.full)
 	];
 	pathStatement(context, function () {
 		nodeAt(
 			context,
 			items,
-			madeContent({text: () => textPart(context, subgraphContent(context, gn.text, size))}),
+			madeContent({text: () => textPart(context, subgraphContent(context, gn.text.span, size))}),
 			undefined,
 			false,
 			vertexPlace(context, G, () => v)
@@ -690,19 +693,20 @@ function subgraphContent(context: DrawingContext, t: AST.SourceSpan, size: Subgr
 		return boxOf(nodeText(context, t, "as written"), "text");
 	});
 	// (the strut of the paragraph and the space between the lines of MathJax, in the em of the font of the node)
-	var e = env.fontMetrics(env.font).em;
-	var c = TikzConstants.texLines;
+	var e = env.fontMetrics().em;
+	var m = TikzUtil.lineMetrics(e, context.typesetter.outputOptions().lineLeading);
 	var last = T.lines.length > 0 ? T.lines[T.lines.length - 1].y : 0;
 	// (the dimensions of the boxes compare as TeX compares them, in sp)
-	var height = TikzUtil.maxDimension(T.h, c.strutHeight * e),
-		depth = TikzUtil.maxDimension(T.d, -last + c.strutDepth * e),
+	var height = TikzUtil.maxDimension(T.h, m.strutHeight),
+		depth = TikzUtil.maxDimension(T.d, -last + m.strutDepth),
 		lastDepth = depth + last;
-	// (the glue between two boxes stacked: 1.2em between their baselines, at least .2em between them)
+	// (the glue between two boxes stacked: the distance of the baselines of the lines of MathJax, at least their leading
+	// between them)
 	var glue = function (above: number, below: number): number {
-		var g = c.baselineSkip * e - above - below;
-		return TikzUtil.compareDimensions(g, c.lineSkip * e) >= 0
-			? /** @branch SubgraphContent[if Sp(1.2e − a − b) ≥ Sp(0.2e)] */ g
-			: /** @branch SubgraphContent[else of if Sp(1.2e − a − b) ≥ Sp(0.2e)] */ c.lineSkip * e;
+		var g = m.baselineSkip - above - below;
+		return TikzUtil.compareDimensions(g, m.leading) >= 0
+			? /** @branch SubgraphContent[if Sp(m.baselineSkip − a − b) ≥ Sp(m.leading)] */ g
+			: /** @branch SubgraphContent[else of if Sp(m.baselineSkip − a − b) ≥ Sp(m.leading)] */ m.leading;
 	};
 	var y: number, box: {h: number; d: number};
 	if (S.side === "top") {
@@ -766,9 +770,10 @@ function vertexNamed(context: DrawingContext, G: LayoutGraph, n: string): Layout
  * collection C and those around it, with the values of the keys of graph drawing in force with its options opts (TikZ
  * sets the options of the edge in a group of its own and keeps those in force: \pgfkeys{#4} in \pgfgdedge,
  * pgflibrarygraphdrawing.code.tex 614-636, with the quotes of an edge, \pgfgdaddprepareedgehook,
- * tikzlibrarygraphdrawing.code.tex 100-105), which draw draws between their nodes, along the path of its route, where
- * the outermost layout has placed them (PlaceLayout): an edge of a graph (DrawEdge), an edge operation and an edge from
- * parent. An end that is not a vertex is an error, as in TikZ (InterfaceToDisplay.lua 482-484).
+ * tikzlibrarygraphdrawing.code.tex 100-105), which draw draws between its ends, along the path of its route, where the
+ * outermost layout has placed them (PlaceLayout): an edge of a graph (DrawEdge), an edge operation and an edge from
+ * parent. Its ends are their nodes with the anchors of the options of the arc (tail anchor and head anchor:
+ * \pgfgdtikzedgecallback, 113-130, takes the anchors with the names of the nodes). An end that is not a vertex is an error, as in TikZ (InterfaceToDisplay.lua 482-484).
  */
 /** @spec DepositArc */
 function depositArc(
@@ -778,7 +783,7 @@ function depositArc(
 	v: string | undefined,
 	k: LayoutEdgeKind,
 	opts: List<AST.Options>,
-	draw: (u: NodeRef, v: NodeRef, p: ToPath) => void
+	draw: (u: ToEnd, v: ToEnd, p: ToPath) => void
 ): void {
 	/** @branch DepositArc[run] */
 	var vertex = function (n: string | undefined): LayoutVertex {
@@ -795,8 +800,9 @@ function depositArc(
 	var tail = vertex(u),
 		head = vertex(v);
 	var options = context.group(function () {
-		optionsOf(context, "edge", function () {
-			Keys.styledOptions(context, [], opts);
+		collectOptions(context, "edge", function () {
+			// Layout reads the options before the arc draws them in its own scope.
+			context.env.bind({layoutTimelines: new Map()}, () => Keys.styledOptions(context, [], opts));
 		});
 		return graphDrawingOptions(context);
 	});
@@ -805,7 +811,13 @@ function depositArc(
 		head: head,
 		kind: k,
 		options: options,
-		draw: context.atFrame((p: ToPath) => draw(placedNode(tail).ref, placedNode(head).ref, p))
+		draw: context.atFrame((p: ToPath) =>
+			draw(
+				{kind: "node", ref: placedNode(tail).ref, anchor: options.tailAnchor},
+				{kind: "node", ref: placedNode(head).ref, anchor: options.headAnchor},
+				p
+			)
+		)
 	};
 	collectionsOut(C).forEach(function (c) {
 		c.arcs.push(arc);
@@ -1209,7 +1221,7 @@ export function inFrame(P: LayoutProblem, d: LayoutGrowth, k: Orientation): Layo
 /** The range of the node of a vertex around its place: the anchors west, east, south and north. */
 function nodeBox(context: DrawingContext, v: LayoutVertex): Rect {
 	var N = placedNode(v).ref.node;
-	var at = function (a: string): Point {
+	var at = function (a: CompassName): Point {
 		return nodeAnchor(context, N, Anchor.named(a));
 	};
 	return {x0: at("west").x, x1: at("east").x, y0: at("south").y, y1: at("north").y};
@@ -1342,9 +1354,7 @@ export function orient(P: LayoutProblem, d: LayoutGrowth, k: Orientation, Q: Lay
 		var da = desired[desiring[0]] as Point,
 			db = desired[desiring[1]] as Point;
 		// (the angles of the directions are numbers of Lua: atan2 of numbers, 0 for the zero direction)
-		turn = G.rotate(
-			TikzUtil.numberAtan2(db.y - da.y, db.x - da.x) - TikzUtil.numberAtan2(b.y - a.y, b.x - a.x)
-		);
+		turn = G.rotate(TikzUtil.numberAtan2(db.y - da.y, db.x - da.x) - TikzUtil.numberAtan2(b.y - a.y, b.x - a.x));
 	} else if (k === "fixed") {
 		return Q;
 	} else {
@@ -1401,15 +1411,9 @@ function anchoring(R: LayoutInput, at: Map<LayoutVertex, Point>): Point {
  */
 function layoutKey(key: GdLayoutName): KeyEffectOf<"/graph drawing/tree layout"> {
 	return function (c) {
-		c.env.atBeginScope = c.env.atBeginScope.concat([
-			{
-				kind: "enter",
-				around: function (hc, rest) {
-					layoutScope(hc as DrawingContext, key, rest);
-				}
-			}
-		]);
-		c.env.atEndScope = c.env.atEndScope.concat([{kind: "leave"}]);
+		addScopeHooks(c, function (hc, rest) {
+			layoutScope(hc, key, rest);
+		});
 	};
 }
 
@@ -1430,6 +1434,10 @@ GD_NAMES.forEach(function (n) {
 		Keys.define(`/tikz/${n}`, effect);
 	}
 });
+// (the anchors of the lines of the trees set those of the arcs of a layout too, .forward to of
+// tikzlibrarygraphdrawing.code.tex 108-111)
+Keys.forwardTo("/tikz/parent anchor", "/graph drawing/tail anchor");
+Keys.forwardTo("/tikz/child anchor", "/graph drawing/head anchor");
 
 // (the side of the text of the subgraph nodes and the keys of its paragraph, and the space between it and the subgraph:
 // subgraph text top, bottom and none define the contents of the subgraph nodes, and subgraph text sep is a value of its

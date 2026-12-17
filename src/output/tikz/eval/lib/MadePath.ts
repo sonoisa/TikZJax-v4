@@ -24,8 +24,8 @@ import {AST} from "../../../../input/tikz/TikzNodes.js";
 
 /** ⟪\path[⟨keys⟩] ⟨elems⟩;⟫, an AST made directly. */
 export function pathOf(keys: AST.KeyList, elems: AST.PathElemType[]): List<AST.StmtType> {
-	var opts: AST.PathElemType = new AST.Path.Options(new AST.Options(keys));
+	var opts = new AST.Path.Options(new AST.Options(keys));
 	return List.fromArray<AST.StmtType>([
-		new AST.PathStmt("\\path", List.fromArray([opts].concat(elems)), new AST.ParsedPart(Option.empty))
+		new AST.PathStmt("\\path", List.fromArray<AST.PathElemType>([opts, ...elems]), new AST.ParsedPart(Option.empty))
 	]);
 }

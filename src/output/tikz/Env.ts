@@ -17,13 +17,15 @@
  *  ----------------------------------------------------------
  *  This file contains code derived from PGF/TikZ 3.1.12:
  *    tex/generic/pgf/frontendlayer/tikz/tikz.code.tex
+ *    tex/generic/pgf/frontendlayer/tikz/libraries/tikzlibraryquotes.code.tex
  *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors,
  *    used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
  *  Changes: ported from TeX to TypeScript for MathJax; the state of a path (the last and the saved positions, the
  *    flags of their update, and the part that a scope of a path keeps local) and the collection of the
- *    transformations, written as classes of the state of the evaluation.
+ *    transformations, written as classes of the state of the evaluation, and the default meanings of the quotes of
+ *    labels, pins, edges and pics, written as key lists.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -31,17 +33,19 @@ import {syntaxError, unknownKind} from "../../core/tikz/TikzError.js";
 import type {ValueRead} from "../../core/tikz/TikzError.js";
 import {NameTable} from "../../core/tikz/NameTable.js";
 import {List} from "../../fp/List.js";
+import {Option} from "../../fp/Option.js";
 import {Parsers} from "../../fp/Parsers.js";
 import type {Parser, SourceSpan} from "../../fp/Parsers.js";
 import {constantSpan, readSource} from "../../input/tikz/TexInput.js";
 import type {TeXFailure, TeXReading} from "../../input/tikz/TexInput.js";
 import {AST} from "../../input/tikz/TikzNodes.js";
-import type {NoValue, ReadingScope} from "../../input/tikz/TikzNodes.js";
+import type {NoValue} from "../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../input/tikz/TikzParser.js";
 import {TikzConstants} from "../../util/tikz/TikzConstants.js";
-import {Degrees, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
-import type {Constant, ExpansionText} from "../../util/tikz/TikzUtil.js";
+import {Degrees, NameText, TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
+import type {Constant, ExpansionText, NameCode} from "../../util/tikz/TikzUtil.js";
 import type {MeaningText} from "./MeaningText.js";
+import type {TikzMmlNode} from "./TikzMmlNodes.js";
 import {Geometry} from "../../util/tikz/Geometry.js";
 import {ArrowTips} from "./ArrowTips.js";
 import type {TipItem, TipKey, TipNames, TipsMode} from "./ArrowTips.js";
@@ -57,22 +61,20 @@ import type {NodeRef} from "./NodeShapes.js";
 import type {FontShape} from "../../util/tikz/TikzConstants.js";
 import type {InputSegmentPoints} from "./Decorations.js";
 import {START_STATE} from "./Graphics.js";
+import {colorFields, PICTURE_WRITES} from "./GraphicWrites.js";
 
 /**
- * The fields of the graphic state that a picture writes at its start: the color of the text around and 0.4pt
- * (\pgfsetcolor{.} and \pgfsetlinewidth{0.4pt}, pgfcorescopes.code.tex 234-235). StartPicture writes them, and the
- * content of a layer has them written (ResetDrawAttrs).
+ * The value of the key font or node font whose declarations are read: the key, and the text of the whole value that its
+ * errors say (the text of its first expansion where the whole value is one call of a macro).
  */
-const PICTURE_WRITES = {
-	cur: START_STATE.stroke,
-	stroke: START_STATE.stroke,
-	fillc: START_STATE.stroke,
-	lwState: START_STATE.lw
-};
+export interface FontKeyValue {
+	readonly key: "/tikz/font" | "/tikz/node font";
+	span: SourceSpan;
+}
 
-/** The font (Λ.font): the name of a LaTeX size, and the axes of the font. */
+/** The font (Λ.font): its size (pt), and the axes of the font. */
 export interface Font extends FontShape {
-	readonly size: string;
+	readonly size: number;
 }
 
 // the font of a text before any declaration (\normalfont)
@@ -89,8 +91,9 @@ export const normalFont: FontShape = {family: "rm", series: "md", shape: "up"};
  *   given the DrawingContext: MeaningContext, which DrawingContext.ts makes it), and whether the use left out
  *   the optional first argument (o): a text of the input, or the text of a value that TikZJax computed (MadeText),
  *   which the expansion puts into the text it expands, given as a MeaningText;
- * - type: undefined for a text, number or length for a register of TeX, whose value is value(Λ) and whose emit is its
- *   text (ValueText).
+ * - type: undefined for a text, number or length for a register of TeX, whose value is value(context), read in the
+ *   context in which the meaning gives its text (its Λ, and the output options of MathJax), and whose emit is its text
+ *   (ValueText).
  * A meaning is made only in Macros.ts (the mark meaningMade, which no other module can write: test/tikz-design.mjs
  * checks that no other module asserts the type), by the definitions of the user and by the rows of the tables of
  * section 20 (the places that set a meaning, and the built-in meanings), so that the text of a computed value is put
@@ -104,19 +107,90 @@ export interface MeaningContext {
 	readonly env: Env;
 }
 
+/**
+ * How the names are looked up (section 20, Γ.lookup): in the state env and the picture where the name is read;
+ * ResolveMeaning in a picture and on the page, TextMeaning in a text (WithMeaning). The picture is the DrawingContext
+ * (MeaningContext), which the readings of the texts (Typeset.ts) name here, as DrawingContext.ts imports them.
+ */
+export type MeaningLookup = (env: Env, n: string, picture: MeaningContext) => Meaning | undefined;
+
+/**
+ * The output of a command of the page or of a text (section 19, Γ.output; CommandNode), in the DrawingContext
+ * (MeaningContext) where a statement runs: text reads the text of a print of \tikzmath, and picture draws the picture of
+ * the statement \tikz, each put after the element of the command, in the order they run.
+ */
+export type CommandOutput = {
+	readonly kind: "command";
+	text(c: MeaningContext, body: AST.SourceSpan): void;
+	picture(c: MeaningContext, p: AST.Picture): void;
+};
+
+/**
+ * What the texts of print and the pictures of \tikz do where they run (section 19, Γ.output): the output of a command
+ * puts them after its element; a picture discards the texts and has no \tikz (discardText of DrawingContext.ts); where
+ * there is no output (undefined), a print is an error and \tikz is not defined.
+ */
+export type Output = CommandOutput | {readonly kind: "discardText"} | undefined;
+
+/** The element of a command of the page or of a text, and the output of the statements that run in it (CommandNode). */
+export type CommandSite = {readonly node: TikzMmlNode; readonly output: CommandOutput};
+
+/**
+ * The settings that the paths after an object receive (Λ.afterParameters): an immutable value, whose parts the libraries
+ * declare by declaration merging (the arrows of a state of automata: Automata.ts).
+ */
+export interface AfterParameters {}
+
 export interface Meaning {
 	args: MeaningArgs;
 	omitted: {readonly kind: "parameters"; readonly text: string} | undefined;
 	emit(context: MeaningContext, a: UserText[], o: boolean): MeaningText;
 	type: undefined | "number" | "length";
-	value?(env: Env): number;
+	value?(context: MeaningContext): number;
 	// the body that a definition of the user keeps (UserMeaning: its replacement text as TeX keeps it, with ## for a
 	// parameter character) and the default of its optional first argument, which a definition given to MathJax writes
 	// (MathJaxEdef); none for the other meanings
 	body?: MeaningText;
 	default?: MeaningText;
+	// the variable of \tikzmath that the meaning is (MathMeaning of section 20: the type of its declaration and its
+	// value); none for the other meanings
+	variable?: MathVariable;
 	readonly [meaningMade]: true;
 }
+
+/** The text after a macro of the user, from whose start its call reads the arguments (MacroArguments). */
+export interface WrittenArguments {
+	readonly kind: "written";
+	readonly text: UserText;
+}
+
+/**
+ * The argument that TikZJax gives a macro of the user in place of a text after it: the name of a node
+ * (ForEachColoredNode of section 21). It is one argument already, which is not cut as a text of TeX.
+ */
+export interface GivenArgument {
+	readonly kind: "given";
+	readonly name: NameText;
+}
+
+/**
+ * A variable of \tikzmath (section 20, MathMeaning; section 23, the library math): the type that its declaration gave
+ * (undefined without one) and its value: none (declared only), one text, or the version of the table of its indexes,
+ * which no assignment changes (a new index makes a new version, which a new meaning holds: \let keeps the version that
+ * it copied). The type is no Meaning.type: a variable of \tikzmath is no register.
+ */
+export type MathVariable = {
+	readonly declared: AST.MathDeclared | undefined;
+	readonly value:
+		| {readonly kind: "none"}
+		| {readonly kind: "one"; readonly text: MeaningText}
+		| {readonly kind: "indexed"; readonly items: ReadonlyMap<string, MeaningText>};
+};
+
+/**
+ * The mark of a Meaning: the definitions of the user and the rows of the tables of section 20 make it.
+ * @madeIn src/output/tikz/Macros.ts
+ */
 declare const meaningMade: unique symbol;
 
 /**
@@ -166,21 +240,31 @@ export type PageDefinition =
 export type AnchorValue = Anchor | AST.Expr | AST.Name;
 
 /**
- * The AST of a name given as a string: a name that TikZJax decides, held as the names that a user writes are (the
- * anchor of a node that Λ.anchor holds as it holds the value of the key anchor, the name of a node that a library
- * makes), so that it is read the same way.
+ * The AST of a name: a name that TikZJax decides, held as the names that a user writes are (the anchor of a node that
+ * Λ.anchor holds as it holds the value of the key anchor, the name of a node that a library makes), so that it is read
+ * the same way.
  */
-export function nameAST(name: string): AST.Name {
-	return new AST.Name(List.empty.prepend(name));
+export function nameAST<S extends string>(name: NameCode<S>): AST.Name {
+	return new AST.Name(List.fromArray([NameText.constant(name)]));
 }
 
+/** The AST of the coordinate (name) of the node of a name that TikZJax decides, without an anchor. */
+export function nodeCoordAST(name: NameText): AST.NodeCoord {
+	return new AST.NodeCoord(nameAST(name), Option.empty);
+}
+
+/** A run in the definitions of a place, kept to be done later (DefinedHere of section 20). */
+export type DefinedScope = <R>(run: () => R) => R;
+
 /**
- * A list of labels of a to or an edge, as written, and the scope of the names in use where it was given (the to, the
- * edge, the key edge node, the key edge node of a graph, an edge and an edge from parent in a layout: the values given
- * here, Here of section 20), to which \tikztonodes comes back to place it: the labels were not given by the value of
- * the to path that places them.
+ * A list of labels of a to or an edge, as written (the to, the edge, the key edge node, the key edge node of a graph, an
+ * edge in a layout), which \tikztonodes places; the labels after an edge from parent in a layout keep the definitions of
+ * their place too, in which they are placed (DefinedHere of section 20).
  */
-export type GivenLabels = {readonly labels: KeyArg<AST.Items<AST.PathLabelType>>; readonly scope: ReadingScope};
+export type GivenLabels = {
+	readonly labels: KeyArg<AST.Items<AST.PathLabelType>>;
+	readonly defined?: DefinedScope;
+};
 
 /**
  * The anchor not decided yet, which a label gives its node (\tikz@auto@text, tikz.code.tex 917) and LabelPlace decides
@@ -209,11 +293,29 @@ export type ToEnd =
 export type KeyArg<T> = AST.Captured<T> | AST.WholeMacro<T>;
 
 /**
+ * The value of node font (Λ.nodeFont): its code, and, in the group of the node that has applied it to Λ.font (MakeNode),
+ * the font before it and the range of the code that MakeNode read, from which the text of the node reads it again.
+ */
+export interface NodeFont {
+	readonly code: KeyArg<AST.Tokens>;
+	readonly applied?: {readonly incoming: Font; readonly span: SourceSpan};
+}
+
+/**
+ * The code of path picture (Λ.picture): the value of the key as it got it, read as statements where the path picture
+ * is drawn, or a procedure of TikZJax that draws there (the magnified copy in the node of a spy: SpyCopy).
+ */
+export type PathPictureCode = {kind: "code"; code: KeyArg<AST.Text<UserText>>} | AST.Native;
+
+/**
  * The value of an angle (section 23), kept as given and read where it is used (ReadAngle): an angle that the user wrote
  * (an expression, a written value, a whole macro), read in the unit of Λ.trigFormat, or an angle of TikZJax itself
  * (Degrees: an initial value, a default, an angle computed), which is its degrees in either unit.
  */
 export type AngleValue = KeyArg<AST.Expr> | Degrees;
+
+/** The value of draw= and fill= (none, a color, or no value), as the key got it (SetPaint). */
+export type PaintValue = KeyArg<AST.Text<"none"> | AST.ColorExpr | NoValue>;
 
 /**
  * A value of pgfmath (Eval of section 23), as pgfmath keeps it as a text: a number (NumberValue), a text that is no
@@ -252,8 +354,10 @@ export interface ArrayValue {
  * the saved position (all but +): the value of ScanRelative.
  */
 /**
- * The record of a loop of \foreach (section 36, LoopStart): its variables, its values, its remember and its count and
- * evaluate (in their order), the values of the remember of the iteration before, the counters of the count, and whether
+ * The record of a loop of \foreach (section 36, LoopStart): its variables, its values, its remember, its codes of
+ * evaluate once and assign once and the assignments that they made in the first iteration (undefined before it), its
+ * count, evaluate and assign (in their order), the values of the assignments of each remember of the iteration before
+ * (undefined where the macro keeps the value it has outside the loop), the counters of the count, and whether
  * \breakforeach stopped it. A reference: the end of the group of an iteration restores the fields of Λ only, and the
  * record keeps its contents to the next iteration.
  */
@@ -261,28 +365,51 @@ export interface LoopRecord {
 	vars: string[];
 	values: UserText[];
 	remember: KeyArg<AST.Remember>[];
+	once: LoopAssignmentCode[];
+	kept: KeptAssignment[] | undefined;
 	before: LoopCode[];
-	prev: UserText[];
+	prev: (UserText | undefined)[][];
 	counter: number[];
 	stop: boolean;
 }
 
 /**
- * A code that runs before the body of each iteration (section 36, the keys count and evaluate), kept by its key with
- * the value that it got, which each iteration reads; a count names its counter (its index in the counters).
+ * The value that an assignment of \foreach gives its macro (section 36, LoopAssignment): the value of an expression of
+ * evaluate, or the text of assign.
+ */
+export type LoopValue =
+	| {readonly kind: "pgfmath"; readonly r: PgfValue}
+	| {readonly kind: "text"; readonly t: UserText};
+
+/** An assignment of \foreach that LoopAssignment made: the name of its macro and its value. */
+export interface KeptAssignment {
+	readonly name: string;
+	readonly value: LoopValue;
+}
+
+/** The assignments of a key of \foreach (section 36): evaluate and evaluate once, or assign and assign once. */
+export type LoopAssignmentCode =
+	| {readonly kind: "evaluate"; readonly code: KeyArg<AST.LoopAssignments<AST.Captured<AST.Expr>>>}
+	| {readonly kind: "assign"; readonly code: KeyArg<AST.LoopAssignments<AST.Text<UserText>>>};
+
+/**
+ * A code that runs before the body of each iteration (section 36, the keys count, evaluate and assign), kept by its key
+ * with the value that it got, which each iteration reads; a count names its counter (its index in the counters).
  */
 export type LoopCode =
 	| {readonly kind: "count"; readonly code: KeyArg<AST.LoopCount>; readonly counter: number}
-	| {readonly kind: "evaluate"; readonly code: KeyArg<AST.LoopEvaluate>};
+	| LoopAssignmentCode;
 
 /**
  * The head of a \foreach while it is read (section 36, Λ.loopOpts): the names of the variables in their order (written
- * or added by var: AddLoopVariable), the values of remember, the codes of count and evaluate in their order, and the
- * first values of the counters of count (CountStart) in their order.
+ * or added by var: AddLoopVariable), the values of remember, the codes of evaluate once and assign once in their order,
+ * the codes of count, evaluate and assign in their order, and the first values of the counters of count (CountStart) in
+ * their order.
  */
 export interface LoopOptions {
 	vars: string[];
 	remember: KeyArg<AST.Remember>[];
+	once: LoopAssignmentCode[];
 	before: LoopCode[];
 	counter: number[];
 }
@@ -296,15 +423,16 @@ export interface RelativePoint {
 /**
  * A code of a scope or of a picture (execute at begin scope and the others): something to run (the statements of the
  * user, whose code the key that adds them reads: CodeHook; a part of the background of the library backgrounds), or
- * the start and the end of what holds the codes after it and the body: the background layer that on background layer
- * adds (\pgfonlayer and \endpgfonlayer in TikZ, tikzlibrarybackgrounds.code.tex 20-27) and the layout that a layout key
- * adds (\pgfgdbeginscope and \pgfgdendscope, tikzlibrarygraphdrawing.code.tex 39-63). run and around are given the
- * DrawingContext, which this module cannot name (as emit of Meaning); around runs the rest inside it.
+ * the start and the end of what holds the codes after it and the body, which a key of a library adds together (as
+ * TikZ adds the code that starts it to the codes of the start of the scope, and the one that ends it to those of the
+ * end, AddScopeHooks; each key names its source). run and around are given the DrawingContext, which this module cannot
+ * name (as emit of Meaning); around runs the rest inside it. The end keeps the name of the key that added it, as written,
+ * which the error of an end that did not begin names (RunHooks).
  */
 export type Hook =
 	| {kind: "run"; run: (context: {readonly env: Env}) => void}
 	| {kind: "enter"; around: (context: {readonly env: Env}, rest: () => void) => void}
-	| {kind: "leave"};
+	| {kind: "leave"; key: string};
 
 /**
  * Λ.layout, a collection of graph drawing (section 34: a layout or the subgraph of a subgraph node). The library graph
@@ -467,7 +595,7 @@ export type PathModes = Pick<Env, "modes" | "modesOff" | "modeCodes" | "picture"
 /**
  * The state that the use of the options changes (UseOptions: the drawing code of Λ.pending; Env.graphicState): the fields
  * of Λ of these names. The soft mask (of the fadings, which are modes) and the colors kept for later (Λ.textc,
- * Λ.patternColor, Λ.innerColor: macros of the keys) are not among them.
+ * Λ.patternColor, Λ.innerColor, Λ.paintValues: macros of the keys) are not among them.
  */
 export type GraphicState = Pick<
 	Env,
@@ -698,8 +826,7 @@ export const Code = {
 
 /**
  * The fields of Λ (the data of Env, writable), which Env.bind sets for the time of a procedure. The fields that only a
- * procedure binds (the default path of the keys, the key in use, the context of the options, the names in use, the
- * depth of the codes) are readonly in Env: only Env.bind and the handler .cd (Env.cd) set them.
+ * procedure binds (the default path of the keys, the key in use, the context of the options) are readonly in Env: only Env.bind and the handler .cd (Env.cd) set them.
  */
 export type EnvFields = {-readonly [K in keyof Env as Env[K] extends Function ? never : K]: Env[K]};
 
@@ -811,20 +938,27 @@ export class Env {
 	// Λ.path: the default path of the keys (UnderPath, .cd)
 	readonly path!: string;
 	// the full name of the key in use, undefined outside of the keys (the procedures of TikZJax that a key runs read
-	// it: Keys.current; the user cannot, the macros \pgfkeyscurrent… are names not usable in TikZJax)
+	// it: Keys.current; the user cannot, the macros \pgfkeyscurrent… are names not usable in TikZJax, but
+	// \pgfkeyscurrentname in the code of a key .unknown, Λ.unknownKeyName)
 	readonly currentKey!: string | undefined;
 	// the value of the key in use (its TeX code, a value that TikZJax computed, or NOVALUE for none), undefined outside
 	// of the keys
 	readonly currentValue!: KeyText | MadeKeyValue | NoValue | undefined;
 	// the key in use as it is written, with its path or without it, undefined outside of the keys (Keys.current)
 	readonly currentKeyWritten!: string | undefined;
-	// Λ.optContext: the context of the options being read (OptionsOf)
+	// Λ.unknownKeyName: the name of the unknown key whose code of its path .unknown runs (HandleUnknownKey), the text of
+	// \pgfkeyscurrentname; undefined outside of such a code
+	readonly unknownKeyName!: UserText | undefined;
+	// the argument of \fontsize being read for a value of font or node font (ReadFontDecl), undefined elsewhere: the
+	// argument (ReadAt tells it from the other values: nothing reads what it holds), the value that its errors say
+	// (ReadAt), and whether its length may not be relative to the font (UnitValue)
+	readonly fontArgument!:
+		| {readonly operand: object; readonly input: Readonly<FontKeyValue>; readonly absolute: boolean}
+		| undefined;
+	// Λ.optContext: the context of the options being read (OptionsOf), which decides what a quote means (Quote), and in
+	// the options of a node and of an edge of a graph, "graph node" and "graph edge", what an item with > or < and an
+	// unknown key mean (EdgeEnd, GraphUnknown)
 	readonly optContext!: string | undefined;
-	// Λ.namesInUse: the names being used, one in another (InUse: the macros whose values are expanded, the arrow tips
-	// whose meanings are expanded), each with its kind, to find one that uses itself
-	readonly namesInUse!: List<string>;
-	// Λ.codeDepth: the number of the codes of keys being used, one in another (Nested)
-	readonly codeDepth!: number;
 	// the transformations of the keys that are collected (\tikz@transform): each changes T when it runs, after the
 	// options of a node, a circle, a child, … (RunTransforms); undefined applies them at once (\relax)
 	transforms!: (() => void)[] | undefined;
@@ -855,8 +989,9 @@ export class Env {
 	modesOff: Set<string> = new Set();
 	modeCodes: ModeCode[] = [];
 	// the code of path picture: the value of <stmts-text> as the key got it, the code as written (section 14, the parts
-	// of code), read as statements where the path picture is drawn
-	picture: KeyArg<AST.Text<UserText>> | undefined = undefined;
+	// of code), read as statements where the path picture is drawn; or a procedure of TikZJax that draws there (the
+	// magnified copy in the node of a spy: SpyCopy)
+	picture: PathPictureCode | undefined = undefined;
 	preactions: KeyArg<AST.KeyList>[] = [];
 	postactions: KeyArg<AST.KeyList>[] = [];
 	// whether the path is decorated (decorate: \iftikz@decoratepath, tikzlibrarydecorations.code.tex 15, a flag of its
@@ -880,19 +1015,19 @@ export class Env {
 	// \pgfmatrixcurrentcolumn), and the name and the month text of the day of a calendar (\pgfcalendarsuggestedname,
 	// \tikzmonthtext: the month text with the codes of the date of the day replaced, as the calendar reads it now);
 	// undefined where they have no value (no meaning then)
-	lastNodeName!: string | undefined;
+	lastNodeName!: NameText | undefined;
 	toStart!: ToEnd | undefined;
 	toTarget!: ToEnd | undefined;
 	inputSegment!: InputSegmentPoints | undefined;
-	treeParent!: string | undefined;
-	treeChild!: string | undefined;
+	treeParent!: NameText | undefined;
+	treeChild!: NameText | undefined;
 	childCount!: number | undefined;
 	childIndex!: number | undefined;
 	picText!: KeyArg<AST.Tokens> | undefined;
 	picTextOptions!: KeyArg<AST.KeyList>;
 	matrixRow!: number | undefined;
 	matrixColumn!: number | undefined;
-	dayName!: string | undefined;
+	dayName!: NameText | undefined;
 	// the JDN of the day of a calendar now (Λ.calDay), which \% of a node text reads
 	calDay!: number | undefined;
 	// the options of a \foreach while its head is read (Λ.loopOpts), and the record of the innermost loop (Λ.loop), which
@@ -953,11 +1088,16 @@ export class Env {
 	stroke!: Color;
 	fillc!: UsedFill;
 	// the AST of the color of the patterns (the value of pattern color), made a color when a pattern is used (undefined:
-	// the color of the text around, Colors.current)
+	// the reference color, Colors.base: section 26, sem-color)
 	patternColor!: KeyArg<AST.ColorExpr> | undefined;
 	// the AST of the color of the text of a node (the value of <color-or-default>: \tikz@textcolor, a macro of the keys,
 	// made a color where the box of the text is made, tikz.code.tex 4115; the default color: the current color)
 	textc!: KeyArg<AST.ColorExpr | AST.DefaultColor>;
+	// the colors that fill= and draw= give, as the values of the keys (\tikz@fillcolor and \tikz@strokecolor, macros of
+	// the keys that the keys define when they are read, tikz.code.tex 515, 528; undefined: no color given, 539-540), and
+	// that color= and the color keys give to both (section 38, issue-copy-shadow-color); copy shadow gives them to its
+	// shadow (CopyPaint), where they are made colors when its options are used
+	paintValues!: {readonly fill: PaintValue | undefined; readonly draw: PaintValue | undefined};
 	// the line width: the register \pgflinewidth (K: line width sets it at once, \pgfmathsetlength\pgflinewidth of
 	// \tikz@semiaddlinewidth, tikz.code.tex 103, and \pgfsetlinewidth when the options are used), which the size of
 	// the picture, the tips and \pgflinewidth read; and the line width of the graphic state (G: \pgfsetlinewidth, which
@@ -1008,6 +1148,13 @@ export class Env {
 	shadeInner!: Color;
 	shadeOuter!: Color;
 	shadeBall!: Color;
+	// the colors of the corners of the shading bilinear interpolation of the library shadings (the colors lower left,
+	// lower right, upper left and upper right, each set by \colorlet: tikzlibraryshadings.code.tex 15-18; white at
+	// first, pgflibraryshadings.code.tex 271-274)
+	shadeLowerLeft!: Color;
+	shadeLowerRight!: Color;
+	shadeUpperLeft!: Color;
+	shadeUpperRight!: Color;
 	// the concept color of mindmap (\tikz@concept@color, tikzlibrarymindmap.code.tex 245, 260), which the color name
 	// CONCEPT gives where a color is read (StateColor)
 	conceptColor!: Color;
@@ -1070,8 +1217,8 @@ export class Env {
 	// the value of controls
 	outControl!: ValuePart<AST.CoordExprType, AST.ControlsPair, "a"> | undefined;
 	inControl!: ValuePart<AST.CoordExprType, AST.ControlsPair, "b"> | undefined;
-	// the labels of a to or an edge: the values of edge node, and the labels written after it, as one of them; each
-	// with the scope of the names in use where it was given, in which \tikztonodes places it (section 30)
+	// the labels of a to or an edge: the values of edge node, and the labels written after it, as one of them, which
+	// \tikztonodes places (section 30)
 	toLabels!: GivenLabels[];
 
 	// -- the settings that the lookup of the keys (Keys.unknown) and the context (addbb) use: the name of the
@@ -1108,16 +1255,17 @@ export class Env {
 	// the Tokens of the values of font and node font, and of the codes of execute at begin node and at end node, given
 	// as written to MathJax where the text is typeset (TextBox)
 	textFont!: KeyArg<AST.Tokens> | undefined;
-	nodeFont!: KeyArg<AST.Tokens> | undefined;
+	nodeFont!: NodeFont | undefined;
 	beginNode!: KeyArg<AST.Tokens>[];
 	endNode!: KeyArg<AST.Tokens>[];
-	name!: string | undefined;
+	name!: NameText | undefined;
 	// Λ.idName: the id name of the object to come (\tikz@id@name): the name that the key name gives it (SetName), or a
 	// name that a library gives it (ClaimId); empty at the start of each object and after the object claims its id
 	idName!: string;
-	// the other names of the node, with the prefix and the suffix of the names (alias: \tikz@alias), each a string because
-	// the key evaluates the name when it is used, PpName(Name(v)), as the key name
-	aliases!: string[];
+	// the names that stand for the node once it is made (\tikz@alias): the other names of the node (alias), with the prefix
+	// and the suffix of the names, and the sets that it is put in (set), each a string because the key evaluates the name
+	// when it is used, as the key name
+	aliases!: {kind: "alias" | "set"; name: NameText}[];
 	// the position of the object, as TikZ keeps it (\tikz@node@at): the point (before Λ.T) when it is placed
 	at!: (() => Point) | undefined;
 	atCanvas!: Point | undefined;
@@ -1125,6 +1273,10 @@ export class Env {
 	// what comes after the node, in the order of the keys (\tikz@after@path: append after command, and the labels): the
 	// values as the keys keep them, read where they are used (a label's is the path made of its value)
 	after!: KeyArg<AST.PathValue>[];
+	// the settings that the paths after the object receive with Λ.after (After: \tikzaddafternodepathoption,
+	// tikz.code.tex 991), as one value that the keys replace; a library declares its parts (AfterParameters) and their
+	// initial values. Unlike Λ.after, an object does not start with none: it inherits them
+	afterParameters!: AfterParameters;
 	pos!: KeyArg<AST.Expr> | undefined;
 	tangent!: Point | undefined;
 	sloped!: boolean;
@@ -1172,6 +1324,13 @@ export class Env {
 	static optionListStarts: Partial<EnvFields>[] = [];
 
 	/**
+	 * The fields of Λ that other modules add to Env and that each picture starts with empty, as Λ.localBoxes
+	 * (StartPicture): those that name things of the picture Γ, which each picture starts without; each module adds its
+	 * own.
+	 */
+	static pictureStarts: Partial<EnvFields>[] = [];
+
+	/**
 	 * The local state of the first values of the tables of section 19, before any library is loaded, with the font
 	 * outside of the picture; the first state of a document loads its libraries on it (Page.of).
 	 */
@@ -1181,10 +1340,9 @@ export class Env {
 		// (the default path outside of the key lists: the root, \let\pgfkeysdefaultpath\pgfkeys@root, pgfkeys.code.tex
 		// 349-350; \tikzset and \pgfkeys set it while their keys are used)
 		this.path = "/";
-		this.currentKey = this.currentValue = this.currentKeyWritten = undefined;
+		this.currentKey = this.currentValue = this.currentKeyWritten = this.unknownKeyName = undefined;
+		this.fontArgument = undefined;
 		this.optContext = undefined;
-		this.namesInUse = List.empty;
-		this.codeDepth = 0;
 		this.transforms = undefined;
 		this.V = {};
 		this.made = undefined;
@@ -1208,7 +1366,7 @@ export class Env {
 		this.Y = {x: 0, y: cm};
 		this.Z = {x: -0.385 * cm, y: -0.385 * cm};
 		this.vanishing = NO_VANISHING;
-		this.font = font || {size: "normalsize", ...normalFont};
+		this.font = font || {size: TikzConstants.ptPerEm, ...normalFont};
 		this.frozenRange = undefined;
 		this.pathPictureBox = undefined;
 		this.pathOptions = false;
@@ -1229,15 +1387,14 @@ export class Env {
 		this.localBoxes = [];
 		this.shiftBoxes = [];
 
-		// (the drawing state of the start of a picture)
-		this.cur = START_STATE.stroke;
-		this.stroke = START_STATE.stroke;
-		this.fillc = START_STATE.stroke;
-		// (TikZ's black, \tikz@pattern@color: the color of the text around, as the other colors that are not given;
-		// section 38, issue-default-colors)
+		// (the drawing state of the start of a picture: what it writes, and the rest of START_STATE)
+		Object.assign(this, PICTURE_WRITES);
+		// (TikZ's black, \tikz@pattern@color: the reference color, as the other colors that are not given; section 38,
+		// issue-default-colors)
 		this.patternColor = undefined;
 		this.textc = new AST.DefaultColor();
-		this.lw = this.lwState = START_STATE.lw;
+		this.paintValues = {fill: undefined, draw: undefined};
+		this.lw = PICTURE_WRITES.lwState;
 		this.cap = START_STATE.cap;
 		this.join = START_STATE.join;
 		this.miter = START_STATE.miter;
@@ -1265,6 +1422,10 @@ export class Env {
 		this.shadeInner = gray;
 		this.shadeOuter = white;
 		this.shadeBall = Colors.rgb(0, 0, 1);
+		this.shadeLowerLeft = white;
+		this.shadeLowerRight = white;
+		this.shadeUpperLeft = white;
+		this.shadeUpperRight = white;
 		this.conceptColor = Colors.gray(0);
 		this.canvas = undefined;
 		this.fading = undefined;
@@ -1362,8 +1523,9 @@ export class Env {
 	 * layers), sets the color to the current color and the line width to 0.4pt, and resets the transformation
 	 * (234-236), and \tikz@picture the codes of the picture and the collected transformations (tikz.code.tex
 	 * 1727-1729): the bounding box is that of the picture (not overlay, not the cell of a matrix around it, not the box
-	 * of a path picture), the layer is main and no transform canvas is around it, the colors are those of the text
-	 * around the picture (Colors.current), and the rest (the keys, the styles, the font, the dash) is that of the place.
+	 * of a path picture), the layer is main and no transform canvas is around it, the colors are the reference color
+	 * (Colors.base, PICTURE_WRITES; section 26, sem-color: the color of the text where the picture is put), and the rest
+	 * (the keys, the styles, the font, the dash) is that of the place.
 	 */
 	/** @spec StartPicture */
 	startPicture(): void {
@@ -1376,6 +1538,7 @@ export class Env {
 		// (the local bounding boxes are those of the picture, whose names are of each picture: section 38,
 		// issue-nested-picture)
 		this.localBoxes = [];
+		for (const s of Env.pictureStarts) Object.assign(this, s);
 		// (the rest of the drawing state of a picture is that of the place where its box is put out: in a text, the
 		// drawing state of the text, which TikZ puts out after the node uses its options, tikz.code.tex 4109)
 		this.lw = PICTURE_WRITES.lwState;
@@ -1383,6 +1546,20 @@ export class Env {
 		this.T = Geometry.identity;
 		this.transforms = undefined;
 		this.canvas = undefined;
+	}
+
+	/**
+	 * FadingStart: the colors of the place where a fading is declared, set back to the reference color (the current
+	 * color, the stroke and the fill, as SetColor sets them), and the color of the text and the colors of fill= and
+	 * draw= to their initial values: the picture of a fading starts from black, the reference color of the picture of a
+	 * fading, wherever it is declared (section 38, issue-default-colors). The names of the colors and the macros stay.
+	 */
+	/** @spec FadingStart */
+	fadingStart(): void {
+		/** @branch FadingStart[run] */
+		this.setGraphic(colorFields(Colors.base));
+		this.textc = new AST.DefaultColor();
+		this.paintValues = {fill: undefined, draw: undefined};
 	}
 
 	/**
@@ -1467,8 +1644,8 @@ export class Env {
 
 	/**
 	 * The scope of fields of Λ: f with the fields given, each restored to its value before f at the end of f, also when
-	 * f stops with an error (the procedures that set a field of Λ for their time: UnderPath, WithDefault, Nested, InUse,
-	 * OptionsOf, newpath). The other fields that f sets stay, as in the procedures of the specification; a group
+	 * f stops with an error (the procedures that set a field of Λ for their time: UnderPath, WithDefault, OptionsOf,
+	 * newpath). The other fields that f sets stay, as in the procedures of the specification; a group
 	 * (DrawingContext.group) restores all of Λ.
 	 */
 	bind<T>(fields: Partial<EnvFields>, f: () => T): T {
@@ -1680,10 +1857,9 @@ export class Env {
 	}
 
 	/** The em and the ex of the font (pt), as MathJax defines them: em is the size, ex is 0.43em, for every family. */
-	fontMetrics(font?: Font): {em: number; ex: number} {
-		var f = font || this.font;
-		var size = TikzUtil.lookup(TikzConstants.fontSizes, f.size) || TikzConstants.fontSizes["normalsize"];
-		return {em: size.size, ex: TikzConstants.exPerEm * size.size};
+	fontMetrics(): {em: number; ex: number} {
+		const em = this.font.size;
+		return {em: em, ex: TikzConstants.exPerEm * em};
 	}
 }
 
@@ -1788,7 +1964,21 @@ export class PathEnv {
 	 */
 	local<T>(f: () => T): T {
 		var self = this;
-		var local: PathLocalState = {
+		return TikzUtil.withFields<PathLocalState, T>(
+			this,
+			function (c) {
+				Object.assign(self, c);
+			},
+			this.localState(),
+			f
+		);
+	}
+
+	/** Local(): a copy of the local part of the state, which local restores at the end of its function. */
+	/** @spec Local */
+	private localState(): PathLocalState {
+		/** @branch Local[run] */
+		return {
 			updateCurrent: this.updateCurrent,
 			updateNext: this.updateNext,
 			timer: this.timer,
@@ -1798,13 +1988,5 @@ export class PathEnv {
 			pending: this.pending,
 			border: this.border
 		};
-		return TikzUtil.withFields<PathLocalState, T>(
-			this,
-			function (c) {
-				Object.assign(self, c);
-			},
-			local,
-			f
-		);
 	}
 }

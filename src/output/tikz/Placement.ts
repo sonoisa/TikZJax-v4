@@ -132,16 +132,21 @@ export function chtmlPicturePlacement(result: TikzResult): {
 /**
  * The placement of a text in an output: the values that it writes for the text: each line with its transform, and the
  * opacity of the text (undefined: not written; the fill opacity of the element of the text in the SVG output, which it
- * otherwise takes from the target around it, and the opacity of each line in the CHTML output, not written for 1).
+ * otherwise takes from the target or the text around it, and the opacity of each line in the CHTML output, not
+ * written for 1).
  */
 interface TextPlacement {
 	lines: {line: TextLine; transform: string}[];
 	opacity: string | undefined;
 }
 
-/** The placement of a text in the SVG output: also the transform of its <g> (the transformation of the text). */
+/**
+ * The placement of a text in the SVG output: also the transform of its <g> (the transformation of the text), and its
+ * stroke opacity, which the pictures in the text take (undefined: not written, as opacity).
+ */
 export interface SvgTextPlacement extends TextPlacement {
 	transform: string;
+	strokeOpacity: string | undefined;
 }
 
 /** SvgTextPlacement(text, canvas): the text in the tree of the elements of the picture. */
@@ -154,7 +159,8 @@ export function svgTextPlacement(text: DrawnText, canvas: Canvas): SvgTextPlacem
 			line: line,
 			transform: "translate(" + TikzUtil.fixed(line.x) + " " + TikzUtil.fixed(line.y) + ") scale(" + s + ")"
 		})),
-		opacity: text.svgOpacity === undefined ? undefined : TikzUtil.fixed(text.svgOpacity)
+		opacity: text.svgOpacity === undefined ? undefined : TikzUtil.fixed(text.svgOpacity),
+		strokeOpacity: text.svgStrokeOpacity === undefined ? undefined : TikzUtil.fixed(text.svgStrokeOpacity)
 	};
 }
 

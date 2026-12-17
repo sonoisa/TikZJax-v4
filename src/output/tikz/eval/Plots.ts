@@ -718,8 +718,8 @@ function textMark(context: DrawingContext): void {
 	var env = context.env;
 	if (env.textMarkAsNode) {
 		/** @branch TextMark[if Λ.textMarkAsNode] */
-		// (the style is read before the text, so that the name of a macro of the style is not in use while the text is
-		// read; the node runs its keys in the scope of its own macros: ReadOperand, section 20)
+		// (the style is read before the text, so that the level of the value of the style is closed before the text is
+		// read; the node runs the keys read: ReadOperand, section 20)
 		var style = Keys.kept("text mark style", readOperand(context, env.textMarkStyle));
 		withReadValue(context, env.textMark, (t) => context.statements(nodeStatement(style, t)));
 		return;

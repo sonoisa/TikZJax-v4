@@ -66,12 +66,6 @@ export interface FontShape {
 	readonly shape: string;
 }
 
-/** The font of a state of the text mode: the axes, and the size of the text mode (env.mathsize), if it has one. */
-export interface FontState {
-	font: FontShape;
-	size: number | undefined;
-}
-
 export const TikzConstants = {
 	// the white space that the literals and the regex literals skip (the comments are removed before parsing)
 	whiteSpaceRegex: /^\s+/,
@@ -156,11 +150,10 @@ export const TikzConstants = {
 	displayPadding: 0.3,
 	displayMargin: 0.7,
 
-	// the lines of a paragraph that a box of TikZ starts with \strut (the text of a subgraph node: SubgraphContent), in
-	// em: the lines of MathJax (1.2em apart, and .2em more than their depth and height when they are higher or deeper:
-	// section 38, issue-font-and-lines), and the height and the depth of the \strut of LaTeX (.7 and .3 of the 1.2em:
-	// latex.ltx 9600-9603)
-	texLines: {baselineSkip: 1.2, strutHeight: 0.84, strutDepth: 0.36, lineSkip: 0.2},
+	// the height and the depth of the \strut of LaTeX, as parts of the distance of the baselines (latex.ltx 9600-9603):
+	// the strut of the lines of MathJax (LineMetrics)
+	strutHeight: 0.7,
+	strutDepth: 0.3,
 
 	// the coefficient of the Bezier curves of a quarter circle
 	circleKappa: 0.55228475,

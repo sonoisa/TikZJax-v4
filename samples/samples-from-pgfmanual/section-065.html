@@ -1,0 +1,560 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§65　Plot Handler Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§65　Plot Handler Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=750">PGF/TikZ 3.1.12 · PDF p. 750</a></header>
+<nav><a href="index.html#section.65">目次</a> <a href="section-064.html">← §64　Petri-Net Drawing Library</a> <a href="section-068.html">§68　Resource Description Framework Library →</a></nav>
+<p>23 組　掲載ページ</p>
+<nav class="pages"><a href="#p750">750</a><a href="#p751">751</a><a href="#p752">752</a><a href="#p753">753</a><a href="#p754">754</a><a href="#p755">755</a><a href="#p756">756</a><a href="#p757">757</a><a href="#p758">758</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p750"><a href="../../references/pgfmanual-3.1.12.pdf#page=750">PDF p. 750</a></div>
+<article id="p750-ex-1">
+<h2><a href="#p750-ex-1">p. 750 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlercurveto
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=750">原図（PDF p. 750）</a></h3>
+<img width="100" alt="PDF p. 750 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p750-ex-2">
+<h2><a href="#p750-ex-2">p. 750 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfsetplottension{0.75}
+  \pgfplothandlercurveto
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=750">原図（PDF p. 750）</a></h3>
+<img width="100" alt="PDF p. 750 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAHrUlEQVR4nO2d+09TVxzA/UeWyHCugIgIKg/xuSFFQnwEnLqoU7IJRB0YM6diCwUsTB5CUYhoeSrvtrxboDwLlAoGISJoWwRfPAuFxP0wZF9WQ4yboy23PT23J/mkgQP33vO9n57H9/QeWLO4+OH9ezUBUz58+HPN4uJf8/OPCJiysDBHFOINUYg9RCH2EIXYQxRiD1GIPUQh9hCF2EMUYg9RiD1EIfbQU+HQUJ1IlFVZmVNentXSUqwrFIvzKyqyoQR+iryGFEJPhVpt18hI082bNzIykqenO3WFKpWUy43p76+Zne1CXkMKoadCHU1NRbGxHI3mo8I3b1qgBHmtKIfOCicnOzicqPb2Ut239fUPoQR5rSiHzgqB4uLMtLSE+X+61pqaPOT1MQU0V/jiRT2LxeruFvJ4kRERoWfOHDp4cO+uXVsBX98dR44ww8NPJiRcqqq6o1TWIq+tcdBZoVotAT22tjbr1tkcOLAvI4MtlfL7+oQjIw2jo1J4VSiKBIKU1NSrISFHQSqD8fWJE/6ZmVHDw/XIK2/tCpuasqC1eXo6p6RcEYuzIyPZnZ2CFY+anZW3tuZyOOfgwJ07t4D+589rkMeyInRTWFeX6eXl4u+/u7ExS1ei0cgTE+Pg1aDzvHxZn5z8u6urA/S3QmHq3JwCeWhfgj4K+/tFYA7u+OPHpZ+WQ14okTww+rTt7flBQYfBJTToyUkZ8jD/DR0UQuZ3/Xqws7NddXW6rmRmRt7bW6XVLjWdlpbi0dGmVV4CRserV3+xs7ONj784MdGGPORPwV7ho0fF0ETg/n7aRMAfTERhOgp2IR2k6lpwCS43DN4riYm/zcx0Io9dB94K4VZu375ZLi/4rHxqqqOs7L5MVlpbm7e8wEYV7961REefB5F8fowljJG4KoTpRkDAvtDQY1NT7V/6HZOuhULXChnItm0bIVFBeyuwVNjdXeLouD4nh4u8JjJZHmQgZ88egaaJqg74KSwsTHBzcwKLyGuiA/rSu3cj4S2Vnx+PpAKYKWSzQ729Pd6+bUZek8+Ajj0w0Af6dvOv7GCjEGaAMPZAijY7a1iSbk6gh7C3tzVzD4+HwvHxNibTKzb2V+Q1WRFojocPex8/7jc21mqeK2KgUKmshYkfjDfIa6I/kG9s2sRoackxw7UsXeHQUDXcC5GIh7wmhtLfL4LJKpcbZuoLWbTCp08rNm+2b2i4j7wmxqHRdJ4//6Of386RkQbTXcVyFQ4OVrm6OrS25iKvySrJy4vbsOEb0wVioQp7ewUbN37b1fX5yhmmQBa7ZcuG7OxYU5zcEhVCwAyGTUeH8Z8QWSCQy0KPevHiKa2W4mU/i1MI/aednW1bGw0fVQJ5oBBEUrs0YVkK1eo6mH82N2cjr4npyMm54eLiAO9Uqk5oQQph2gb5H77zT/2RSvmOjuupGiksReH4eJuHxyahMBV5TczDkydCqvJdi1A4Pd2xZ882E03YLBa1WgLv2rS0iFWeB73CuTlFYKBPUtJl5PfU/ExOynx9d3A4F8rK7gkE/Lq6B1JpIVBWdl8uF+p5EvQKw8NPAsjvJio0mk4mc4ef376pqY/7PZqbi6KiIlUqfRd0ECuExgdN0BKeQEFIV5cgMND33Lnj80tr+vWRkezW1hL9D0epECYvMATCQIj8JqLl2TPx+LgsOPiHU6cOJiZy8/LuGHQ4MoWdnQ9dXR1ev17tE550gsncGxLys6E76NAohMQWEqPe3pX3OVgPMlkpdKHLm8j12QSiA4FCSAHd3Z2qqgzrLuiNWi3lcCKl0o/L+jA5KC/P0vNYcyvUartgGp2ScgX5XbMcYFJ669YffD5veVrX01NRWanvJ/7mVhgREWzNKcR/Ul2dy2KxBIL7YnF+VVVufn46m81ubCzU83CzKiwqSvT29qD80xYrx3wK5fICNzcnMgWlHDMpfPWq0d7eVqGg4d8MQY6ZFB469H1BQQLyaGmJORRyuWGXLwchD5WumFwh5H8+Ptst+Sl63DGtwr4+IYNhY9KnKAkmVDg93eHp6SyRZCIPkt6YUGFIyNG4uHDkEdIeUyksKUn299+NPDxrwCQK+/tFW7c6Ity7bFVQr3ByUubi4lBXR4ZAM0G9wtDQYzExF5AHZj1QrFAk4jGZXlb+LIyZoVKhWi1xdFwPr8ijsiooUwgtz9vbo6YmA3lI1gZlCiEFDAs7gTweK4QahT09Je7uTv/zt7QIpoMChdPTHZAFKhT6PihAoBYDFI6NyZb/BUtNzdLO8YmJdigJCPALCjo2MCBGHox1YoBCmLBMTXVIJA9YLJZu0waUsFiXHBwYg4OSmRnycRIajOlIi4ru3r6dCM5UKsnatV8NDFQiD8OaMUahRiPn8RKKizP37/+Ox7uGPAYrx8jpzOho8+nTP3l6uiIPgGCkQhgLhcJ7165dUaulyGOwcoxRqFTWt7WVwBeVldlJSfHLexsJSDBYoUolzcxM0S1ka7VdaWkJubl3yAPaCDFA4fBwI5/Pi42NBpTKpSeaVKqG+PjY6Oio9PQksTgfeTDWCfq99oRVQhRiD1GIPUQh9hCF2EMUYg9RiD1EIfYQhdhDFGIPUYg9RCH26BQuzM31EDBlYWH+b1A//SO8x/SCAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p751"><a href="../../references/pgfmanual-3.1.12.pdf#page=751">PDF p. 751</a></div>
+<article id="p751-ex-1">
+<h2><a href="#p751-ex-1">p. 751 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerclosedcurve
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=751">原図（PDF p. 751）</a></h3>
+<img width="100" alt="PDF p. 751 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p751-ex-2">
+<h2><a href="#p751-ex-2">p. 751 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerconstantlineto
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=751">原図（PDF p. 751）</a></h3>
+<img width="100" alt="PDF p. 751 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABeCAIAAABO2HpsAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD7ElEQVR4nO3d30tTYRzH8f4JwZtACTS8CO9Kr7oJvBGJ7roTvK6/wI46W2r+yJg/Ktum20qdbjWnczanTuc2TUFQjMoZRUGtNd28CXPrW0cmiNFZGM/5bh94IWePPPAc33h8NnbcmVQqlUx+B6ao3plU6sfe3ktg6uAggYS8ISF7SMgeErKHhOwhIXtIyB4SsoeE7CEhe0jIXnYmfP36xfPnRqdzwOEw+nxWedDttoyN9dMIfVf4Ck9RdiaMx5fev59tbb3z4MG9b9+C8mA47G1qur2+7trdXRK+wlOUnQlls7PDWq0mFjtM+OmTj0aEr+rUZXPCr18DGk3D4uKo/NDjeUojwld16rI5IbFa+7q62vZ+X1pdLrPw9fwPWZ7w7VuPJEm0f1ldHaNj4ev5H7I8Ienubq+qqqiouFxdfVX99PpGJDwuELDl5eUZja3z8yaV6+/X1tRcQ8LjYrFQfn4+fRW+kr8KhQaR8AT0vLCg4KzwZSiBhEd2dkJra+Px+DId+3zW4uJC4UtSAgmPUD/aiNIWlJ7X09PBkpJzwpekBBIeiUYDNpve7x+dnDTThRQJuUq/FoqE7CEhe0jIHhKyh4TsISF7SMgeErKHhOwhIXtIyB4SsoeE7CEhe0jIHhKyh4TsqTzhx48+m+2x3W54+LCpsvKK1ztks+lDoWcKpyOheBsbLoNBF40G5N/Cubnhhob6cHha4XQkFG9lxfHqlXvv94X0+vXK+vq6+fkR5dORUDzqF4ks0sHCgrm8/JLZ3JPRdCRUkebmW2VlFzO9gw4J1cLvH62trQ0GR+SHwaBd4UQkVIXtba9GU+/1DsoPE4llh8OocC4SiheLBTs779KmlMrJI6urY07ngMLpSCjexIRJkiS7Xe92W8bHTRZLb11d3czMkMLpSMgeErKHhOwhIXtIyB4SsoeE7CEhe0jIHhKyh4TsISF7SMgeErKHhOwhIXtIyB4SsoeE7CEhexkk/PzZn/4UHZfLRCORyGJ6ZHPTLfxk/gQJDyUSy9FoYGrqiSRJ8n03NGIy9ej1ujdvPDs76v3n10h43PDwo+7udmr25Yvfbjek3/2oWkh4XCwW0unarNY+uoqmPxFJzZDwBB8+zN28eaOoqLC09Lz6XbhQLPwHrbqE9LfQ6exvbGzY3vYKP4cc9y8Jt7Y8CwsjdEAVOzpaaI8j/DRyWcYJw2FvX999eQsTjy91dbXRppQOhJ9Jzsog4bt3MwaDTqttJFtbv+4ED4enW1q0dDnt7e1wuy3CTyY35cSrM9kNCdlDQvaQkD0kZA8J2UNC9pCQPSRkDwnZQ0L2kJA9OWFyfz8CTCWT+z8BMPJS8T7cd78AAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p751-ex-3">
+<h2><a href="#p751-ex-3">p. 751 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerconstantlinetomarkright
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=751">原図（PDF p. 751）</a></h3>
+<img width="100" alt="PDF p. 751 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEBElEQVR4nO3d30tTYRzH8f6B6E6ECIwIK7wJqtu88g+o/yD8A7oQk26ObjbNtGXNX2ibOleptZPbdE7nUeePOX8MhFJRNyNRKJ3TbdhN0548sivBbTie8z37wAs5e+SB5+yNxzPZ4y4dH8cPD9eBqKOjP5eOj//GYvNAVDweRULakJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkT50JV1eH+/raHY5Om63d4+mVB10ui93ewUbYd7mv8AKpM2EkMvvz51htbVVLy5u9vRl5MBiUqqtffPvmPDiY5b7CC6TOhLKxsR6dThsOnybc3vawEe6runBqTri769VqNdPTX+SHbvdHNsJ9VRdOzQmZ3t62hoa62Mml1ens4r6eTEg/4e/fk5ubksItLIilpaXz86Lfb19fd3N/upWVsLj48d27twsLHyhcfv7NK1cuDwyYuT/XSkw4NNTG/QTO5fVac3JyZmZE7ivJEPUnDId9ubm57Cv3lWSI+hOy14V5ede4LyNz1Jlwf9+3uNgficyxY4+nNz//OvclZY46E7J+giCwW1D2up69HLxz5wb3JWWOOhOGQl6r1Tg19WVwsItdSJHwbEpOKEv8LRQJz6b8hAlIeDYkVAgkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC/ra2PFbre1E0DQ9/kKRuxmo1+nxfk5yOhPx9/+40mQyh0Ol+j/HxHo2mIhgcSXI6EvK3sGBbWXHJx4GAu6KifGLic/LTkZA/1m9nZzp28pZXvf5lV1dTStOzImFe3lXuWzuSUVBwq6Tkaao76LIi4dbWGPc9VudyOjvKyp4tLQ3Ka05+E0hWJFS+jQ1Jq62QpE/yw2h0zmZrT3IuEvIXDs/U179iN6WsnDzi99sdjs4kpyMhfwMDZkEQRNHocln6+80WS3N5efnoaHeS05GQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclLIeGvX1OJj2BxOs0sod3elBhZXnZxP5nslELCaHQuFPIODX0QBMHn+3ryU9hqNjcZjYa1Nff+vmr/c7LCpXMh7elpbWx8/eTJI7u9URRNibfOARfpJAyHfQZDXVHRw6qq54mP0wFe0ryd2dwcv3//3rt3Gu4nAGkmZL8LHY6OykrNxobE/RyyXDoJAwH35ORndsAq6vU1ib2NwEXKCYNBqa3trXwLE4nMNjTUsZtSdsD9TLJWCgl//Bg1mQw6XSUTCPzfRhwMjtTU6NjltLlZ73JZuJ9MdlL5h99lAyQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8uSE8WjUD0TF47F/MgODmxKjjWgAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p752"><a href="../../references/pgfmanual-3.1.12.pdf#page=752">PDF p. 752</a></div>
+<article id="p752-ex-1">
+<h2><a href="#p752-ex-1">p. 752 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerconstantlinetomarkmid
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=752">原図（PDF p. 752）</a></h3>
+<img width="100" alt="PDF p. 752 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAENUlEQVR4nO3d309SYRzHcf+c2uzCtdVlrdu6cLVs86a1ddtWzZvm2lFAMvNHNvDHIjARS1EIRBEkVBIVLZebrtI4tlhtWYSCF7aV9dRxXJ0LeHzo8MXP9po7PO6cPfDeDg+MA2W/f//c2XkJRP36lSlDQtKQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCSvNBOurU14PD0+X6/X2xOJOJXBQMAxMvKYjbD/aj5DgUozYTq98PHjVHPzne7u+9+/zyuDshxubGxYWfFvby9oPkOBSjOhYmpq0GjUp1L7CT9/jrARzWclXCkn/PZtTq/Xzc4OKzdDoSdsRPNZCVfKCRmn02I2t+z8O7X6/X2az6cQSjzh+/chSZLY+mVpaYRtaz6fQiiuhO/ejep018SqrDxbXX3+ypVLwo/MZqv5I1Z0CYNBy5kzJ3t7GwUyGGqqqi42NNSIPey5c6fYbDV/xIox4dWrF8QeM5WKtbbeZX/FHvbmzctIqKIQCdnrwmCwX/hUkVCdqIRbW7Hl5dF0epFtRyLORGJK+FSRUJ2ohKwfW4iyJSh7Xc9eDhZiqkioTlTCZHLO5bJGo8Pj433ZN9jEQkJ1Yp8LC/peKBKqK8RypkCQUB0SckBCTkioDgk5ICEnJFSHhByQkBMSqkNCDkjICQnVISEHJOSEhOqQkAMSckJCdUjIAQk5IaE6JOSAhJyQUN3hTPjpU8TleuR22yYm+sPhAcblssZiz3LcHQk5CUy4uuq32UzJ5P4lO9PTgzpdvSw/z3F3JOQkMOGrV963bwPKdjweqq+ve/FiKPfdkZATS+hytScS4YOLxYbW18fZhiwHm5uNfX2dec0ECTmZzbdPnz4hVnn5kZqa6/leBImExSIaHWan0Oz3AMzPu3PcEQmLwsZGWK+vD4efKjczmUWvtyfHfZFQe6nUfHv7PbYoZeWUkaWlEZ+vN8fdkVB7Y2N2SZLcbmsg4BgdtTscXXV1dZOTAznujoTkISF5SEgeEpKHhOQhIXlISB4SkoeE5CEheUhIHhKSh4TkISF5SEgeEpKHhOQhIXlISF4eCb98iWZ/Rcfvt7ORr19nsyNv3gQOPhsk5JBHwkxmMZmcCwb7JUlSLtpgI3Z7p9VqWl8PbW0J+PJrJOTAcyIdHHzY0dHKmm1uRt1uW/ajcweHhBx4EqZSMZOpxem0sLNo9heRhEBCDpzLmURi+saN68ePHxN7UUFFxVEk/E8J2XOhx2Orrb31+rVHyNU9WZubM5o/KLTwJIzHQzMzQ2zD53vc1taUvbYRNJF3QlkOWywPlCVMOr1gNrewRSnb0PyeHFp5JPzwYdJmMxmNBiYe/3sZsSw/b2oyGgy6rq62QMCh+Z05nIrr3RnggITkISF5SEgeEpKHhOQhIXlISB4SkoeE5CEheUhInpJwb3c3AUTt7f34AwNci56qWlSeAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p752-ex-2">
+<h2><a href="#p752-ex-2">p. 752 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerjumpmarkleft
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=752">原図（PDF p. 752）</a></h3>
+<img width="100" alt="PDF p. 752 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADzUlEQVR4nO3d70taURzH8f2HYw+D2PwXgsUe3tRy/TJXqSVrWpm1srxLLdPMzDKzVhAkRaVFv6AfZqm1JxN31g0fBGPXSI7f2wdexPXEgWNvuB3F631TLBbu7hJAVKFw/6ZY/J3P/wSiCoUcEtKGhOQhIXlISB4SkoeE5CEheUhIHhKSh4TkKTPh7u7s5GS/1zvodvdHIk5p0O93eDwDbIT9lvsKX5AyE2azq0dH4fb2zxbLl+vrFWkwlQo1Nzdtbflub1e5r/AFKTOhJBwe0+m0mcxjwrOzCBvhvqoXp+SEV1cxrVazvDwhPQwGR9gI91W9OCUnZJzOPpNJn384tfp8Q9zXUwkKT7i/HxQEge1fNjY87Jj7eipB4QkZs7mju1vX1PTJ4zFVv5OTeSR8KhZzqVSq2tp3dXXvq18i4UbCpzKZeEdHC/vJfSUVovyE7HVhIDDMfRmVo8yENzfxzc2pbHaNHUcizuPjMPclVY4yE7J+bCPKtqDsdT17Och9PRWlzITpdMzlskajEzMzQ6U32JRKmQklCnsv9F+UnPCVQELykJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQv5OTyMu1zdRtM3ODodCo4zLZY3Hf8icjoT8JRI+m82YTj9esrOwMKbRqFOpOZnTkZC/9XX3zo5fOk4mg2p1w+LiuPzpSMgf63d5uZx/+NSywdAyNNRT1nQkrCIjIxa9vrnciyCRsFpEoxPsFFr6HoCVFVHmRCSsCgcHIa1WHQp9lx7mcmtud7/MuUjIXyaz0tnZxjalrJw0srHh8XoHZU5HQv6mp+2CIIii1e93TE3ZHY7ehoaG+flRmdORkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkDwnJKyPh+Xm0dBcdn8/ORi4vl0sj29t+7k/mdSojYS63lk7HAoFhQRCkizbYiN3eY7Ua9/aCNzeK/fLrKvecE+nY2FezuYM1u7iIiqKt9NE54OI5CTOZuNGodzr72Fm0dEck4OWZ25nj44X6+o81NW+539hBDlHs4v6HrrqE7H+h02lRqT7Y7W3c77DyX5ubcq9PoOg5CZPJ4NLSODvwegcMhtbStY3ARdkJU6lQX1+XtIXJZldNJj3blLID7s/k1Soj4eHhvM1m1OkamWTy72XEqdRca6uusVHT22vw+x3cn8zrhHdnyENC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJE9KWLi/3wGiCoVffwBlH0GDfJ0CvgAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p752-ex-3">
+<h2><a href="#p752-ex-3">p. 752 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerjumpmarkright
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=752">原図（PDF p. 752）</a></h3>
+<img width="100" alt="PDF p. 752 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABeCAIAAABO2HpsAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD0ElEQVR4nO3dy04aURzH8T5I3XdpuvEB+gQuu/QJTLpwO1wsVatSG7ylFFREKygoIogiIF4ArSZGjUYFjaiJIoLgwiZVe3QMuyZAIIf/4Uc+McMxJznjNxlnCANvnp4e7+/jQNTj4583T09/7+5+A1EPD1kkpA0JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvLETHhwMD81NeB0DjkcA8GgVR70eMzT04NshP2W+wpLSMyEmcza6Wmgvf1Lf/+3m5uwPBiL+VpaPu/suG9v17ivsITETCgLBCwajTqVek14cRFkI9xXVXIiJ7y+DqnVqtXVCfmp1zvKRrivquRETshYrfru7o67l0Or2z3MfT3lIHjCoyOvJEns/GVzc5ptc19PORSfcGvLXlv7rvLV1LxtaPjocpm4/60rLiEVoZBNqVSEw3buKykT8ROmUpHOzlb2k/tKykT8hOy6cG5uhPsyykfMhOl0ZGtrJpNZZ9vBoDUeD3BfUvmImZD1Yyei7BSUXdezy0Hu6ykrMRMmkyGbzbCyMjE7O5x7gU1UYiaUCfZa6P+InLBKICF5SEgeEpKHhOQhIXlISB4SkoeE5CEheUhIHhKSh4TkISF5SEgeEpKHhPydnwdttp92u3F+fsTnG2NsNkMkMpnndCTkb3fXbTTqksnX+z0WFy0qlTIWW8hzOhLyt7Hh2N/3yNvRqFepVCwtjec/HQn5Y/0SidW7l7e8arWtw8O9BU2vioSjo+319R8qX13d+6amT4XeQVcVCc/O/NvbkxXOYulpbGzc3p6R15z/TSBVkbDyHR/71Gqlz/dLfprNrjscA3nORUL+UqlwV9dXdlLKyskjm5vTTudQntORkD+XyyRJkt1u8HjMMzMms7lPoVD4/WN5TkdC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCSvgISXlyu5r2Bxu58/6jqRWM2N7O15uO9MdSogYTa7nkyG5uZGJEmSb9pgIyZTr8GgOzz0ptPCfnJyhSvmQGqx/Ojp6WTNrq5W7HZj7q1zwEUxCVOpiE7XYbXq2VE093U6wEuRpzPx+KJKpRTyK5DIKTIh+1/odA42N6uOj33c96HKFZMwGvUuL4+zDVZRq23L3dsIXBScMBbz6fXf5VOYTGatu7uDnZSyDe57UrUKSHhy4jcadRpNMxONPt9GHIsttLVp2OG0r0/r8Zi570x1wqsz5CEheUhIHhKSh4TkISF5SEgeEpKHhOQhIXlISB4SkoeE5MkJ8aD9+Af9hwTeF72THAAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p752-ex-4">
+<h2><a href="#p752-ex-4">p. 752 · 例 4</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerjumpmarkmid
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=752">原図（PDF p. 752）</a></h3>
+<img width="100" alt="PDF p. 752 の原図（例 4）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABeCAIAAABO2HpsAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD9klEQVR4nO3d309SYRzHcf+Qarl10aWXbV140ZrXuuXWH9FFdtWFO/wwUlPJhr+WgYlQ/gJFlFBExB+Aps6p01mg0+WWCijYVRo9eRx3bcAOe/g+fLbX3OFxD3sO7w3POeNISSr15/IyBkSlUr9LUqnLi4uvQNTVVRIJaUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwxE+7uTo2O9jidvQ5Hj98/KA+63ZaxsY9shP2W+woVJGbCRGLp4MDX1PS6q+ttLBaUByMRb339q81N1/n5EvcVKkjMhDKfb0Cn08bjNwmPjvxshPuqFCdywtPTgFarWVwclh96PJ/YCPdVKU7khMzgYHdbW/PF9Vury9XHfT35IHjC7989kiSx45fV1TG2zX09+VBwCauqHpeV3VfQ7du3Skvv3Lt3V9mnrah4yP21KtCEigsEbGq1Khi0c19JnoifMB4PtbQ0sJ/cV5In4idk54WTk1buy8gfMROenYXW18cTiWW27fcPHh76uC8pf8RMyPqxA1F2CMrO69npIPf15JWYCaPRgM1mXFgY/vKlL32BTVRiJpQJdi30f0ROWCSQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC/n788NtsH+x209SU1evtZ2w2Yyg0kuF0JORva8tlMhmi0Zv7PWZnBzQadSQyneF0JORvZcWxs+OWt8Nhj1qtmpsbynw6EvLH+p2cLF5cf+RVr2/o6+vIajoS5ujoyKfRPFPW06eVtbUvs72DDglzdHw839tbryCt9kV19ZNgcEh+/sxvAkHCgrC359Vq1V7vZ/lhMrnscPRkOBcJ+YvHg62tb9hBKSsnj6yujjmdvRlOR0L+JibMkiTZ7Ua32zI+brZYOlUq1cxMf4bTkZA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8rJI+PPnQvpbdFwuMxs5OVlMj2xvu7nvTHHKImEyuRyNBiYnrZIkyffdsBGzucNoNHz75jk7E/afXxe4XN5IBwbet7e3sGbHxwt2uyn96UfgIpeE8XjIYGi2Wju7uhrX1oY3NkYUFIsJ+J08BZeQOTycral5Xl7+oLLykbK2t53cXxRackzI/hY6nR/r6jR7e17u+1DkckkYDnvm54fYBquo1zemb08FLrJOGIl4u7vfyYcwicRSW1szOyhlG9z3pGhlkXB/f8ZkMuh0dUw4/O9O8EhkurFRx95OOzv1breF+84UJ1ydIQ8JyUNC8pCQPCQkDwnJQ0LykJA8JCQPCclDQvKQkDw5Yerq6hcQxer9BVILCYcky59MAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p753"><a href="../../references/pgfmanual-3.1.12.pdf#page=753">PDF p. 753</a></div>
+<article id="p753-ex-1">
+<h2><a href="#p753-ex-1">p. 753 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerxcomb
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=753">原図（PDF p. 753）</a></h3>
+<img width="100" alt="PDF p. 753 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABeCAIAAABO2HpsAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD0UlEQVR4nO3dy04aURzHcR+k7rv0AbryDbrs0k19gW5cDRdLlarUBm8pgorYCgoVEUQRFeWmVWOi0aigkWiiiCi4sIlKj45h1wQI5PA//MwnZjjmJGf4JuMMYaAul3u6v08AUU9Pf+tyuYe7uz9A1ONjFglpQ0LykJA8JCQPCclDQvKQkDwkJA8JyUNC8pCQPDETHhzMT00NuVwjTudQIGCTB71ey/T0MBthf+W+wjISM2Ems3Z6utTR8WVg4Nv1dUQejMf9bW2fd3Y8t7dr3FdYRmImlC0tWTUadTr9mvD8PMBGuK+q7EROeHUVVqtVodCk/NDn+8lGuK+q7EROyNhshp6ezruXQ6vHM8p9PZUgeMKjI58kSez8ZXNzmm1zX08llJ5we9vR0PC2+tXXv2lq+uB2m7k/11WXkIpw2K5UKiIRB/eVVIj4CdPpaFdXO/vNfSUVIn5Cdl04NzfGfRmVI2bCm5vo9vZMJrPOtgMBWyKxxH1JlSNmQtaPnYiyU1B2Xc8uB7mvp6LETJhKhe12YzA4OTs7mn+BTVRiJpQJ9lro/4icsEYgIXlISB4SkoeE5CEheUhIHhKSh4TkISF5SEgeEpKHhOQhIXlISB4SkoeE/J2dBez2QYfDND8/5vePM3a7MRr9XeB0JORvd9djMulTqdf7PZaXrSqVMh5fKHA6EvK3seHc3/fK27GYT6lUrKxMFD4dCflj/ZLJ0N3LW151uvbR0b6ippee8ODA3dT0HsqosfFdS8unYu+gKz1hMrm6smKGchkc1DY3f9zacspPb+E3geBAWhWOj/1qtdLv/yU/zGbXnc6hAuciIX/pdKS7+ys7KWXl5JHNzWmXa6TA6UjIn9ttliTJ4TB6vZaZGbPF0q9QKBYXxwucjoTkISF5SEgeEpKHhOQhIXlISB4SkoeE5CEheUhIHhKSh4TkISF5SEgeEpKHhOQhIXlISF4RCS8ugvmvYPF4nj/qOpkM5Uf29rzcd6Y2FZEwm11PpcJzc2OSJMk3bbARs7nPaNQfHvpuboT95OQqV8qB1Gr90dvbxZpdXgYdDlP+rXPARSkJ0+moXt9psxnYUTT/dTrAS4mnM4nEskqlFPIrkMgpMSH7X+hyDbe2qo6P/dz3ocaVkjAW862uTrANVlGn0+bvbQQuik4Yj/sNhu/yKUwms9bT08lOStkG9z2pWUUkPDlZNJn0Gk0rE4s930Ycjy9otRp2OO3v13m9Fu47U5vw6gx5SEgeEpKHhOQhIXlISB4SkoeE5CEheUhIHhKSh4TkISF5ckL28wBk5f4BW4mILGnPrhYAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p753-ex-2">
+<h2><a href="#p753-ex-2">p. 753 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerycomb
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=753">原図（PDF p. 753）</a></h3>
+<img width="100" alt="PDF p. 753 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABeCAIAAABO2HpsAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAD3UlEQVR4nO3d3y9bYRzHcX+FuFli2YXEn7GrRXa3q927mcv9A0dbqx9DZ6mqrGv9Nko71alSRam2jERCCFpCWPyo0rqZTLsvR3ohs7Siefo9Pskrcs4jT/Ic7zjOaZy2IJVKJZO/gSmqV5BK/bm4+AlMXV0lkJA3JGQPCdlDQvaQkD0kZA8J2UNC9pCQPSRkDwnZU2bCjY3xoaE2p7PD4Wjz+azyoNvdPTzcTiP0XeErfETKTBiPz+/uTtXXV7e2fjo9DcqDkYi3pubDyorr/Hxe+AofkTITyqam+rVaTSx2m/DgwEcjwlf16JSc8OQkoNGo5+YG5V2Pp5dGhK/q0Sk5IbFaTc3NDRc3p1aXq0v4enJB4Qm3tjySJNH1y9LSMG0LX08uKDwhMRgaDYbakZFO4SvJEeUnDARshYWFwaBd+EpyRPkJY7FQUVERfRW+khxRfkK6LywufiZ8GbmjzIRnZ6Hl5R/x+AJt+3zWkpLnwpeUO8pMSP3oQpQuQem+nm4HS0tfCF9S7igzYTQasNnMfv/g6GgXnUiRkKv0a6FIyB4SsoeE7CEhe0jIHhKyh4TsISF7SMgeErKHhOwhIXtIyB4SsoeE7CEhe0jIHhKyl+cJ9/d9NttXu90yPt7j9fYRm80cCn3PcDoSire66rJY9NHo7SM709P9arUqEpnIcDoSire46Fhfd8vb4bBHpaqcmRnIfDoSikf9jo/nLm7+a1mnq+3qaslqOhLmEZ1OU1b2KtuHIJEwX/j9gxUV796+fS3vZv4cDxLmhe1tr0ajMpnqysvf0G4iseBwtGU4FwnFi8WCTU0f6aI0GOyVEy4tDTudHRlOR0LxRkY6JUmy281GY3VZ2cvubmNlZeXkZF+G05Ewj4RC3+TfwqwgYR5BwnshIXtIyB4SsoeE7CEhe0jIHhKyh4TsISF7SMgeErKHhOwhIXtIyB4SsoeE7CHhrcNDf/pTdFyu63crPz6eS4+srbmF/wjug4S3EomFaDQwNtYjSZL80AaNdHa2mM36zU3P2Vn+vvk1Et7V3//FYGikZkdHfrvdQiGFH/z/IeFdsVhIr2+wWk10Fk1/IlI+Q8J/2NubVqtVXD7Fqrb2vfA1ZCIcHu3trc921gMT0t9Cp7O9qkq9ve0VfuRP3EMShsOe2dkB2qCKOl1d+tlGECLrhJGI12T6LF/CxOPzzc0NdFFKG8KP5MnKIuHOzqTFotdqq0g4fP0YcSQyUVenpdOp0ahzu7uFH8zT9CRenVE2JGQPCdlDQvaQkD0kZA8J2UNC9pCQPSRkDwnZQ0L25ITJy8tfwFQyefkXen1D6478pMYAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p753-ex-3">
+<h2><a href="#p753-ex-3">p. 753 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerpolarcomb
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=753">原図（PDF p. 753）</a></h3>
+<img width="100" alt="PDF p. 753 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAF+klEQVR4nO3d+09TVwDAcX+d/8K2DBA2nmPqeIwffPvTlj1wYWiixhiVx/xhS5YoPspLXvKYCyiGR3mDLZZZCqVQSikPC0LFV+KDtmijiSIt0ibuhwE7csjdDa+Ucm/PPeee5PvD5fTBaT9pub3puWyan597/95Kw7S5uX82zc//63KN0DBtdtZJCfGOEmIfJcQ+Soh9lBD7KCH2UULso4TYRwmxjxJiHyXEPjIJnz7tunWrSqWqUSqrDAY5HNRo6ltbq8EIuBT5DDmMTMKZmeEXL/T5+dnXr/9ptxvhoMWiy8m59PCh+t27YeQz5DAyCWF6vSwrK8PhWCR89coARpDPivNIJnz79nZGRvrg4E34o1bbCEaQz4rzSCYEyeXlJSUFroW3VrW6Dvl8+IhwwvFxrUQiAfsvJlMr2EY+Hz4inBB05sxvsbHftrfXIp8JTxFO2NdX6+PzyenTvxqNLcgnw1MkEwK/wEDf4WFZYWGuwzGEfD48RSwh9DOZmsHnws7OBuTz4S8yCfX6Kj+/T0dHm8G2wSC32fTIp8RfBBKC1x/wS05OBrug4HM9+DiIfEq8RhqhwVAD3j+NxiaFonJg4GZHRx1zgI3UiCKEfnfvLh6OIexY6GqRQ7jETzwRQihaPxcZhGL2cxFAKHI/F+6E1M+FNSH1g+FKSP2YsCSkfuzwI6R+S8KMsLe3mvotCSdC6Dc2pkA+E0GFDSH1Wy08CKnfGmFASP3WTuiEen0V9Vs7QRMu+PlRv7UTLqF4/F6+NCgUFS0t0q6uBp3uBkihqBwa+tvNmwuUUDx+oEeP1FJp8dTU4nqP3l5ZenqaxdLt5s2FSCgqP9DoqPLxYw3cNpu1aWmpfX3N7t9ccIRi8wMBv8nJQbBhtxuLinLr6q6t6+bCIuzpEZ0fbHra2N1dGR//49mzf6x3BZ2ACKHfvXvELn5YEmRLTU3evz8mJuaruLjvDh06ODamhJe6vwhEKIQi8WPY9u37BrAlJR1saiqw2XRWqy4jI02na4JXczrvKJVVbt6nIAjJ9mOzRUeHJybGQzbmCg6H8cqVy2CnFMjBEZOpVaWqcfP+0RMS6QdUGLaoqC+Xs7Frb6+VSCQtLZUaTX1bW219fWlqampPzw03fxdiQpL8lrM1NuY/f8770mKUhDqdFHe/hWU3FZAtMjIsIeGXhobLXmBjh4wQ+t2/7+5hJOEE2Lq6ygHb3r3RERGhSNjYoSHEzm9FtokJQZx/AQEhLn6QTSJJgmynTsXV1eUKhI2dtwkF7gfZLl5MBGzbt4ecPClQNnZeJRSm34psVis2p9rzHiHY4Q4K2iIQP4Ztz54oyFZTk2O1diKfmAd5iVAIfgzb7t2R27YFnzjxM75s7LxBiNCPYdu1iyg2drwTet+PzbZ1a9ACW7bFokH+XPMUv4Re87Pbb7PZjh+Pra7OIpiNHY+EWm0Fr36ArbNzkS08/AtRsbHjixD6PXjAsd+KbGZzB/LnEWG8EHLrB9kuXPifTSq9ND4uajZ23BNy4gfZzp9PAGxhYZ8fO/YTZVstjgk34kfZPItLQg/8GLadOyMgW0VFxrNnauTPC0ZxRui+H8O2Y8fXoaEBR4/+QNk20joIX78eYP4Fi1r94VTXk5ODcCQ395y//2dr+LHZQkL8KRuHrYPQ6bwzNQUkGiQSCVy0AUZqa6+lpPweEOCz/Pu7U1ODDFtw8BbI9uRJG/LHTFievJHKZGVXrxZOTw+9eTOQnZ0SFOTHvP6WsB058n1ZWRpl4zVPCB2OoeLiArm8PCfnHPAbGZFrNGWQLTDQ7/BhyubVPNydsdl6k5OTNm/+yNf3Y8qGNg8Jwd9Cmaz0wIHY/n7Cz3wt/DwhNJu1/f3NYEOlqi4qymPWNtKQtG5Ci0VXXv4X/Pb/zMxwSUkB2CkFG8gfiWhbB+HERI9UWpyVlQkymz8sI7ZYuvPysjIz00tLizSaeuQPRpyhXxZD22CUEPsoIfZRQuyjhNhHCbGPEmIfJcQ+Soh9lBD7KCH2UULsg4SzTqeJhmmzs67/ACDuiX/71YwrAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p754"><a href="../../references/pgfmanual-3.1.12.pdf#page=754">PDF p. 754</a></div>
+<article id="p754-ex-1">
+<h2><a href="#p754-ex-1">p. 754 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerybar
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=754">原図（PDF p. 754）</a></h3>
+<img width="100" alt="PDF p. 754 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEsElEQVR4nO3d309TZxzHcf+HJe5iJovZyDYwIYZlmRcqyS52YbgwCzdmV5sm24XJ4g1mNwcodIr8mKQ4yLoWLWVKodVSLC21QKXQA9jEqEGtPRCJJqKlpSVxFyvs2Y5plu480HZ4nvMcPsk75vD0Ocn35BXKaWNhz+ZmNpOJIk7LZtf3bG7+ub4+jzgtm82AkO9AyH0g5D4Qch8IuQ+E3AdC7gMh94GQ+0DIffokfPx47MaNXo/nitvdGwo55EWfzz48fJmskEeZT7iD6ZMwnZ59+nSitfWnnp6fV1cj8qIkBc+da75/37u2Nst8wh1Mn4RyExMDRqMhmXxD+Px5iKwwn2rH0zPhq1czBkPj9PSQ/GUg8DtZYT7VjqdnQpLDYe7qalv/56nV6+1jPs/bSOeET54EBEEg9y/R6DA5Zj7P20gnhDbb+c7OHxU7caL21KmvT5/+hrbBYmliPj8I56uqKmhCdXXf1dTUnD37PW1DWdn7zOcH4fyhQ5W0h5JJsb39PPmXtqG8/APm8/+f9E9IXhf6/f1bnAtCTZRHmEqJd++OpNNz5DgUciwvT2xxLgg1UR4h8SM3ouQWlLyuJy8Htz4XhJoojzCRmHE6LeHw0OhoX+4NNlog1ESKPwsLfC8UhJpoi9uZbQOhJgIhCNlfQsmBEITaCIQgZH8JJQdCEGojEIKQ/SWUHAhBqI1ACEL2l1ByIAShNgIhCNlfQsmBEITaCIQgZDn8s2chp/M3l8s6NtYfDF4jOZ0WUbxe4OkgZE/44IHXajUlEm8+sjM5OdDY2CBJtwo8HYTsCe/ccT986JOP4/FAQ0P97duDhZ8OQlUJ19bE5eVgXqI4GIuNkgNJ8jc3Cz09rf/dI7eyMgVCxoSieHXv3neqqz9T7MCBj8vKPjxy5FPFRw8e/OTkya9AyJ6wtvZLxYfC4SHyFJr7PQCRiCtvg99vBqFyWiBcXAwaDA3B4FX5y0xmzu3uzdsDQmrMCZPJyMWLF8hNKZGTV6LRYY/nSt42EFJjTnjzpk0QBJfL4vPZR0Zsdnt3fX39+Pi1vG0g1C5hgYGQGgg1EQhBqNKcIKQGQhCqNCcIqYEQhCrNCUJqIAShSnOCkBoIQajSnCCkBkIQqjQnCKmBEIQqzQlCaiAEoUpzgpAaCAsifPEinPsrOl6vjay8fDmdW1lY8KnM9u9AWBBhJjOXSMz4/f2CIMgf2iArNtsvFospFgukUtRffq1CICzuiXRg4NdLl9qJ2cpK2OWy5v7rHMNAWBxhMimaTG0Oh5k8i+b+IhLbQKhMuLQUOH78C8WOHauuqCg/evRz2oa6um/VJKys/Ig2ybbt3/+emoT79r1b2pyHD1cVTZhKRe7du66Y09ltNl84c+aHyck+xQ2xmFdNwkePRmijbtvCgke1OVdXZ0qek0S+qYojpBWPB6amBsmBx3O5o6Ml99lGxKSiCSUpaDZ3yrcw6fRsV1cbuSklB8yvZNdWBOHS0rjVajIam0jx+N8fI5akWy0txqamxu7uDp/Pzvxidmc6eXdmNwdC7gMh94GQ+0DIfSDkPhByHwi5D4TcB0LuAyH3gZD7ZMKN168XEadtbPzxFxnB7fzFJzsQAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p754-ex-2">
+<h2><a href="#p754-ex-2">p. 754 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlerxbar
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=754">原図（PDF p. 754）</a></h3>
+<img width="100" alt="PDF p. 754 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEeUlEQVR4nO3d309TZxzHcf+JEcxCgiHDxWjixcymF1tiMhOJXGxe6cUSf3Axsxt3Y9ySHdqy8mMg/mhLxa5ltowB0mpPRy2rBQr9cWSSmEggKoVoNDFSD7aINzb4hLP0iov2rPU539NP8gopJU/yPOedluec9Me2jY3cmzdzQFQut75tY+Pd2tq/QFQul0VC2pCQPCQkDwnJQ0LykJA89Qnn5wNTU24S4vF+7gdaiwlPnz7a0PDliRPfaN/27R9xP9AaTTg25uC+gELs2lXHfQ7lg4Tk6TPhw4f/3LrVFwhc9/v7otFhJWEo1C+Kf7B72F+5z7CE9Jkwk7n75MlEZ2fr1asXX71KKglTqUhb268PHgRfv77LfYYlpM+EiomJIbPZJMv/JXz+PMru4T6rktNzwpWVhMlkjMdHlITh8AC7h/usSk7PCZnhYYfV2sUSsqfWYNDDfT7loPOEjx+HBUGor6+dnRXZbe7zKQedJ2Rstgs1NR+Pjrq5z6RM9J8wkfBWVVUlkz7uMykT/SeUZam6upr95D6TMtF/QnZeWFtbw30a5aPPhKur0v37f2cyM+x2NDq8c+cO7lMqH30mZP3YRpRtQdl5PTsdxDXSrWk5YTqd8HqdsdjI7due/AU2vdJnQkX+WigSbk37CfOQcGtIqBH/K2F7+4+iaNW+ujqcVGxlYKDz7NnvSDh/von7gdZiQtAIJCQPCclDQvKQkDwkJA8JyVOf8Ny5U7t3f7J376dQKnv21LOj+uESErrARoUk/cWOarGjkFBDkJA8JCQPCclDQqqePYt6vb/7fK7e3rbGxq8jkUGv1ylJNwscjoT8zc0FXS5LOp1QHoWTk0NGoyGVulPgcCTk7949/8JCaG3zifT48UaDoXlq6kbhw5GQP9bv5cs4uzE97Tlw4AuPp6eo4UioIe3tv+zf/3mxb4JEQq2IxUbOnPn+2LEjyq+Fv48HCTVhaSliMhkcjg7lpCKbnfH7+woci4T8yXLy0qXf2KY0mRxQEs7OioHA9QKHIyF/o6NuQRB8Pqfd3trQcLC/397c3Dw+PljgcCTUEFydIQ8JyUNC8pCQvA+dEK+dIf/aGdAIJCQPCclDQvKQkDwkJA8JyVOfcHk5vLIS474AwNUZ8pCQPCQkDwnJQ0Lyikj44kUs/y06waCbJRTFnvw98/Mh7oupTEUkzGZn0unE2NifgiBI0s3NR+E1t7vH6bQ8ehReXdXth19rnJon0qGhazbbhZMnvxVFm8/nYmm5L6OSqUkoy5LF0nXo0FetrT/JcpL7Giqcyu3M06eT+/Z9duWKkfsCQGVC9r/w8OGDTU2nlpYi3NdQ4dQkXFwMT0/f2PxI2Z+7uzvYHof7MipZ0QlTqYjDcZltYVjCUKjXau1im9JMRldf6khLEQmXl8ddLovZ3MIsLt5hCQcHL3Z0mFtajHZ7dyik5y8e1zJcnSEPCclDQvKQkDwkJE99QoPhh3gcu1D+8Ao28pCQPCQkDwnJQ0LykJA8JWFufX0BiMrl3r4HmcSAWlM237YAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p755"><a href="../../references/pgfmanual-3.1.12.pdf#page=755">PDF p. 755</a></div>
+<article id="p755-ex-1">
+<h2><a href="#p755-ex-1">p. 755 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,2) node {$x_1$} (1,1) node {$x_2$} (2,.5) node {$x_3$} (4,0.7) node {$x_4$};
+  \pgfplothandlerybarinterval
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{2cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreampoint{\pgfpoint{4cm}{0.7cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=755">原図（PDF p. 755）</a></h3>
+<img width="182" alt="PDF p. 755 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p756"><a href="../../references/pgfmanual-3.1.12.pdf#page=756">PDF p. 756</a></div>
+<article id="p756-ex-1">
+<h2><a href="#p756-ex-1">p. 756 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[bar interval width=0.5]
+  \draw[gray]
+    (0,3) -- (0,-0.1)
+    (1,3) -- (1,-0.1)
+    (2,3) -- (2,-0.1)
+    (4,3) -- (4,-0.1);
+  \pgfplothandlerybarinterval
+  \begin{scope}[bar interval shift=0.25,fill=blue]
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{2cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreampoint{\pgfpoint{4cm}{0.7cm}}
+  \pgfplotstreamend
+  \pgfusepath{fill}
+  \end{scope}
+  \begin{scope}[bar interval shift=0.75,fill=red]
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{3cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{0.2cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.7cm}}
+  \pgfplotstreampoint{\pgfpoint{4cm}{0.2cm}}
+  \pgfplotstreamend
+  \pgfusepath{fill}
+  \end{scope}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=756">原図（PDF p. 756）</a></h3>
+<img width="161" alt="PDF p. 756 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPEAAAC+CAIAAABrp37nAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAFfklEQVR4nO3dPWvUWRiG8XwBQVgUrSyirApbbet2fgUtVdYiYJe0FltYuQgJCLJhQQthBBVf0ARURhMDEmFhiSMbtzFhdRVRfMFEjM5kHNuQ4jlwH2/n4YJfdYqZe87/mnZmYHX1U7v9Gsih2/080G6/XVr6C8ih03lP00iFppENTSMbmkY2NI1s1m/64cPJqanz8jdbOTq0unGD1ouff1pcvGO/x4jx8TH7hmRu3mz0Wl1zuH7Tc3MTzeY5+YKVkYPdgQGtVzt3LCzctl9uxMmTJ+wbkpmYONtrdc0hTX87NC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtR9NmNC1H02Y0LUfTZjQtV9b02Nita9f+1Xp5+FeahlBZ05s3L6nz687sOULTEKJpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWo2kzmpajaTOalqNpM5qWy9n0s8Efh4YWh4efaz19+rf8AdC0XM6m/9u2W76zZ35+Tv4AaFqOpmk6G5qm6WxomqazoWmazoamaTobmqbpbGiaprOhaZrOhqZpOhuapulsaJqms6Fpms6Gpmk6G5qm6WxomqazoWmajvp4fGRl+MD3b/7Qfpqm6ZDO7kH9nVbwYdMPNB1F0/ZeI2i6AE3be42g6QI0be81gqYL0LS91wiaLkDT9l4jaLoATdt7jaDpAjRt7zWCpgvQtL3XCJouQNP2XiNoukCNpo8d+2Nm5p++8HnXdnuvETRdoEbTe/fedzcQtTy4wz8igKYL0LR/RABNF6Bp/4gAmi5A0/4RATRdgKb9IwJougBN+0cE0HQBmvaPCKDpAjTtHxFA0wVo2j8igKYL0LR/RABNF6Bp/4gAmi5A0/4RATRdgKb9IwJougBN+0cE0HQBmvaPCKDpAjTtHxFA0wUeX734Yeas1r5fJt0NRNF0VB81/WnrFvmL/rn9SI2pNdB0FE3XmFoDTUfRdI2pNdB0FE3XmFoDTUfRdI2pNdB0FE3XmFoDTUfRdI2pNdB0FE3XmFoDTUfRdI2pNdB0FE3XmFoDTUfRdI2pNeRsutG42mo90Pq/NbXcuqJ15dTY9PQ9+dR3revyqaO//S7fWcmb1qT849fQPDNa0HSzeW7N4ffp0qXTCwu37TMi+ui3evtF2f/Y0rQcTcvRtBlNy9G0GU3LFTT96NGN2dnL9sURve/ekyfT9hkRjca4fUMyd+9e6LW65nD9poH+RdPIhqaRDU0jG5pGNjSNbL423e22O51lIIdut/MFwPKe9Wb/AGoAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p756-ex-2">
+<h2><a href="#p756-ex-2">p. 756 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \pgfplothandlergaplineto
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=756">原図（PDF p. 756）</a></h3>
+<img width="82" alt="PDF p. 756 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHsAAABDCAIAAAAzjO3oAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABwklEQVR4nO3bPU4CcRDGYa6jHSTWNF4AtbUCYskBOIFaWXgDoKRBexsr7VkOQEflEoxxP9TGbLIJgeXPOx/7Jr9qppk8/TSy7HuziRimNP1sZNnXev3OMKVpTHGKu47iFPeeB/Hp9GEyuY/jN/FLfIovly+DwXVxMp8/dbsXrdapCXdj4r/c7fbZbPZYXkWRDXdL4lu4DbmbEd+F24S7DfG9uJW7GxCvxl107/Uum80TJe7axQ/kVuiuWjwUtyp3veLBuZW4KxU/HnfZfTy+Q7prFAdwF937/SukuzpxJLeIuy5xEW6wuyJxWW6YuxZxJdwAdxXi2rjL7qPRbSh3eXG13P8tFs8B3YXF9XMHd5cUN8Qd0F1M3CJ3EHcZcdPcB7oLiPvgruyOFnfGXcEdKu6Vey93nLh77h3dQeL14S66D4c3MuI15N7S0cXJDRUnN1Sc3FBxckPFyQ0VJzdUnNxQcXJDxckNFSc3VJzcUHFyQ8XJDRUnN1Sc3FBxckPFyQ0VJzdUnNxQcXJDxckNFSc3VJzcUHFyQ8XJjRbvdM7JDRVfrV7Fj3OZ/K9b3aI4xb1HcYp77088z7Mk+WCY8jz5AfqhM/iVN3iuAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p756-ex-3">
+<h2><a href="#p756-ex-3">p. 756 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \pgfplothandlergapcycle
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=756">原図（PDF p. 756）</a></h3>
+<img width="82" alt="PDF p. 756 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHsAAABECAIAAAAuid1QAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADRElEQVR4nO3WSU+TQRjAcb6NcaG1C29btsSzSjypaVFxIzRACFC2C54JLgG3evBGoIGUlv1Sdz1UvbR8AaDscAFqgsaCY8YMbyCpfdt5Z56ZTvKfyzyZzOR3mpLDw9/7+ykVmw4OfpaglU5/V7Epk9lT4kpc6pS4Epc9GcTj8dD8fJT7M6QV39mJB4MP9Dux2GtNK62tvSyEu2DiiBvJ9vcHTo7C4QEh3EUSz8ItkLsw4rlwC+EuhrghbuDuAojnx613d7ksPt8lIO7QxQvkBugOWpwWNyh3uOLUuYG4AxU3j/ukezLJ1B2iOANuvbvbbWXpDk6cJTcXd1jiXLgZuwMS58vNzB2KOBBuBu4gxKFxn3RPJCLyiIPlJo2P03TnLA6fm7o7T3GBuCm6cxMXkZuKOx9xobmPuXu9Fw25cxCXg5sUiQwacmctLhl3Hu5MxWXlNuTOTlx67hzdGYkXD7fevabmwu7uVw7iRcidJdPFi5B7e/vL3Nyrnp77vb1+1uLFw7219RkrV1U5PB5rS8uNcHhgbe0DU3HpuZHy7GzwmPLq6vvsp8wSl5UbKc/MvNQrj409+a+y6eKScWPl7u57WLm52WdU2VxxObixclfXXaSMPtcFKpsoLjS3XtnlslBUNktcRG6iXFlpJ8orK5SVTREXiHtz80hZ00qR8ujo4+Xld2xupyMOnxspT0+/IMpNTV6WypTFwXIj5amp51i5rOxcYyM3ZZri0LixcmfnnYoKm9N5FogyNXEg3Fi5owOuMh1xvtxEubz8PFFOpd5yBzVLnAv3xsYnouxw/FUOhR4JoVyoOEtupDw5eaTs918XUbkgcQbcSHli4hlWttvPSKCcv7h53Fg5ELiNlG2205Ip5ylOnRsrt7fX6ZWXlt5wRwEhToubKHs8Vqw8MvJwcTHGHQKWeIHcRNnt/qc8PNxfVMrGxPPjXl//SJSt1lMNDdeKWdmAuCFupByNPkXKLpfFYlHKxsVz4UbKkcigUqYgnoUbK7e13dIrLywo5cLE6+qu6LmxcmvrTaI8NNSnlGmKJ5NRoqxppUi5vv6qUjZRfG/vW3W1UymzE1cpcUlS4kpc9pQ4H/Ff6XRCxaZM5scfkgF/uvR631UAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p757"><a href="../../references/pgfmanual-3.1.12.pdf#page=757">PDF p. 757</a></div>
+<article id="p757-ex-1">
+<h2><a href="#p757-ex-1">p. 757 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlermark{\pgfpathcircle{\pgfpointorigin}{4pt}\pgfusepath{stroke}}
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=757">原図（PDF p. 757）</a></h3>
+<img width="100" alt="PDF p. 757 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p757-ex-2">
+<h2><a href="#p757-ex-2">p. 757 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlermarklisted
+    {\pgfpathcircle{\pgfpointorigin}{4pt}\pgfusepath{stroke}}
+    {1,3}
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=757">原図（PDF p. 757）</a></h3>
+<img width="100" alt="PDF p. 757 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p757-ex-3">
+<h2><a href="#p757-ex-3">p. 757 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlermark{\pgfuseplotmark{pentagon}}
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=757">原図（PDF p. 757）</a></h3>
+<img width="100" alt="PDF p. 757 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAABdCAIAAADITAjCAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEy0lEQVR4nO3d3U+aVxzA8f4Vu/CijgnTFp1GzfqyxJldYLLMxWkTrbZrfUlbatLNl5osLiIUO9oo6IoWFwd0Yp1jICKiOAYMZUCdbZrUdC0tNWovTMqLYN3NiDsZSe+WQPKYs9/DL/nEnBzzmN/JNz4iETm0v5/Y2/sTAZVI/HVof//v3d0/EFCJRBwTwoYJwcOE4GFC8DAheJgQPEwIHiYEDxOChwnBw4TgsTPh06e/zMxoLZYfzGat261PbtpsE7Ozd8gO+Sz1CRnEzoSx2L2NDVd//zejo4PhsG9ry0k2g0GHTNb36NH8zs496hMyiJ0Jk1yun/r6JFLplezsrM7Oxo0NB9mhPhXj2Jxwbc3C5XLPnauJRHwyWVtBQd7qqoH6VIxjbUKDYSg/nycSdQ4PD+z+e2sdGpIUFLw7MXGT+mzMYm3Cq1ebxsYkz57ZRSIRefxy//4sWc/N3W5o+IT6bMxibcLlZV1NjYAsRkbkU1PfWa3jZN3aWq/XK6jPxizWJiT4fG4o9LvXaxSLe32+6Xh85ejRHLJDfTBmsTmhUFg3Pf1tJOKXy2+Qj06ntq7uY+pTMY7NCRcXx/Ly3ikszOXxOEVFeUeO5JhMt6hPxTh2JoxG/Q8fzsViK2Ttdus3N13URzo47ExI+pEHouQhKPmN0G6fpD7PgWJnwlDIazSqPR7DwoIuHPZRn+dAsTNhEsueC/0vbE6YITAheJgQPEwIHiYEDxOChwnBw4TgYULwMCF4mBA8TAgeJgQPE4KHCcHDhOBhQvpevnQbjd9PT2tEoi8rKj40m9VGo9rvN6V4OSakb21tXqUaOHOm8tQpgUbTx+W+3dzcFAz+muLlmJA+nU7O53NVKhFZP39ub29vLykp6OpqikZT+qsfTEhZPL6SlfWWx3OXrMNhn0JxQ6e7vbPjr6r6SKvtS+UrYEL6mpqqrVYVWUxOjg4MyF698pL1sWPvra/bU7kcE9JnMt26dKnW4zGIxb3JF5EHAvPFxfkpXo4J6QuHvbm5HImk1+H4Mbkjl3e1tNSneDkmpC8S8RUXFx0/Xnr+fFVj42fE4cNZarU8xcsxIX1W63hHR0d/f49SKR0clEilXwmFQqdzKsXLMSF4mBA8TAgeJgQPE4KHCcHDhOBhQvAwIXiYEDxMCB4mBA8TgocJwcOE4GFC8DAheJgQPEwIXhoJt7c9b96CZX5+3GIZWV01vNl5/NhG/TCZKY2E8fhKKORdXLzb3d19+vSn5eXv8/nc1tZmtVoZCNijUT/1w2SmtG+kDx4YeDxOdXVlJOILBBZOniw9e7Zye3uJ+kkyVnoJXS4t+c5zOLRK5YBeP0buoiSkUvl1fj4vxddwIMall/DJk7myslKy2Nz8TSIRJ98CaWvLWVLCp36SjJX2jfTEicJg0Ob3myyWO1Kp5MULx+hob0+PkPpJMlbaCWWytmvXvlhe/pmsSUWF4qZA8AH5AUn9JBkr7YRLS5M5ORyzeXh2dnhmRnn5cguHkx2LZcR/wf5/SiPh+rpTo1Fevy6tqBBcuFDb1vb5xYu15eVlDQ31KpXCZpugfpjMhM/OgIcJwcOE4GFC8DAheJgQPEwIHiYEDxOChwnBw4TgYULwkgkTr1+vIaASib1/AA6Jq32ksRdoAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p758"><a href="../../references/pgfmanual-3.1.12.pdf#page=758">PDF p. 758</a></div>
+<article id="p758-ex-1">
+<h2><a href="#p758-ex-1">p. 758 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\pgfdeclareplotmark{my plot mark}
+  {\pgfpathcircle{\pgfpoint{0cm}{1ex}}{1ex}\pgfusepathqstroke}
+\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfplothandlermark{\pgfuseplotmark{my plot mark}}
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=758">原図（PDF p. 758）</a></h3>
+<img width="100" alt="PDF p. 758 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p758-ex-2">
+<h2><a href="#p758-ex-2">p. 758 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw[gray] (0,0) node {x} (1,1) node {y} (2,.5) node {z};
+  \pgfsetplotmarksize{1ex}
+  \pgfplothandlermark{\pgfuseplotmark{*}}
+  \pgfplotstreamstart
+  \pgfplotstreampoint{\pgfpoint{0cm}{0cm}}
+  \pgfplotstreampoint{\pgfpoint{1cm}{1cm}}
+  \pgfplotstreampoint{\pgfpoint{2cm}{0.5cm}}
+  \pgfplotstreamend
+  \pgfusepath{stroke}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=758">原図（PDF p. 758）</a></h3>
+<img width="100" alt="PDF p. 758 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.65">目次</a> <a href="section-064.html">← §64　Petri-Net Drawing Library</a> <a href="section-068.html">§68　Resource Description Framework Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

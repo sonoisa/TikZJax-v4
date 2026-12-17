@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§73　SVG-Path Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§73　SVG-Path Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=839">PGF/TikZ 3.1.12 · PDF p. 839</a></header>
+<nav><a href="index.html#section.73">目次</a> <a href="section-072.html">← §72　Spy Library: Magnifying Parts of Pictures</a> <a href="section-074.html">§74　To Path Library →</a></nav>
+<p>1 組　掲載ページ</p>
+<nav class="pages"><a href="#p839">839</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p839"><a href="../../references/pgfmanual-3.1.12.pdf#page=839">PDF p. 839</a></div>
+<article id="p839-ex-1">
+<h2><a href="#p839-ex-1">p. 839 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usepgflibrary{svg.path}
+\begin{pgfpicture}
+  \pgfpathsvg{M 0 0 l 20 0 0 20 -20 0 q 10 0 10 10
+              t 10 10 10 10 h -50 z}
+  \pgfusepath{stroke}
+\end{pgfpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=839">原図（PDF p. 839）</a></h3>
+<img width="76" alt="PDF p. 839 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.73">目次</a> <a href="section-072.html">← §72　Spy Library: Magnifying Parts of Pictures</a> <a href="section-074.html">§74　To Path Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

@@ -22,8 +22,8 @@
  *    used under the LaTeX Project Public License 1.3c
  *    (https://www.latex-project.org/lppl/lppl-1-3c/).
  *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
- *  Changes: ported from TeX to TypeScript for MathJax; the concept color and the circle connection bars of the
- *    mindmap library, written over the AST of TikzParser.
+ *  Changes: ported from TeX to TypeScript for MathJax; the concept color, the sizes of a mindmap and the circle
+ *    connection bars of the mindmap library, written over the AST of TikzParser.
  *  This is a modified version and is not the original PGF/TikZ.
  */
 
@@ -167,11 +167,9 @@ Keys.embeddedCodes["/tikz/concept"] = Keys.native("concept", function (c) {
 	Keys.keyEffect(c, "/tikz/draw", Made.concept());
 	Keys.applyKey(c, "every concept", NOVALUE);
 });
-// (mindmap/.style={…, text centered, segment angle=20, style=every mindmap}, tikzlibrarymindmap.code.tex 274-285, and
-// level 1 concept/.style={…, sibling angle=60, …} to level 4 concept, 290-309: the same keys, but the angles at the end
-// of the keys of the levels, as codes of TikZJax, whose angles are TikZJax's, read as degrees in any trig format:
-// Made.angle; the styles that mindmap extends are those of its row of the table of the definitions of the built-in
-// keys, Keys.defineByTable)
+// (mindmap/.style={…, text centered, segment angle=20, style=every mindmap}, tikzlibrarymindmap.code.tex 274-285: the
+// same keys as a code of TikZJax, whose angle is TikZJax's, read as degrees in any trig format: Made.angle; the styles
+// that mindmap extends are those of its row of the table of the definitions of the built-in keys, Keys.defineByTable)
 Keys.embeddedCodes["/tikz/mindmap"] = Keys.native("mindmap", function (c) {
 	Keys.applyKeyList(c, Code.keys("fill, draw, very thick, outer sep=0pt, inner sep=1pt"));
 	Keys.defineByTable(c, "/tikz/mindmap");
@@ -179,15 +177,16 @@ Keys.embeddedCodes["/tikz/mindmap"] = Keys.native("mindmap", function (c) {
 	Keys.applyKey(c, "/pgf/decoration/angle", Made.angle(20));
 	Keys.applyKey(c, "every mindmap", NOVALUE);
 });
-for (const [level, keys, siblingAngle] of [
-	["1", "minimum size=2.25cm, text width=2cm, font=\\small, level distance=5cm", 60],
-	["2", "minimum size=1.75cm, text width=1.5cm, font=\\footnotesize, level distance=2.9cm", 60],
-	["3", "minimum size=1.15cm, text width=1cm, font=\\tiny, level distance=2.4cm", 30],
-	["4", "minimum size=0.9cm, text width=0.7cm, font=\\tiny, level distance=1.85cm", 30]
+// (small mindmap/.style={root concept/.style=…, …, mindmap, line width=2pt}, large mindmap and huge mindmap, 311-400:
+// the concepts of the size, which its row of the table defines again, then the keys of mindmap and the line width)
+for (const [size, keys] of [
+	["/tikz/small mindmap", "mindmap, line width=2pt"],
+	["/tikz/large mindmap", "mindmap, line width=2pt"],
+	["/tikz/huge mindmap", "mindmap, line width=3pt"]
 ] as const) {
-	Keys.embeddedCodes["/tikz/level " + level + " concept"] = Keys.native("level " + level + " concept", function (c) {
+	Keys.embeddedCodes[size] = Keys.native(size, function (c) {
+		Keys.defineByTable(c, size);
 		Keys.applyKeyList(c, Code.keys(keys));
-		Keys.applyKey(c, "sibling angle", Made.angle(siblingAngle));
 	});
 }
 

@@ -27,6 +27,7 @@ export type NameRows<T> = {get(n: string): T | undefined};
 export const NAME_KINDS = [
 	"key",
 	"function",
+	"function or keyword",
 	"shape",
 	"anchor",
 	"arrow tip kind",
@@ -36,6 +37,7 @@ export const NAME_KINDS = [
 	"shading",
 	"blend mode",
 	"color",
+	"font encoding",
 	"plot mark",
 	"foot",
 	"node",
@@ -45,7 +47,12 @@ export const NAME_KINDS = [
 	"layer",
 	"animation attribute",
 	"object/node name",
-	"random list"
+	"random list",
+	"chain",
+	"color class",
+	"node set",
+	"index",
+	"choice"
 ] as const;
 
 /** A kind of a table of names (NAME_KINDS). */

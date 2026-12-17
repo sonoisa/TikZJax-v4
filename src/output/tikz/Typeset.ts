@@ -17,7 +17,8 @@
 
 // Typeset of the specification (section 19, "文字を組む手順"): the texts of the nodes are typeset by MathJax
 // while the picture is evaluated (where MathJax reads the picture), each read with TikZJax's own parse options
-// (TextOptions) and filtered by the postFilters of the TeX input jax, and measured by its output jax.
+// (TextOptions) and filtered by the postFilters of the TeX input jax, and measured by its output jax; the groups of
+// the prints of \tikzmath are read the same way where their commands are (ReadGroup).
 
 import TexParser from "@mathjax/src/js/input/tex/TexParser.js";
 import type ParseOptions from "@mathjax/src/js/input/tex/ParseOptions.js";
@@ -25,9 +26,9 @@ import type {MmlNode} from "@mathjax/src/js/core/MmlTree/MmlNode.js";
 import {TextNode, AbstractMmlTokenNode} from "@mathjax/src/js/core/MmlTree/MmlNode.js";
 import type {MathItem} from "@mathjax/src/js/core/MathItem.js";
 import type {MathDocument} from "@mathjax/src/js/core/MathDocument.js";
-import {error, illegalState, limited, reportMacroProblem, unusable} from "../../core/tikz/TikzError.js";
+import {error, illegalState, limited, notRight, reportMacroProblem, unusable} from "../../core/tikz/TikzError.js";
 import {TikzConstants} from "../../util/tikz/TikzConstants.js";
-import type {FontShape, FontState} from "../../util/tikz/TikzConstants.js";
+import type {FontShape} from "../../util/tikz/TikzConstants.js";
 import {Colors} from "../../util/tikz/Colors.js";
 import {TikzUtil, UserText} from "../../util/tikz/TikzUtil.js";
 import {length2em} from "@mathjax/src/js/util/lengths.js";
@@ -40,17 +41,19 @@ import type {TokenMap} from "@mathjax/src/js/input/tex/TokenMap.js";
 import type {ParseResult} from "@mathjax/src/js/input/tex/Types.js";
 import {TexConstant} from "@mathjax/src/js/input/tex/TexConstants.js";
 import type {TextParser} from "@mathjax/src/js/input/tex/textmacros/TextParser.js";
-import {definitionRules} from "../../input/tikz/TikzParser.js";
-import type {Parser} from "../../fp/Parsers.js";
+import {select, simpleNames} from "./Fonts.js";
+import type {Selection} from "./Fonts.js";
+import {definitionRules, fontArity, selectionCommands} from "../../input/tikz/TikzParser.js";
+import type {Parser, SourceOrigin} from "../../fp/Parsers.js";
 import {Work} from "../../fp/Work.js";
 import {lexTeX, readSource, scan, tokensEnd} from "../../input/tikz/TexInput.js";
 import type {AST, TextTikzCommand} from "../../input/tikz/TikzNodes.js";
-import {TikzMmlNode} from "./TikzMmlNodes.js";
 import {isTextParser, TextMathReader, textReaderClass, useTextReaderHooks} from "./MathJaxClasses.js";
 import type {MathReading} from "./MathJaxClasses.js";
 import {createLineMeasurer} from "./MeasureText.js";
 import {PageNames} from "./PageNames.js";
-import {withTextOptions} from "./TextOptions.js";
+import {applicableMacroMap} from "./MathJaxMacroMap.js";
+import {textMacrosRecord, withTextOptions} from "./TextOptions.js";
 import type {TextOptions} from "./TextOptions.js";
 import {Page} from "./Page.js";
 import type {PageState} from "./Page.js";
@@ -58,9 +61,17 @@ import {PlaceChain} from "./PlaceChain.js";
 import type {TextExtents} from "./NodeShapes.js";
 import type {EnvList} from "@mathjax/src/js/input/tex/StackItem.js";
 import {normalFont} from "./Env.js";
-import {openMeaningText} from "./MeaningText.js";
-import type {MeaningText} from "./MeaningText.js";
-import type {Env, Font, Meaning, MeaningContext} from "./Env.js";
+import {meaningLatex, meaningLength, openMeaningText} from "./MeaningText.js";
+import type {
+	CommandSite,
+	Env,
+	Font,
+	FontKeyValue,
+	Meaning,
+	MeaningContext,
+	MeaningLookup,
+	WrittenArguments
+} from "./Env.js";
 import type {ForegroundColor} from "../../util/tikz/Colors.js";
 import NodeUtil from "@mathjax/src/js/input/tex/NodeUtil.js";
 
@@ -98,33 +109,86 @@ function envText(env: EnvList, name: "mathvariant" | "mathcolor"): string | unde
 
 // the axes of the font that the declarations set in the text mode, by the env of the group where they set them (the
 // variant does not keep them, as tt has neither bold nor italic; TextCommands.textFont reads them over PlaceChain)
-const declaredFonts = new WeakMap<EnvList, FontShape>();
+const declaredFonts = new WeakMap<EnvList, Selection>();
 
-/** The state of the text mode at the end of a text: its font, its size (of the text mode) and its color. */
-export interface TextState extends FontState {
+/** The state of the text mode at the end of a text: the axes of its font and its color. */
+export interface TextState {
+	font: FontShape;
 	color: string | undefined;
 }
 
 /**
- * NodeTextReading of the specification (section 19): a text of a node being read. The part being read (the code
- * before its text, its text and the code after it: TextBox gives them apart, and none has anything of TikZJax), with
- * the state where the reading of its text starts, and the part that a \nodepart in it starts after it; how its places
- * are evaluated; and its readers (each a reader of the text mode on a code, a line, the scope of a color or the text of
- * a box), each with its start, from which it gets its state. Every parser of the text finds it by its parse options
- * (readingOf).
+ * TextReading of the specification (section 19): a text being read by TikZJax, the text of a node or the group of a
+ * print (ReadGroup). How its places are evaluated (TextEvaluation); the names that MathJax defines in it (MathjaxNames);
+ * its readers (each a reader of the text mode or of a math on a code, a line, the scope of a color or a text), each with
+ * its start, from which it gets its state; and whether a meaning put a text made of a value in it. Every parser of the
+ * text finds it by its parse options (readingOf). A group of a print has no parts, no lines and no codes around its text:
+ * those of a text of a node are NodeTextReading's.
  */
-export class NodeTextReading {
+export class TextReading {
 	/** The starts of the readers of the text, by the number that the env of each reader has (READER). */
 	readonly readers: ReaderStart[] = [];
 	/**
 	 * The reader at the end of the input of the code before the text of the part, which reads the rest of the part at
 	 * the end of its input (its text, if no command took it, and the code after it): that of the code before the text,
-	 * or that of the scope of a \color that reaches its end (ColorCommand).
+	 * or that of the scope of a \color that reaches its end (ColorCommand); none in a group of a print.
 	 */
 	rest: ReaderStart | undefined = undefined;
+	activeInput?: NativeInput;
+	/**
+	 * Whether a built-in meaning put the text of a value in the text (PictureMacros): then the elements of the text have
+	 * no data-latex (section 39, policy-data-latex; FinishText).
+	 */
+	made = false;
+
+	/**
+	 * @param start the font where the text starts, for a place without a font of its own
+	 * @param mathjax the names of the picture, noted where the text starts and where it defines them (MathjaxNames)
+	 * @param origin the outside of the text (Γ.place.origin): the page, or a picture, whose policy of the colors the
+	 *   color commands of the text follow (ColorCommand)
+	 */
+	constructor(
+		private readonly start: Font,
+		readonly evaluation: TextEvaluation,
+		readonly mathjax: MathjaxNames,
+		readonly origin: "page" | "picture"
+	) {}
+
+	/** The font of the text where it starts, for a place without a font of its own. */
+	get font(): Font {
+		return this.start;
+	}
+
+	/** The form of the lines of the text, undefined for a text without lines (a group of a print). */
+	get form(): LineForm | undefined {
+		return undefined;
+	}
+
+	/** The value of font or node font being read, which the errors name; undefined for none. */
+	get diagnostic(): FontKeyValue | undefined {
+		return undefined;
+	}
+
+	/** The top level of the line of the text being read; undefined for a text without lines. */
+	get line(): TextLine | undefined {
+		return undefined;
+	}
+
+	/** The text of a node that this reading is, with its parts; undefined for a group of a print. */
+	get node(): NodeTextReading | undefined {
+		return undefined;
+	}
+}
+
+/**
+ * NodeTextReading of the specification (section 19): a text of a node being read, a TextReading with its parts. The
+ * part being read (the code before its text, its text and the code after it: TextBox gives them apart, and none has
+ * anything of TikZJax), with the state where the reading of its text starts, the part that a \nodepart in it starts
+ * after it, and the line of the text being read.
+ */
+export class NodeTextReading extends TextReading {
 	/** The part being read. */
 	part: ReadingPart;
-	activeInput?: NativeInput;
 	/** The part that a \nodepart of the part being read starts after it (TextCommands.nodePart), undefined for none. */
 	next: PartBreak | undefined = undefined;
 	// the top level of the line of the text being read (of the text with text width: its paragraph) (withLine)
@@ -137,27 +201,37 @@ export class NodeTextReading {
 	constructor(
 		first: NodeTextPart,
 		body: AST.SourceSpan,
-		readonly evaluation: TextEvaluation,
-		readonly mathjax: MathjaxNames
+		override readonly evaluation: NodeTextEvaluation,
+		mathjax: MathjaxNames
 	) {
-		this.part = {input: first, body: body, start: undefined};
+		super(first.start, evaluation, mathjax, "picture");
+		this.part = {input: first, body: body};
 	}
 
 	/** The form of the lines of the part being read. */
-	get form(): LineForm {
+	override get form(): LineForm {
 		return this.part.input.form;
 	}
 
-	/** The font of the text of the part being read. */
-	get font(): Font {
-		return this.part.input.font;
+	/** The font of the node of the part being read (with its node font), for a place without a font of its own. */
+	override get font(): Font {
+		return this.part.input.start;
+	}
+
+	/** This text of a node. */
+	override get node(): NodeTextReading {
+		return this;
+	}
+
+	override get diagnostic(): FontKeyValue | undefined {
+		return this.part.diagnostic;
 	}
 
 	/**
 	 * The top level of the line of the text being read (BodyArgument: of the paragraph, with text width); undefined
 	 * before and after the text of the part.
 	 */
-	get line(): TextLine | undefined {
+	override get line(): TextLine | undefined {
 		return this.current;
 	}
 
@@ -187,16 +261,22 @@ export class NodeTextReading {
 			return false;
 		}
 		this.next = undefined;
-		this.part = {input: this.evaluation.part(next.name, next.options), body: next.body, start: undefined};
+		this.part = {input: this.evaluation.part(next.name, next.options), body: next.body};
 		return true;
 	}
 }
 
-/** A part of a text of a node being read (NodeTextReading): what TextBox gives of it, its text, and the state where its text starts. */
+/** A part of a text of a node being read (NodeTextReading): what TextBox gives of it, and how far it is read. */
 interface ReadingPart {
 	readonly input: NodeTextPart;
-	readonly body: AST.SourceSpan;
-	start: PartStart | undefined;
+	/** Its text, undefined once a reader reads it (BodyArgument). */
+	body: AST.SourceSpan | undefined;
+	/** The code before its text that is being read, undefined after the last one (AdvanceBefore). */
+	step?: BeforeText;
+	/** The value of font or node font that is being read, which the errors name. */
+	diagnostic?: FontKeyValue;
+	/** The font selected at the end of the code of font, which the distances of the lines have (TextBox). */
+	spacing?: Font;
 }
 
 /** What a \nodepart[o]{n} leaves (TextCommands.nodePart): the name n and the options o of the next part, and its text (the rest of the text). */
@@ -206,10 +286,14 @@ interface PartBreak {
 	readonly body: AST.SourceSpan;
 }
 
-/** The state where a reader of a text of a node starts: the env, the axes of the font (else those of the env), the state of TikZ. */
-interface PartStart {
+/**
+ * ReaderState (section 19): the state where a reader of a text starts (of a node, or of the group of a print, where it
+ * is that of the reader of the command of the print, with the state of the evaluation then): the env, the state of the
+ * font (else that of the env), the state of TikZ.
+ */
+interface ReaderState {
 	readonly env: EnvList;
-	readonly font: FontShape | undefined;
+	readonly font: Selection | undefined;
 	readonly state: Env | undefined;
 }
 
@@ -222,7 +306,7 @@ interface PartStart {
  * end of that math.
  */
 interface ReaderStart {
-	readonly start: PartStart;
+	readonly start: ReaderState;
 	readonly line: TextLine | undefined;
 	readonly rest: boolean;
 	reader: TexParser | undefined;
@@ -244,57 +328,109 @@ interface TextLine {
 	next: AST.SourceSpan | undefined;
 }
 
-// the field of the env of a reader of a text of a node that holds the number of its start (NodeTextReading.readers)
+// the field of the env of a reader of a text that holds the number of its start (TextReading.readers)
 const READER = "tikzjaxReader";
 
-// the text of a node being read, by the parse options that read it (its TextOptions and their text mode): every parser
-// of the text, at any depth, has one of them as its configuration (Typeset sets it for the time of the text)
-const readings = new WeakMap<ParseOptions, NodeTextReading>();
+// the text being read, by the parse options that read it (its TextOptions, their text mode and the inner text mode
+// of internalMath): every parser of the text, at any depth, has one of them as its configuration (Typeset and
+// ReadGroup set it for the time of the text: WithReading)
+const readings = new WeakMap<ParseOptions, TextReading>();
 
-/** The text of a node that the parser reads, undefined outside one (the math of the page). */
-export function readingOf(parser: {readonly configuration: ParseOptions}): NodeTextReading | undefined {
+/** A parser, or what reads as one, by its parse options (a TexParser, a TextParser, or the options alone). */
+type ConfiguredParser = {readonly configuration: ParseOptions};
+
+/** The text that the parser reads, undefined outside one (the math of the page). */
+export function readingOf(parser: ConfiguredParser): TextReading | undefined {
 	return readings.get(parser.configuration);
 }
 
-/** The start of the reader p of a text of a node (readText), undefined for another parser (one that MathJax made in it). */
-function readerStartOf(parser: TexParser, reading: NodeTextReading): ReaderStart | undefined {
+/** The text of a node that the parser reads, undefined outside one (the math of the page, the group of a print). */
+function nodeReadingOf(parser: ConfiguredParser): NodeTextReading | undefined {
+	return readingOf(parser)?.node;
+}
+
+/**
+ * f, with the reading registered for the parse options of the text: the options of its maths, those of its text mode,
+ * and those of the inner text mode of internalMath (TextOptions), taken away after f, also when f stops with an error.
+ */
+function withReading<T>(reading: TextReading, options: readonly ParseOptions[], f: () => T): T {
+	options.forEach((o) => readings.set(o, reading));
+	try {
+		return f();
+	} finally {
+		options.forEach((o) => readings.delete(o));
+	}
+}
+
+/** The start of the reader p of a text (readText), undefined for another parser (one that MathJax made in it). */
+function readerStartOf(parser: TexParser, reading: TextReading): ReaderStart | undefined {
 	var n = envNumber(parser.stack.env, READER);
 	var start = n === undefined ? undefined : reading.readers[n];
 	return start?.reader === parser ? start : undefined;
 }
 
+/** A declaration of the font in a text: one that the user wrote, with its arguments, or one without an argument, made here. */
+export type DeclarationSource = {readonly kind: "written"; readonly span: AST.SourceSpan} | AST.SimpleFontDeclaration;
+
 /**
- * The evaluation of the places of a text of a node, which MathJax reads on the state of the text (TextBox of the
- * specification): the state at its start, the part that a \nodepart[o]{n} starts (its state and codes: PartState and
- * PartCodes of section 28), and the procedures of the picture on the state of a place, which the
- * parser of MathJax keeps in its env, local to the groups of the text (Page.at, Page.setAt): a TikZ command of the text
- * (a picture, \tikzset …) with the font of its place, the value of a color argument of a color command (TextColor),
- * the meaning of a name in the
- * state of a place (ResolveMeaning, for TextMeaning), the steps of PictureMacros (RegisterText, MacroArguments, and
- * the text that a meaning gives, run in the drawing context of the picture on the state of a place, as the color and
- * the definitions of a text are, with the names looked up by meaning, TextMeaning: Γ.meaning), the text of the date
- * of the day of a calendar of
- * a place for a form of \% (section 36), and a definition (\def, \edef, \let, \newcommand, \renewcommand: the
- * statement, evaluated as in the picture, local to the text, the names looked up by meaning (TextMeaning); undefined
- * for a \let of a name without a meaning of the picture, which is MathJax's: MathJax reads it).
+ * TextEvaluation of the specification (section 19): the evaluation of the places of a text (of a node, or the group of
+ * a print), which MathJax reads on the state of the text, in the context where the text is read: the state at its
+ * start, and the procedures of the picture or of the page on the state of a place, which the parser of MathJax keeps
+ * in its env, local to the groups of the text (Page.at, Page.setAt): a TikZ command of the text (a picture, \tikzset …)
+ * with the font of its place, the value of a color argument of a color command (TextColor), the meaning of a name in
+ * the state of a place (ResolveMeaning, for TextMeaning), the steps of PictureMacros (MacroArguments, and the text that
+ * a meaning gives, run in the drawing context on the state of a place, as the color and the definitions of a text are,
+ * with the names looked up by TextMeaning: Γ.lookup), and a definition (\def, \edef, \let, \newcommand, \renewcommand:
+ * the statement, evaluated as in the picture, local to the text, the names looked up by TextMeaning; undefined for a
+ * \let of a name without a meaning of the picture, which is MathJax's: MathJax reads it), and the state of the font
+ * after a declaration of the text (ReadFontDecl, the names looked up by TextMeaning too).
  */
 export interface TextEvaluation {
 	readonly start: Env;
-	part(name: string, options: AST.SourceSpan | undefined): NodeTextPart;
-	command(command: TextTikzCommand, node: TikzMmlNode, state: Env, font: Font): Env;
+	fontDeclaration(
+		state: Env,
+		lookup: MeaningLookup,
+		font: Selection,
+		source: DeclarationSource,
+		input: FontKeyValue | undefined
+	): Selection;
+	command(command: TextTikzCommand, site: CommandSite, state: Env, font: Font, lookup: MeaningLookup): Env;
 	color(P: string, m: UserText | undefined, c: UserText, state: Env): ForegroundColor;
-	keyColor(state: Env): ForegroundColor | undefined;
 	meaning(state: Env, n: string): Meaning | undefined;
-	registerText(state: Env, g: Meaning): string;
-	macroArguments(n: string, m: Meaning, t: UserText): {args: UserText[]; rest: UserText; omitted: boolean};
-	inContext<T>(state: Env, meaning: (n: string) => Meaning | undefined, run: (context: MeaningContext) => T): T;
-	dateText(state: Env, form: string): string | undefined;
-	define(state: Env, stmt: AST.Def | AST.Let, meaning: (n: string) => Meaning | undefined): Env | undefined;
+	macroArguments(n: string, m: Meaning, a: WrittenArguments): {args: UserText[]; rest: UserText; omitted: boolean};
+	inContext<T>(state: Env, lookup: MeaningLookup, run: (context: MeaningContext) => T): T;
+	define(state: Env, stmt: AST.Def | AST.Let, lookup: MeaningLookup): Env | undefined;
 }
 
-/** The end of a line of a text (a property of the line break that TextCommands.lineBreak puts): the d of its \\[d]. */
+/**
+ * The evaluation of the places of a text of a node (TextBox of the specification): that of a text, with the part that
+ * a \nodepart[o]{n} starts (its state and codes: PartState and PartCodes of section 28) and the color of the key text
+ * in a state of the text (KeyColor).
+ */
+export interface NodeTextEvaluation extends TextEvaluation {
+	part(name: string, options: AST.SourceSpan | undefined): NodeTextPart;
+	keyColor(state: Env): ForegroundColor | undefined;
+}
+
+/**
+ * A meaning that PictureMacros puts, with how it reads its arguments (MacroArguments) and the context where its text is
+ * made: given for an indexed variable of \tikzmath of the page (PageVariable: its meaning attached to the name, in the
+ * page state of the place), and made from the reading of a text of a node for a name of the text (TextMeaning, in the
+ * state of the text).
+ */
+export interface MeaningCall {
+	readonly meaning: Meaning;
+	macroArguments(n: string, m: Meaning, a: WrittenArguments): {args: UserText[]; rest: UserText; omitted: boolean};
+	inContext<T>(run: (context: MeaningContext) => T): T;
+}
+
+/**
+ * The end of a line of a text (a property of the line break that TextCommands.lineBreak puts): the d of its \\[d], and
+ * the font where d is read: that selected at the \\ of a paragraph, undefined for that of the distances of the lines.
+ */
 interface LineEnd {
 	extra: UserText | undefined;
+	lengthFont: Font | undefined;
 }
 
 // the nodes of the MathML of a text that TikZJax makes: the line breaks of the user (\\, with their ends), and the
@@ -327,47 +463,26 @@ export interface TypesetText extends TextExtents {
 }
 
 /**
- * A typeset line of a text: whether it is a display, and the \\[d] that ends it: d, and the size of the text mode
- * there (the em of d); or the code before or after the text of its part, out of its lines (code: Lines).
+ * A typeset line of a text: whether it is a display, and the \\[d] that ends it, if any; or the code before or after
+ * the text of its part, out of its lines (code: Lines).
  */
 export interface TypesetLine extends TypesetText {
 	display: boolean;
-	extra: UserText | undefined;
-	size: number | undefined;
+	end: LineEnd | undefined;
 	code: PartCode | undefined;
 }
 
 /**
- * A typeset text of a node (Typeset): its parts, each with its lines and its text as written from its start (to the end
- * of the whole text: the \nodepart that ends it and the parts after it are in it), and the data-latex of the whole text.
+ * A typeset text of a node (Typeset): its parts, each with its lines and the font of their distances, and the data-latex
+ * of the whole text.
  */
 export interface TypesetLines {
-	parts: {part: NodeTextPart; body: string; lines: TypesetLine[]}[];
+	parts: {part: NodeTextPart; spacing: Font; lines: TypesetLine[]}[];
 	latex: string | undefined;
 }
 
-// the declarations of the fonts and the axes of the font of LaTeX that they set (section 19): those of LaTeX set one
-// axis, and the commands \bf, \it, \rm, \sf, \tt (of LaTeX 2.09, which MathJax has) set all of them
-const fontDeclarationTable: Record<string, Partial<FontShape>> = {
-	bfseries: {series: "bf"},
-	mdseries: {series: "md"},
-	itshape: {shape: "it"},
-	slshape: {shape: "sl"},
-	scshape: {shape: "sc"},
-	upshape: {shape: "up"},
-	rmfamily: {family: "rm"},
-	sffamily: {family: "sf"},
-	ttfamily: {family: "tt"},
-	normalfont: normalFont,
-	rm: normalFont,
-	bf: {...normalFont, series: "bf"},
-	it: {...normalFont, shape: "it"},
-	sf: {...normalFont, family: "sf"},
-	tt: {...normalFont, family: "tt"}
-};
-
-/** The declarations of the fonts (TikzConfiguration registers those that the text mode of MathJax does not have). */
-export const fontDeclarations = Object.keys(fontDeclarationTable);
+/** The declarations of the fonts and the sizes, which TikzConfiguration registers in the text mode of the nodes. */
+export const fontDeclarations = [...simpleNames, ...selectionCommands, ...TikzConstants.sizeNames];
 
 // the text commands of the fonts of LaTeX and their declarations (\textbf{…} is {\bfseries …}: latex.ltx,
 // \DeclareTextFontCommand); \emph changes the shape (up and it)
@@ -466,6 +581,28 @@ function textModePackages(options: ParseOptions): readonly unknown[] {
 	return Array.isArray(packages) ? packages : [];
 }
 
+/**
+ * RequirePackages(o) (section 19): a text that TikZJax reads (the text of a node, or the text of a print) is read with
+ * the packages that TikZJax uses, and the text mode of textmacros with tikz-text, which a page that gives the packages
+ * of the text mode as a list without [+] leaves out: a MathJax set up without one of them cannot read it. Typeset and
+ * ReadGroup check it with the parse options o of the text, before the text mode is read; the error names no node, as
+ * the text of a print is none.
+ */
+/** @spec RequirePackages */
+function requirePackages(options: ParseOptions): void {
+	const missing =
+		usedPackages.find((name) => !options.packageData.has(name)) ??
+		(textModePackages(options).includes(TIKZ_TEXT_PACKAGE) ? undefined : TIKZ_TEXT_PACKAGE);
+	if (missing !== undefined) {
+		throw error(
+			"the text needs the package " +
+				missing +
+				" of MathJax" +
+				(missing === TIKZ_TEXT_PACKAGE ? "; use {'[+]': [...]}" : "")
+		);
+	}
+}
+
 /** A command of the table of the TeX input of MathJax of the name table, by its name (commandIn). */
 function mapCommand(table: string, name: string): Macro | undefined {
 	return commandIn(MapHandler.getMap(table), name);
@@ -493,21 +630,45 @@ function fontOfVariant(variant: string | undefined): FontShape {
 			}) ?? normalFont);
 }
 
-/** The font with a declaration applied (\bfseries …), or undefined for a command that is not a declaration. */
-function declare(f: FontShape, name: string): FontShape | undefined {
-	var d = TikzUtil.lookup(fontDeclarationTable, name);
-	return d === undefined ? undefined : {...f, ...d};
+/**
+ * TextSizePt(n): the size (pt) that the letters of a text have after the size command \n, as the text mode of MathJax has
+ * it (\huge is 1.73em there, and 1.728em in a picture: PictureSize), or undefined for another command.
+ */
+/** @spec TextSizePt */
+function textSize(name: string): number | undefined {
+	if (!TikzConstants.sizeNames.includes(name)) {
+		return undefined;
+	}
+	const factor = Number(mapCommand("text-macros", name)?.args[0]);
+	return Number.isFinite(factor) && factor > 0 ? TikzConstants.inPt(factor) : undefined;
 }
 
-/**
- * The name of a size of the text mode (env.mathsize, table "text-macros") or of the math mode (env.size, table
- * "macros"): the command of the table of that mode that sets it (the sizes of the text mode are not all those of the
- * math mode: huge is 1.73 there and 1.728 in the math mode).
- */
-function sizeName(table: "text-macros" | "macros", factor: number): string | undefined {
-	return Object.keys(TikzConstants.fontSizes).find(function (name) {
-		return mapCommand(table, name)?.args[0] === factor;
-	});
+/** CurrentSelection(p): the state of the font at the place of the parser p of a text (PlaceChain). */
+/** @spec CurrentSelection */
+function currentSelection(parser: TexParser): Selection {
+	return PlaceChain.first(parser, (e) => declaredFonts.get(e)) ?? select(readingOf(parser)!.font);
+}
+
+/** FontEnv(f, g): the env of MathJax that gives the letters the font f in a place of the font g. */
+/** @spec FontEnv */
+function fontEnv(font: Font, before: Font): EnvList {
+	return font.size === before.size
+		? {mathvariant: variantOf(font)}
+		: {mathvariant: variantOf(font), mathsize: TikzConstants.inEm(font.size)};
+}
+
+/** TextDeclaration(p, d): the state of the font after the declaration d at the place of the parser p of a text. */
+/** @spec TextDeclaration */
+function textDeclaration(parser: TexParser, source: DeclarationSource): Selection {
+	/** @branch TextDeclaration[run] */
+	const reading = readingOf(parser)!;
+	return reading.evaluation.fontDeclaration(
+		Page.at(parser),
+		textLookup(reading),
+		currentSelection(parser),
+		source,
+		reading.diagnostic
+	);
 }
 
 /** The packages of MathJax with which the texts of the nodes are read (section 39, policy-textmacros). */
@@ -519,27 +680,38 @@ export const usedPackages = ["textmacros", "color"];
 export const TIKZ_TEXT_PACKAGE = "tikz-text";
 // the data-latex of the whole text of a node: \text{…} of the text as written (section 39, policy-data-latex)
 const textCommand = "\\text{";
-// the CSS value of the current color (currentColor): the color of the text where it is drawn, which the texts of the
-// nodes are read with (env color, which \rule takes too), and which MathJax gives the color commands (Foreground)
-const CURRENT = Colors.css(Colors.current, "table").value;
+// the CSS value of the reference color of the text (ColorCSS of Colors.base, currentColor): the color of the text
+// where it is drawn, which the texts of the nodes are read with (env color, which \rule takes too), and which MathJax
+// gives the color commands (Foreground)
+const CURRENT = Colors.css(Colors.base, "table").value;
 
 /**
  * A part of a text of a node as TextBox gives it Typeset (PartState and PartCodes of section 28): its name, the code
- * before its text (that of the node font of the node, then of font and execute at begin node), the code after it
- * (execute at end node), the font of the node before the declarations of font, from which the code before the text is
- * read (font={P\bfseries} leaves P in it), the font of its text (with them: the font of the TikZ commands in it), the
+ * before its text (that of the node font of the node, then of font and execute at begin node: BeforeText), the code
+ * after it (execute at end node), the font before node font, from which the code before the text is read
+ * (font={P\bfseries} leaves P in it), the font of the node (with node font: that of its lengths), the
  * form of its lines, and the state where it starts (the state of the text with every <name> node part and the options
  * of the part). Each code is what the user wrote: TikZJax puts nothing of its own in them. The color of the key text is
  * read in the state of the part (TextEvaluation.keyColor), where the part and where its text start.
  */
 export interface NodeTextPart {
 	readonly name: string;
-	readonly before: AST.SourceSpan;
+	readonly before: BeforeText;
 	readonly after: AST.SourceSpan;
+	readonly incoming: Font;
 	readonly start: Font;
-	readonly font: Font;
 	readonly form: LineForm;
 	readonly state: Env;
+}
+
+/**
+ * A code before the text of a part (PartCodes), each read by the same reader after the one before it: its key, undefined
+ * for the codes of execute at begin node, and the code after it.
+ */
+export interface BeforeText {
+	readonly key: FontKeyValue["key"] | undefined;
+	readonly span: AST.SourceSpan;
+	readonly next?: BeforeText;
 }
 
 /**
@@ -577,7 +749,7 @@ function startReader(reader: TexParser, math?: MathReading): void {
 useTextReaderHooks({
 	start: startReader,
 	end: function (reader: TexParser): boolean {
-		var reading = readingOf(reader);
+		var reading = nodeReadingOf(reader);
 		var start = reading === undefined ? undefined : readerStartOf(reader, reading);
 		// (a reader of a math that has read the end of its math stops there: MathEnd)
 		return reading !== undefined && start !== undefined && reading.rest === start && start.math?.left === undefined
@@ -588,6 +760,51 @@ useTextReaderHooks({
 		return bodyArgument(reader, env, undefined, Page.at(reader));
 	}
 });
+
+/**
+ * AdvanceBefore(p) (section 19): the reader p, at the end of a code before the text of the part, goes on into the next
+ * code, in its state there (one list of tokens for TikZ); whether there was one. The code of node font acts for the node
+ * before its text (\tikz@node@font … \selectfont of the box: tikz.code.tex 3857, pgfcorescopes.code.tex 741-757), so
+ * that what it requested is selected at its end (in the text mode: a math has no letters of the text), and the code of
+ * font gives the font of the distances of the lines (TextBox).
+ */
+/** @spec AdvanceBefore */
+function advanceBefore(reader: TexParser, part: ReadingPart): boolean {
+	/** @branch AdvanceBefore[run] */
+	const step = part.step;
+	if (step === undefined) {
+		/** @branch AdvanceBefore[if 読んでいるコード = ⊥] */
+		return false;
+	}
+	part.diagnostic = undefined;
+	if (step.key === "/tikz/node font" && isTextParser(reader)) {
+		/** @branch AdvanceBefore[if node font のコードの終わりで、p が文字モード] */
+		const font = currentSelection(reader);
+		if (font.selected !== font.requested) {
+			/** @branch AdvanceBefore[if 指定が選択と違う] */
+			TextCommands.fontDeclaration(reader, "\\selectfont");
+		}
+	}
+	if (step.key === "/tikz/font") {
+		/** @branch AdvanceBefore[if font のコードの終わり] */
+		part.spacing = currentSelection(reader).selected;
+	}
+	if (step.next === undefined) {
+		/** @branch AdvanceBefore[if 次のコード = ⊥] */
+		part.step = undefined;
+		return false;
+	}
+	startBefore(part, step.next);
+	readOn(reader, step.next.span);
+	return true;
+}
+
+/** StartBefore(c): the code c before the text of the part is being read; the errors name its key and its value. */
+/** @spec StartBefore */
+function startBefore(part: ReadingPart, step: BeforeText): void {
+	part.step = step;
+	part.diagnostic = step.key && {key: step.key, span: step.span};
+}
 
 /**
  * ReadPartRest(p) (section 19): the reader p at the end of the input of the code before the text of the part being read (the
@@ -602,10 +819,16 @@ useTextReaderHooks({
  */
 /** @spec ReadPartRest */
 function readPartRest(reader: TexParser, reading: NodeTextReading): boolean {
+	/** @branch ReadPartRest[run] */
 	// (the readers of the rest are in the places of this one: PlaceChain)
 	PlaceChain.visit(reader);
+	if (advanceBefore(reader, reading.part)) {
+		/** @branch ReadPartRest[if AdvanceBefore(p)] */
+		return true;
+	}
 	var text = bodyArgument(reader, {}, undefined, Page.at(reader));
 	if (text !== undefined) {
+		/** @branch ReadPartRest[if n ≠ ⊥] */
 		reader.Push(text);
 	}
 	reading.rest = undefined;
@@ -645,8 +868,8 @@ function group(parser: TexParser, node: MmlNode): MmlNode {
  * a math: BodyArgument). The node that it makes.
  */
 function readText(
-	parser: {readonly configuration: ParseOptions},
-	start: PartStart,
+	parser: ConfiguredParser,
+	start: ReaderState,
 	text: AST.SourceSpan,
 	line: TextLine | undefined,
 	rest: boolean,
@@ -680,19 +903,20 @@ function readText(
 function readPart(options: ParseOptions, part: NodeTextPart): MmlNode {
 	/** @branch ReadPart[run] */
 	var parser = {configuration: options};
-	var reading = readingOf(parser)!;
-	var shape: FontShape = {family: part.start.family, series: part.start.series, shape: part.start.shape};
-	var plain =
-		shape.family === normalFont.family && shape.series === normalFont.series && shape.shape === normalFont.shape;
+	var reading = nodeReadingOf(parser)!;
+	const first = part.incoming;
+	startBefore(reading.part, part.before);
+	const plain =
+		first.family === normalFont.family && first.series === normalFont.series && first.shape === normalFont.shape;
 	var c = reading.evaluation.keyColor(part.state);
 	var state = part.state.duplicate();
 	state.cur = c?.value ?? state.cur;
-	var start: PartStart = {
-		env: {...(plain ? {} : {mathvariant: variantOf(shape)}), color: CURRENT},
-		font: plain ? undefined : shape,
+	var start: ReaderState = {
+		env: {...(plain ? {} : {mathvariant: variantOf(first)}), color: CURRENT},
+		font: select(first),
 		state: state
 	};
-	return readText(parser, start, part.before, undefined, true);
+	return readText(parser, start, part.before.span, undefined, true);
 }
 
 /**
@@ -703,22 +927,23 @@ function readPart(options: ParseOptions, part: NodeTextPart): MmlNode {
  * \bgroup of the text there (tikz.code.tex 3892-3902). Its start state: the env of the place with env, the axes of the
  * font f (else those of the place), and the color of the key text (text=), the foreground of the text (Foreground: in
  * its scope the text has the current color). The state of TikZ of the text: that of the place without the keys of the
- * text of the node (TextReset), whose current color is the color around (the color . of a color expression in it).
+ * text of the node (TextReset), whose current color is the reference color of the text, the color around it (the
+ * color . of a color expression in it).
  * Undefined where p has no text to give or is not at the end of its input: the command reads the end of the input
  * (MathJax's error, which names it), as a command that wants a value does.
  */
 /** @spec BodyArgument */
-function bodyArgument(parser: TexParser, env: EnvList, font: FontShape | undefined, place: Env): MmlNode | undefined {
+function bodyArgument(parser: TexParser, env: EnvList, font: Selection | undefined, place: Env): MmlNode | undefined {
 	/** @branch BodyArgument[run] */
-	var reading = readingOf(parser);
+	var reading = nodeReadingOf(parser);
 	var body = textLeft(parser);
 	if (reading === undefined || body === undefined) {
 		/** @branch BodyArgument[if p に残りの文字がないか、p が入力の終わりにない] */
 		return undefined;
 	}
 	// (the color of the key text where the text starts, after the code before it, which may define what it names:
-	// \tikz@textcolor in the \bgroup of the text, tikz.code.tex 3892-3902), whose color . is the color around the box of
-	// the text, mixed once (section 38, issue-text-color-mixed-once). A color with a part of that color, the color of the
+	// \tikz@textcolor in the \bgroup of the text, tikz.code.tex 3892-3902), whose color . is the reference color of the
+	// text, mixed once (section 38, issue-text-color-mixed-once). A color with a part of that color, the color of the
 	// box of the text (Typeset), is the color of the box, which colors the text already: its CSS value in the scope of the
 	// text would mix it again. The keys of the text are then reset, and the current color of TikZ is that color)
 	// The text has the color of its part already (ReadPart): the color of the key text is set again only where the code
@@ -737,12 +962,12 @@ function bodyArgument(parser: TexParser, env: EnvList, font: FontShape | undefin
 	state.textReset();
 	state.cur = key?.value ?? state.cur;
 	// (the state where the text starts, in the reading: each line starts from it)
-	var start: PartStart = {
+	var start: ReaderState = {
 		env: {...parser.stack.env, ...env, ...(c === undefined ? {} : {color: CURRENT, mathcolor: CURRENT})},
-		font: font ?? TextCommands.textFont(parser),
+		font: font ?? currentSelection(parser),
 		state: state
 	};
-	reading.part.start = start;
+	reading.part.body = undefined;
 	// (in a math that the code before the text opened, the text is read in that math, by one reader of a math; in the text
 	// mode, with text width, the text is one paragraph, one reader; without it, each line a reader of its own, from the
 	// state of the start of the text, after the line before it, which leaves the rest of its input at its \\: lineBreak; a
@@ -775,9 +1000,10 @@ function bodyArgument(parser: TexParser, env: EnvList, font: FontShape | undefin
 /**
  * Foreground(o, F, n) (section 19): the scope of the foreground color F (a color of the text: text=, \color,
  * \textcolor; ForegroundColor) whose node is n, made with the parse options o: its CSS color is the CSS value of F,
- * whose current color is the color around, and in it the texts and the maths are drawn in the current color (an mstyle
- * of mathcolor currentColor, as their readers have env color and mathcolor currentColor), as are the rules, the
- * backgrounds, the pictures (whose current color is the color around them) and the boxes (their contents are read in
+ * whose reference color is that of the text, the color around the scope (F.around), and in it the texts and the maths
+ * are drawn in the current color (an mstyle of mathcolor currentColor, as their readers have env color and mathcolor
+ * currentColor), as are the rules, the backgrounds, the pictures (whose reference color is the color of the text of
+ * the scope) and the boxes (their contents are read in
  * the scope). TikZ sets the color from its declaration to the end of its group, and all that is drawn there has it.
  */
 /** @spec Foreground */
@@ -788,29 +1014,36 @@ function foreground(options: ParseOptions, color: ForegroundColor, node: MmlNode
 
 /**
  * The text of a node that the reader p of the code before it has left where p is at the end of its input, which a
- * command there takes as its text argument (BodyArgument); undefined for none.
+ * command there takes as its text argument (BodyArgument); undefined for none. A command at the end of a code before
+ * the text that another code follows reads on in that one (AdvanceBefore).
  */
+/** @spec TextLeft */
 function textLeft(parser: TexParser): AST.SourceSpan | undefined {
-	var reading = readingOf(parser);
+	/** @branch TextLeft[run] */
+	var reading = nodeReadingOf(parser);
 	if (
 		reading === undefined ||
 		reading.rest === undefined ||
 		reading.rest !== readerStartOf(parser, reading) ||
-		reading.part.start !== undefined ||
+		reading.part.body === undefined ||
 		parser.GetNext() !== ""
 	) {
+		/** @branch TextLeft[if p が残りを読む読み手でないか、本文が読まれたか、p が入力の終わりにない] */
 		return undefined;
 	}
-	return reading.part.body;
+	return advanceBefore(parser, reading.part)
+		? /** @branch TextLeft[if AdvanceBefore(p)] */ undefined
+		: reading.part.body;
 }
 
 /**
  * The commands of TikZJax in the TeX input of MathJax (Typeset of the specification, 1.): \color and \textcolor
  * with the colors of TikZ in the texts of the nodes, the fonts, the lines and the \verb of the texts of the nodes. They
  * are in the tables of the configurations of TikZJax (the math, and the text mode: tikz-text), before those of MathJax,
- * so that they work in the macros too; where a command is not that of TikZJax (outside a text of a node), it gives
- * false, and the next table, that of MathJax, reads it (in the math of the page, \color and \textcolor are those of
- * MathJax: section 39, policy-page-colors).
+ * so that they work in the macros too; where a command is not that of TikZJax (outside a text reading: the text of a
+ * node or the group of a print; the lines and the parts belong to a text of a node only), it gives false, and the next
+ * table, that of MathJax, reads it (in the math of the page and in a print of the page, \color and \textcolor are those
+ * of MathJax: ColorCommand, section 39, policy-page-colors).
  */
 export const TextCommands = {
 	/**
@@ -819,15 +1052,51 @@ export const TextCommands = {
 	 * (SetFont of textmacros, the method of \rm); in the math of the page, the TeX input of MathJax reads it (it has
 	 * none: false leaves it to the next table).
 	 */
+	/** @spec FontDeclaration */
 	fontDeclaration: function (parser: TexParser, name: string): ParseResult {
+		/** @branch FontDeclaration[run] */
 		var setFont = mapCommand("text-macros", "rm");
 		if (readingOf(parser) === undefined || setFont === undefined) {
 			return false;
 		}
-		var env = parser.stack.env;
-		var f = declare(TextCommands.textFont(parser), name.slice(1)) ?? normalFont;
-		var result = setFont.func(parser, name, variantOf(f));
+		const env = parser.stack.env;
+		const n = fontArity(name);
+		let source: DeclarationSource = {kind: "simple", name: name};
+		if (n > 0) {
+			/** @branch FontDeclaration[if n > 0] */
+			const from = commandStart(parser, name);
+			const input = readingOf(parser)!.diagnostic;
+			for (let i = 0; i < n; i++) {
+				if (input !== undefined && parser.GetNext() === "") {
+					/** @branch FontDeclaration[if I ≠ ⊥ で、引数が n 個ない] */
+					throw notRight(input.key, input.span.text);
+				}
+				parser.GetArgument(name);
+			}
+			source = {kind: "written", span: parserInput(parser).range(from, parser.i)};
+		}
+		if (name === "\\usefont" || name === "\\selectfont") {
+			/** @branch FontDeclaration[if c が \usefont か \selectfont] */
+			// (\ignorespaces at the end of \usefont, and the space after a control word)
+			parser.GetNext();
+		}
+		const before = currentSelection(parser);
+		const f = textDeclaration(parser, source);
 		declaredFonts.set(env, f);
+		if (f.selected === before.selected) {
+			/** @branch FontDeclaration[if 選択が変わらない] */
+			return undefined;
+		}
+		const result = setFont.func(parser, name, variantOf(f.selected));
+		const rendered = textSize(name.slice(1));
+		if (rendered !== undefined || f.selected.size !== before.selected.size) {
+			/** @branch FontDeclaration[if c が大きさの命令か、選択の大きさが変わる] */
+			const setSize = mapCommand("text-macros", "normalsize");
+			if (setSize === undefined) {
+				throw illegalState("no size command in the text mode of MathJax");
+			}
+			setSize.func(parser, name, TikzConstants.inEm(rendered ?? f.selected.size));
+		}
 		return result;
 	},
 
@@ -871,7 +1140,9 @@ export const TextCommands = {
 	 * before the text, the text with that declaration (BodyArgument); in the math of the page, the command of MathJax
 	 * (false: the next table reads it).
 	 */
+	/** @spec FontCommand */
 	fontCommand: function (parser: TexParser, name: string): ParseResult {
+		/** @branch FontCommand[run] */
 		if (readingOf(parser) === undefined) {
 			return false;
 		}
@@ -881,10 +1152,11 @@ export const TextCommands = {
 			var shape = TextCommands.textFont(parser).shape;
 			declaration = shape === "it" || shape === "sl" ? "upshape" : "itshape";
 		}
-		var f = declare(TextCommands.textFont(parser), declaration) ?? normalFont;
-		var text = bodyArgument(parser, {mathvariant: variantOf(f)}, f, Page.at(parser));
-		if (text !== undefined) {
-			parser.Push(text);
+		if (textLeft(parser) !== undefined) {
+			/** @branch FontCommand[if TextLeft(p) ≠ ⊥] */
+			const f = textDeclaration(parser, {kind: "simple", name: "\\" + declaration});
+			const env = fontEnv(f.selected, currentSelection(parser).selected);
+			parser.Push(bodyArgument(parser, env, f, Page.at(parser))!);
 			return;
 		}
 		// (the argument in a group with the declaration, put before the rest by MathJax's Macro, as textmacros defines
@@ -899,7 +1171,7 @@ export const TextCommands = {
 	 */
 	textFont: function (parser: TexParser): FontShape {
 		var variant = envText(parser.stack.env, "mathvariant");
-		var f = PlaceChain.first(parser, (e) => declaredFonts.get(e));
+		var f = PlaceChain.first(parser, (e) => declaredFonts.get(e))?.selected;
 		return f !== undefined && variantOf(f) === (variant ?? textVariant("rm")) ? f : fontOfVariant(variant);
 	},
 
@@ -926,6 +1198,7 @@ export const TextCommands = {
 	 * of the start of the line), and TikZ stops at a \\ in braces there. Elsewhere, the \\ of the text mode of MathJax
 	 * (false: the next table reads it).
 	 */
+	/** @spec LineBreak */
 	lineBreak: function (parser: TexParser, name: string): ParseResult {
 		var reading = readingOf(parser);
 		if (reading === undefined || !isTextParser(parser)) {
@@ -936,11 +1209,13 @@ export const TextCommands = {
 		parser.GetStar();
 		var d = parser.GetBrackets(name);
 		parser.GetNext();
-		var line = reading.form.paragraph ? undefined : reading.line;
+		var paragraph = reading.form?.paragraph === true;
+		var line = paragraph ? undefined : reading.line;
 		// (before the text of a node without text width, the code of execute at begin node runs before the
 		// alignment starts, \tikz@atbegin@node and \tikz@halign@check, tikz.code.tex 3883-3893: there a \\ is in a box
-		// of TeX, and breaks no line; the code after the text too, which runs after the alignment)
-		if (!reading.form.paragraph && line === undefined) {
+		// of TeX, and breaks no line; the code after the text too, which runs after the alignment; a text without lines,
+		// the group of a print, is neither a paragraph nor a line, and its \\ breaks no line either)
+		if (!paragraph && line === undefined) {
 			return;
 		}
 		// (a line without text width is read at its top level, outside braces: by the reader of the line, or by the reader
@@ -951,7 +1226,10 @@ export const TextCommands = {
 		}
 		var node = parser.create("node", "mspace", [], {linebreak: TexConstant.LineBreak.NEWLINE});
 		// (the d of \\[d], from the text that MathJax reads)
-		lineEnds.set(node, {extra: d === undefined ? undefined : UserText.of(d)});
+		lineEnds.set(node, {
+			extra: d === undefined ? undefined : UserText.of(d),
+			lengthFont: line === undefined ? currentSelection(parser).selected : undefined
+		});
 		parser.Push(node);
 		// (a line without text width is a group, which the \\ ends wherever MathJax reads it, also in the value of a
 		// macro (\def\br{\\}): the reader of the line, or of the scope at its top level, ends here, and the rest of its
@@ -986,7 +1264,13 @@ export const TextCommands = {
 		// of that name, \csname pgfnodepart\tikz@nodepart@name box\endcsname: tikz.code.tex 4289, 4301)
 		var part = parser.GetArgument(name);
 		var line = reading.line;
-		if (line === undefined || readerStartOf(parser, reading)?.line !== line || parser.envStack.length !== 0) {
+		const text = reading.node;
+		if (
+			text === undefined ||
+			line === undefined ||
+			readerStartOf(parser, reading)?.line !== line ||
+			parser.envStack.length !== 0
+		) {
 			throw error("\\nodepart in braces or outside the text, in the text of a node");
 		}
 		// (the spaces before it are taken out of the text before it by TikZJax's postFilter, as before a \\: TextNodes)
@@ -994,7 +1278,7 @@ export const TextCommands = {
 		var node = parser.create("node", "mrow", []);
 		partEnds.add(node);
 		parser.Push(node);
-		reading.next = {
+		text.next = {
 			name: part,
 			options: optionRange,
 			body: parserInput(parser).range(parser.i).trim()
@@ -1014,10 +1298,11 @@ export const TextCommands = {
 			return false;
 		}
 		var twice = dollars && parser.string.charAt(parser.i) === "$";
-		if (dollars && !(reading.form.paragraph && twice)) {
+		var paragraph = reading.form?.paragraph === true;
+		if (dollars && !(paragraph && twice)) {
 			return textMath(parser, "$");
 		}
-		if (!reading.form.paragraph) {
+		if (!paragraph) {
 			return false;
 		}
 		if (twice) {
@@ -1050,40 +1335,40 @@ export const TextCommands = {
 		return true;
 	},
 
-	/** The state of the text mode of a group (the env of textmacros): its font, its size and its color. */
+	/** The state of the text mode of a group (the env of textmacros): the axes of its font and its color. */
 	textState: function (parser: TexParser): TextState {
 		var env = parser.stack.env;
-		return {font: TextCommands.textFont(parser), size: envNumber(env, "mathsize"), color: envText(env, "mathcolor")};
+		return {font: TextCommands.textFont(parser), color: envText(env, "mathcolor")};
 	},
 
 	/**
-	 * The font of a state of the text mode (at the place of a TikZ command, or of a \\): its axes, and its size (of the
-	 * text mode, whose values are those of the tables of MathJax) or that of the font of the text.
-	 */
-	stateFont: function (state: FontState, font: Font): Font {
-		var size = (state.size === undefined ? undefined : sizeName("text-macros", state.size)) ?? font.size;
-		return {size: size, family: state.font.family, series: state.font.series, shape: state.font.shape};
-	},
-
-	/**
-	 * The name of the size that TeX gives the text at the place of the parser, as MathJax declares it (section 19,
-	 * TextCommand): the innermost size declared in the places that enclose it (PlaceChain), math and text alike, each by
-	 * the table of its mode: \large of the math mode (env.size, BaseMethods.SetSize), else of the text mode
-	 * (env.mathsize); the base size for none (the font of the text or of the page state). A script or a part of a
+	 * PlaceSize(p, b): the size (pt) that TeX gives a picture at the place of the parser (section 19, TextCommand): the
+	 * innermost size of the places that enclose it (PlaceChain), math and text alike: \large of the math mode (env.size,
+	 * BaseMethods.SetSize), the size requested by the declarations of the text of a node, or the size of a text of
+	 * MathJax (env.mathsize); the base size b for none (that of the text or of the page state). A script or a part of a
 	 * fraction does not change it: a picture is not scaled there, and 1em is the size around.
 	 */
-	placeSize: function (parser: TexParser, base: string): string {
-		return (
-			PlaceChain.first(parser, function (e) {
-				var size = envNumber(e, "size"),
-					mathsize = envNumber(e, "mathsize");
-				return size !== undefined
-					? sizeName("macros", size)
-					: mathsize !== undefined
-						? sizeName("text-macros", mathsize)
-						: undefined;
-			}) ?? base
-		);
+	/** @spec PlaceSize */
+	placeSize: function (parser: TexParser, base: number): number {
+		const size = PlaceChain.first(parser, (e) => {
+			const math = envNumber(e, "size");
+			if (math !== undefined) {
+				return TikzConstants.inPt(math);
+			}
+			const font = declaredFonts.get(e);
+			if (font !== undefined) {
+				return font.requested.size;
+			}
+			const text = envNumber(e, "mathsize");
+			return text === undefined ? undefined : TikzConstants.inPt(text);
+		});
+		return size ?? base;
+	},
+
+	/** RequestedFont(p): the font requested at the place of the parser p of the text of a node (PlaceChain), or undefined. */
+	/** @spec RequestedFont */
+	requested: function (parser: TexParser): Font | undefined {
+		return PlaceChain.first(parser, (e) => declaredFonts.get(e))?.requested;
 	},
 
 	/**
@@ -1158,6 +1443,11 @@ function textMath(parser: TextParser, close: "$" | "$$" | "\\)" | "\\]"): ParseR
 		throw error("Math mode is not properly terminated");
 	}
 	readOn(parser, end.left);
+	const font = currentSelection(parser);
+	if (font.requested.size !== font.selected.size) {
+		// (a math has the font requested where it starts: \everymath, \check@mathfonts of LaTeX)
+		mml = parser.create("node", "mstyle", [mml], {mathsize: TikzConstants.inEm(font.requested.size)});
+	}
 	var node = mml;
 	if (close === "$$" || close === "\\]") {
 		node = parser.create("node", "mstyle", [mml], {displaystyle: true, scriptlevel: 0});
@@ -1332,15 +1622,16 @@ function textLines(m: MmlNode, form: LineForm, copy: (node: MmlNode, children: M
 
 /** The typesetting of the texts of the nodes of one math item (the texts are the children of its tikz node). */
 /**
- * The table of MathJax that reads the macros of the picture in a text of a node (TODO.md ②), before the commands of
+ * The table of MathJax that reads the macros of the picture in a text reading (the text of a node or the group of a
+ * print: TODO.md ②), before the commands of
  * MathJax (a macro that \def makes is before a command of the same name, as in TeX). It is in the commands of the math
  * and of the text mode; it knows no command by name (contains: the tables of MathJax are as they are), and reads, where a
  * control sequence is:
  * - a definition (\def, \edef, \let), with the rule and the evaluation of the statement of the picture, into the table
  *   of the environment of the parser, local to its group as in TeX;
- * - a macro of the table (PictureMacros), whose value MathJax puts before the text after it and counts
- *   (ParseUtil.addArgs and checkMaxMacros, as for its own macros).
- * Outside a text of a node, and for another control sequence, the next table reads it.
+ * - a macro of the table (PictureMacros), whose value, its length counted in the total of the expansions (Charge),
+ *   MathJax puts before the text after it and counts (ParseUtil.addArgs and checkMaxMacros, as for its own macros).
+ * Outside a text reading, and for another control sequence, the next table reads it.
  */
 class PictureMacroMap extends CommandMap {
 	constructor() {
@@ -1393,7 +1684,8 @@ export function stepTo(parser: TexParser, end: number): void {
 }
 
 /**
- * ColorCommand(p, c) (section 19): the color command c in the text of a node, in the mode of the table that reads it
+ * ColorCommand(p, c) (section 19): the color command c in a text reading whose outside is a picture (the text of a
+ * node, or the group of a print in it or in the picture), in the mode of the table that reads it
  * (TextCommands.colorText): each color argument (after its optional [model]) is a color of TikZ, whose value TikZJax
  * decides in the state of the text at its place (TextColor); MathJax reads the command as written with each color
  * argument replaced by its value (a foreground color, of \color and \textcolor, by currentColor: the command is in the
@@ -1402,8 +1694,9 @@ export function stepTo(parser: TexParser, end: number): void {
  * made again with its text argument read in the scope (in the text mode) and without the data-latex of what TikZJax gave
  * MathJax; it has the data-latex of the code as written (writtenColors, which TextNodes gives it). Where the command
  * reaches the end of the input of the reader of the code before the text (a text argument there, or the scope of
- * \color), it takes the rest of the text (BodyArgument; the reader of the scope reads the rest). In the math of the
- * page, the commands of MathJax (policy-page-colors).
+ * \color), it takes the rest of the text (BodyArgument; the reader of the scope reads the rest). Outside the pictures,
+ * on the page and in a text whose outside is the page (the group of a print there: TextReading.origin), the commands
+ * of MathJax (policy-page-colors).
  */
 /** @spec ColorCommand */
 function colorCommand(parser: TexParser, name: string, mode: "text" | "math"): ParseResult {
@@ -1411,8 +1704,8 @@ function colorCommand(parser: TexParser, name: string, mode: "text" | "math"): P
 	var reading = readingOf(parser);
 	var start = commandStart(parser, name);
 	// (the command that TikZJax gives MathJax (MathjaxReads) is MathJax's)
-	if (reading === undefined || handedToMathjax(parser, start)) {
-		/** @branch ColorCommand[if c が MathjaxReads の渡した命令] */
+	if (reading === undefined || reading.origin === "page" || handedToMathjax(parser, start)) {
+		/** @branch ColorCommand[if R = ⊥ か、R の外がページか、c が MathjaxReads の渡した命令] */
 		return false;
 	}
 	var state = Page.at(parser);
@@ -1486,7 +1779,7 @@ function colorCommand(parser: TexParser, name: string, mode: "text" | "math"): P
 			? bodyArgument(parser, env, undefined, inner)!
 			: readText(
 					parser,
-					{env: env, font: text ? TextCommands.textFont(parser) : undefined, state: inner},
+					{env: env, font: text ? currentSelection(parser) : undefined, state: inner},
 					scopeText,
 					line,
 					scoped,
@@ -1528,7 +1821,7 @@ function mathjaxBox(
 		return text
 			? readText(
 					parser,
-					{env: env, font: TextCommands.textFont(parser), state: undefined},
+					{env: env, font: currentSelection(parser), state: undefined},
 					lexTeX(replaced).span(),
 					undefined,
 					false
@@ -1543,7 +1836,7 @@ function mathjaxBox(
 					? bodyArgument(parser, inner, undefined, Page.at(parser))!
 					: readText(
 							parser,
-							{env: inner, font: TextCommands.textFont(parser), state: undefined},
+							{env: inner, font: currentSelection(parser), state: undefined},
 							content ?? parserInput(parser).range(parser.i, parser.i),
 							undefined,
 							false
@@ -1572,11 +1865,7 @@ function bracketContents(r: AST.SourceSpan): AST.SourceSpan {
  * options and how to delegate its first command. The result of read.
  */
 /** @spec MathjaxReads */
-export function mathjaxReads<T>(
-	parser: {readonly configuration: ParseOptions},
-	read: () => T,
-	command: HandedCommand = () => false
-): T {
+export function mathjaxReads<T>(parser: ConfiguredParser, read: () => T, command: HandedCommand = () => false): T {
 	/** @branch MathjaxReads[run] */
 	// (the record of a call around this one, put back after this one: a text given to MathJax inside another)
 	var before = handed.get(parser.configuration);
@@ -1596,12 +1885,12 @@ export function mathjaxReads<T>(
  * Whether the command at the place at of the text of the parser is one that TikZJax gives MathJax (MathjaxReads): the
  * parser is the one that MathjaxReads gave the text (the depth of the stack of the parsers) and at is its start.
  */
-export function handedToMathjax(parser: {readonly configuration: ParseOptions}, at: number): boolean {
+export function handedToMathjax(parser: ConfiguredParser, at: number): boolean {
 	return at === 0 && handed.get(parser.configuration)?.depth === parser.configuration.parsers.length;
 }
 
 /** The first command of this reader normally falls through to MathJax. A page declaration observes its native end. */
-export function handedCommand(parser: {readonly configuration: ParseOptions}, at: number): HandedCommand | undefined {
+export function handedCommand(parser: ConfiguredParser, at: number): HandedCommand | undefined {
 	return handedToMathjax(parser, at) ? handed.get(parser.configuration)?.command : undefined;
 }
 
@@ -1651,106 +1940,143 @@ function colorScopeEnd(s: string, i: number, math: boolean): number {
 }
 
 /**
- * PictureMacros(parser, c) (section 19, for PictureMacroMap): the control sequence c in the code that the user wrote
- * in a text of a node, with the macros of the picture at the place of the parser:
- * - \% of a day of a calendar and a definition of the picture (pictureCommand), read here;
- * - \the before a name whose meaning (TextMeaning) is a number or a length: the text of its value (RegisterText);
- * - a name with a meaning (TextMeaning): the text that the meaning puts (its emit) with the arguments that it reads
- *   from the text after it (MacroArguments; a number and a length put their values, also without
- *   \the).
- * MathJax reads the text put again with the text after it (ParseUtil.addArgs) and counts it (checkMaxMacros), as for
- * its own macros, so the names in it are looked up where MathJax reads them. Another name is for the next table of
- * MathJax.
+ * PictureMacros(parser, c, page) (section 19, for PictureMacroMap, and for an indexed variable of \tikzmath of the
+ * page, PageVariable, which gives page: its meaning and the page state of the place, where its text is made): the
+ * control sequence c in the code that the user wrote in a text reading (the text of a node or the group of a print),
+ * with the macros of the picture at the place
+ * of the parser. A definition of the picture is read here (pictureCommand). Else the meaning (TextMeaning, or that of
+ * page) is that of
+ * - the name after \the, where it is a number or a length (it puts its value, also without \the);
+ * - \% with the two letters after it, where this name has one: a date in a day of a calendar (\%d-: section 20);
+ * - c,
+ * and the text that the meaning puts (its emit), with the arguments that it reads from the text after it
+ * (MacroArguments), goes before the rest of the input: every text that TikZJax puts here is that of a meaning, which
+ * has its source. MathJax reads the text put again with the text after it (ParseUtil.addArgs) and counts it
+ * (checkMaxMacros), as for its own macros, so the names in it are looked up where MathJax reads them. Another name is
+ * for the next table of MathJax. A text of a value put so (MeaningLatex) is noted in the reading of the text: its
+ * elements have no data-latex.
  */
 /** @spec PictureMacros */
-function pictureMacro(parser: TexParser, cs: string): ParseResult {
+export function pictureMacro(parser: TexParser, cs: string, page?: MeaningCall): ParseResult {
 	/** @branch PictureMacros[run] */
-	var reading = readingOf(parser);
-	if (reading === undefined) {
-		return undefined;
-	}
-	var e = reading.evaluation,
-		s = Page.at(parser),
+	const reading = readingOf(parser),
 		c = "\\" + cs;
-	// (a text that TikZJax decided, or the text of a meaning, which this procedure opens where it puts it)
-	var r: ReturnType<typeof pictureCommand> | {kind: "meaning"; value: MeaningText; rest: string} = pictureCommand(
-		parser,
-		e,
-		cs,
-		reading.mathjax
-	);
-	if (r !== undefined && r.kind === "definition") {
-		// (a definition of the picture is read here, in the state of its place; that of MathJax, which reads nothing
-		// here, is read by MathJax)
-		Page.setAt(parser, r.state);
-		stepTo(parser, r.end);
-		return true;
-	}
-	// (the input after the arguments that the macro reads, with the text of the node after it where the macro is at the
-	// end of the code before the text: the text taken is put with the value of the macro)
-	if (r === undefined) {
-		const t = parser.string.slice(parser.i);
-		var after = TikzUtil.afterName(c, t);
-		var g = TikzUtil.texToken(after, 0);
-		var register = c === "\\the" && g.kind === "cs" ? textMeaning(parser, g.text) : undefined;
+	// (the name n whose meaning is put, with how it is called, and the input t after it: the text of the code of the
+	// user that the parser reads, with the text of the node after it where the macro is at the end of the code before
+	// the text: the text taken is put with the value of the macro)
+	let n = c,
+		call: MeaningCall,
+		t = parser.string.slice(parser.i);
+	if (page !== undefined) {
+		/** @branch PictureMacros[if page ≠ ⊥] */
+		call = page;
+	} else {
+		if (reading === undefined) {
+			return undefined;
+		}
+		const e = reading.evaluation,
+			s = Page.at(parser);
+		const d = pictureCommand(parser, reading, cs);
+		if (d !== undefined) {
+			// (a definition of the picture is read here, in the state of its place; that of MathJax, which reads nothing
+			// here, is read by MathJax)
+			Page.setAt(parser, d.state);
+			stepTo(parser, d.end);
+			return true;
+		}
+		let m: Meaning;
+		const after = TikzUtil.afterName(c, t),
+			g = TikzUtil.texToken(after, 0);
+		const register = c === "\\the" && g.kind === "cs" ? textMeaning(reading, s, g.text) : undefined;
+		const date = c === "\\%" ? textMeaning(reading, s, c + t.substring(0, 2)) : undefined;
 		if (register !== undefined && register.type !== undefined) {
-			/** @branch PictureMacros[if c = \the で、後の名前 g の TextMeaning(parser, g) の型が数か長さ] */
+			/** @branch PictureMacros[if c = \the で、後の名前 g の TextMeaning(R, s, g) の型が数か長さ] */
 			// (\the\pgfmatrixcurrentrow: section 20)
-			r = {kind: "text", value: e.registerText(s, register), rest: TikzUtil.afterName(g.text, after.substring(g.end))};
+			n = g.text;
+			m = register;
+			t = after.substring(g.end);
+		} else if (date !== undefined) {
+			/** @branch PictureMacros[if c = \% で、後の 2 文字を付けた名前 g に TextMeaning(R, s, g) がある] */
+			// (the date of the day of a calendar; the name is not a control word: a space after it stays)
+			m = date;
+			t = t.substring(2);
 		} else {
-			/** @branch PictureMacros[else of if c = \the で、後の名前 g の TextMeaning(parser,…718646] */
-			var m = textMeaning(parser, c);
-			if (m === undefined) {
+			/** @branch PictureMacros[else of if c = \% で、後の 2 文字を付けた名前 g に TextMeaning(…f15732] */
+			const own = textMeaning(reading, s, c);
+			if (own === undefined) {
 				/** @branch PictureMacros[if m = ⊥] */
 				// (a name of the table of the names that TikZJax cannot use, or of those usable at fixed places only
 				// (\the, \noexpand), which MathJax does not know either, is that error in the text of a node too:
 				// ReportMacroProblem makes it, section 20; another name is for MathJax)
-				if (
-					(unusable(c) || limited(c)) &&
-					parser.configuration.handlers.get(HandlerType.MACRO).applicable(cs) === null
-				) {
+				if ((unusable(c) || limited(c)) && applicableMacroMap(parser.configuration, cs) === null) {
 					throw reportMacroProblem(c, "undefined");
 				}
 				return undefined;
 			}
-			// (the text that MathJax reads, from the input; a macro at the end of the code before the text that wants an
-			// argument there does not take the text: section 38, issue-macro-takes-node-text)
-			var a = e.macroArguments(c, m, UserText.of(t));
-			Work.expansions++;
-			const meaning = m;
-			r = {
-				kind: "meaning",
-				value: e.inContext(
-					s,
-					(n) => textMeaning(parser, n),
-					(context) => meaning.emit(context, a.args, a.omitted)
-				),
-				rest: a.rest
-			};
+			m = own;
 		}
+		call = {
+			meaning: m,
+			macroArguments: (x, u, input) => e.macroArguments(x, u, input),
+			inContext: (run) => e.inContext(s, textLookup(reading), run)
+		};
+	}
+	// (a macro at the end of the code before the text that wants an argument there does not take the text: section 38,
+	// issue-macro-takes-node-text)
+	const meaning = call.meaning;
+	const a = call.macroArguments(n, meaning, {kind: "written", text: UserText.of(t)});
+	Work.expansions++;
+	// (the text put is counted in the total size of the expansions of the evaluation: Charge of section 20)
+	const value = call.inContext((context) => {
+		const v = meaning.emit(context, a.args, a.omitted);
+		context.evaluation.charge(meaningLength(v));
+		return v;
+	});
+	if (reading !== undefined && meaningLatex(value) === "none") {
+		/** @branch PictureMacros[if R ≠ ⊥ and MeaningLatex(v) = なし] */
+		reading.made = true;
 	}
 	// (past the arguments that TikZJax read, the text put before the rest, and counted, by MathJax's own Macro)
-	stepTo(parser, parser.string.length - r.rest.length);
-	BaseMethods.Macro(parser, c, r.kind === "meaning" ? openMeaningText(r.value) : r.value, 0);
+	const before = parser.string.slice(0, parser.i - c.length);
+	stepTo(parser, parser.string.length - a.rest.length);
+	const part = nodeReadingOf(parser)?.part;
+	const input = part?.diagnostic;
+	// (the whole value of font or node font is this call: the errors show the value that it means, as those of another key)
+	const whole =
+		input !== undefined &&
+		input.span === part?.step?.span &&
+		parser.string === input.span.text &&
+		TikzUtil.trim(before) === "" &&
+		TikzUtil.trim(a.rest) === "";
+	BaseMethods.Macro(parser, c, openMeaningText(value), 0);
+	if (whole) {
+		/** @branch PictureMacros[if I ≠ ⊥ and この呼び出しが I の値の全体] */
+		input.span = parserInput(parser).range(parser.i);
+	}
 	return true;
 }
 
 /**
- * TextMeaning(parser, c) (section 19): the meaning of the name c in a text of a node that TikZJax looks up, undefined
- * for none: a name that a command of MathJax has defined in the text since it started (mathjaxOnly:
+ * TextMeaning(R, env, c) (section 19): the meaning of the name c in the text R that TikZJax looks up in the state env,
+ * undefined for none: a name that a command of MathJax has defined in the text since it started (mathjaxOnly:
  * \DeclareMathOperator, \Newextarrow …, which MathJax puts in its table of the user's macros) is MathJax's, the last
- * definition; another is looked up by ResolveMeaning in the state of the text at the place of the parser (Page.at).
- * Every place that looks up a name in a text uses it (PictureMacros, the \edef of a text).
+ * definition; another is looked up by ResolveMeaning in env. Every place that looks up a name in a text uses it
+ * (PictureMacros, the \edef of a text, with the state at the place of the parser: Page.at; and an evaluation in the
+ * text, with its state when the name is asked: textLookup).
  */
 /** @spec TextMeaning */
-function textMeaning(parser: TexParser, c: string): Meaning | undefined {
+function textMeaning(reading: TextReading, env: Env, c: string): Meaning | undefined {
 	/** @branch TextMeaning[run] */
-	var reading = readingOf(parser)!;
 	if (reading.mathjax.mathjaxOnly(c)) {
 		/** @branch TextMeaning[if c が、文字を読み始めてから MathJax が利用者のマクロの表（new-Command：図の意味…9f2682] */
 		return undefined;
 	}
-	return reading.evaluation.meaning(Page.at(parser), c);
+	return reading.evaluation.meaning(env, c);
+}
+
+/** How an evaluation in the text R looks up the names (Γ.lookup of WithMeaning): TextMeaning in its state then. */
+export function textLookup(reading: TextReading): MeaningLookup {
+	return (env, n) => textMeaning(reading, env, n);
 }
 
 /** Correspondence between a MathJax reader's local offsets and its range of the shared grammar input. */
@@ -1785,7 +2111,7 @@ export function parserInput(parser: TexParser): NativeInput {
 }
 
 /** MathJax accepts strings. Keep the range alongside its synchronous reading of that string. */
-function withNativeInput<T>(reading: NodeTextReading, span: AST.SourceSpan, read: (text: string) => T): T {
+function withNativeInput<T>(reading: TextReading, span: AST.SourceSpan, read: (text: string) => T): T {
 	const previous = reading.activeInput;
 	const input = new NativeInput(span.text, span, false);
 	reading.activeInput = input;
@@ -1804,47 +2130,30 @@ export function definitionAt(range: AST.SourceSpan, name: string) {
 }
 
 /**
- * The command of the picture that the control sequence c before the TeX code t is at the place of the parser, which
- * PictureMacros reads before the macros:
- * - \% in a day of a calendar: the text of the date of the day in the form of the two letters after it (section 36);
- * - \def, \edef, \let, \newcommand, \renewcommand that the rule of the statement reads: the state after it, and the
- *   length read (with the spaces after a control word at its end, which are no tokens), the body of \edef expanded
- *   with TextMeaning, local to the text; the definition of the name in MathJax then is noted (a \let of a name without
- *   a meaning of the picture is MathJax's: undefined; section 19, the table of the definitions in the text of a node);
- * - else undefined.
+ * The command of the picture, a definition, that the control sequence c starts at the place of the parser, which
+ * PictureMacros reads before the macros: \def, \edef, \let, \newcommand, \renewcommand that the rule of the statement
+ * reads: the state after it, and its end (with the spaces after a control word at its end, which are no tokens), the
+ * body of \edef expanded with TextMeaning, local to the text; the definition of the name in MathJax then is noted (a
+ * \let of a name without a meaning of the picture is MathJax's: undefined; section 19, the table of the definitions in
+ * the text of a node). Undefined for another control sequence.
  */
-function pictureCommand(
-	parser: TexParser,
-	e: TextEvaluation,
-	c: string,
-	mathjax: MathjaxNames
-): {kind: "definition"; state: Env; end: number} | {kind: "text"; value: string; rest: string} | undefined {
-	var s = Page.at(parser);
-	if (c === "%") {
-		// (\% in a day of a calendar: the date of the day in the form of the two letters after it, as TikZ \lets \% to
-		// \pgfcalendarshorthand there, tikzlibrarycalendar.code.tex 363; elsewhere, and before another form, the % of
-		// MathJax)
-		const t = parser.string.slice(parser.i);
-		var date = s.calDay === undefined ? undefined : e.dateText(s, t.substring(0, 2));
-		return date === undefined ? undefined : {kind: "text", value: date, rest: t.substring(2)};
-	}
-	var meaning = function (x: string): Meaning | undefined {
-		return textMeaning(parser, x);
-	};
+function pictureCommand(parser: TexParser, reading: TextReading, c: string): {state: Env; end: number} | undefined {
+	var mathjax = reading.mathjax;
 	var d = mathjax.mathjaxOnly("\\" + c) ? undefined : definitionAt(parserInput(parser).range(parser.i), c);
 	if (d !== undefined) {
-		var state = e.define(s, d.stmt, meaning);
+		var state = reading.evaluation.define(Page.at(parser), d.stmt, textLookup(reading));
 		if (state === undefined) {
 			return undefined;
 		}
 		mathjax.keep(d.stmt.cs);
-		return {kind: "definition", state: state, end: parserInput(parser).end(d.span, true)};
+		return {state: state, end: parserInput(parser).end(d.span, true)};
 	}
 	return undefined;
 }
 
 /**
- * MathjaxNames(o): the names of a text of a node that a command of MathJax defined in the text (\DeclareMathOperator,
+ * MathjaxNames(o): the names of a text reading (the text of a node, or the group of a print, which takes those of the
+ * reading around it if it has one) that a command of MathJax defined in the text (\DeclareMathOperator,
  * \Newextarrow …, which MathJax puts in its tables of the user's macros), with the parse options o of the text. The text
  * notes the definition that MathJax has (PageNames.definition) of the names of the picture where it starts and where
  * it defines them (keep); a name is a macro of MathJax alone (mathjaxOnly) when MathJax has a definition of it now that
@@ -1868,6 +2177,13 @@ export class MathjaxNames {
 	}
 }
 
+/** The names of the picture of a text read with the parse options o, noted where it starts in the state s (MathjaxNames). */
+function namesOf(options: ParseOptions, start: Env): MathjaxNames {
+	const names = new MathjaxNames(options);
+	Object.keys(start.V).forEach((n) => names.keep(n));
+	return names;
+}
+
 /**
  * A text of a node that TikZJax's postFilter makes the lines of (Typeset 3.): how its lines are made (its line form, its
  * font, and the evaluation of its places), the data-latex of the whole text (\text{…} of the text as written; none for
@@ -1877,7 +2193,6 @@ export class MathjaxNames {
 interface FilteredText {
 	readonly options: TextOptions;
 	readonly parts: readonly NodeTextPart[];
-	readonly latex: TextLatex;
 	readonly written: string | undefined;
 	// (the lines and their rows of each part; root: the root that tikzPostFilter makes, the parent of the rows, which
 	// TikZJax owns)
@@ -1887,31 +2202,65 @@ interface FilteredText {
 // the texts being filtered, by the parse options that read them (TextOptions; the parse options of a math have none)
 const filteredTexts = new WeakMap<ParseOptions, FilteredText>();
 
+// the origins of the texts that TikZJax has read, by the root of the MathML of each (FinishText): the text of a node,
+// and the group of a print
+const textSources = new WeakMap<MmlNode, TextLatex>();
+
 /**
- * TikZJax's postFilter of the TeX input jax (before those of MathJax, which normalize the lines then): on the parse
- * options of a text of a node (TextOptions), the data-latex of its nodes as the user wrote it (TextNodes; that of the
- * whole text is that of its root: section 39, policy-data-latex), and the lines of the text (Lines), each in the size
- * of the font, the children of a new root. It is the one function of TikZJax that changes the MathML that MathJax made.
- * On the parse options of a math of the page, it only ends the reading of the math (PlaceChain).
+ * FinishText(R, m, l, o) (section 19): at the end of the reading R of a text whose input is of the origin o
+ * (SourceOrigin), its root m (the row of the parts of a text of a node, the element of the group of a print, of the
+ * text of the code of a key and of the value of a key) gets the origin of its text, which TextNodes gives its elements:
+ * none where the input is the text of a computed value, or where a meaning put the text of a value in it (R.made), else
+ * l (the text as written, for a print).
+ */
+/** @spec FinishText */
+function finishText(reading: TextReading, m: MmlNode, latex: TextLatex, input: SourceOrigin): void {
+	textSources.set(m, input === "value" || reading.made ? "none" : latex);
+}
+
+// the lists of the nodes of the groups of the prints (ReadGroup), by the element of each, the lists themselves of the
+// parse options that read it, which the math or the text around takes in its postFilter (ReceiveGroupNodes)
+const groupNodes = new WeakMap<MmlNode, Record<string, MmlNode[]>>();
+
+/**
+ * TikZJax's postFilter of the TeX input jax (before those of MathJax, which normalize the lines then): on any parse
+ * options, the lists of the nodes of the groups of the prints in the math (ReceiveGroupNodes) and the data-latex of the
+ * texts that TikZJax has read there (TextNodes); on the parse options of a text of a node (TextOptions), the lines of the
+ * text (Lines), each in the size of the font, the children of a new root, and the data-latex of the whole text, that of
+ * its root (section 39, policy-data-latex). It is the one function of TikZJax that changes the MathML that MathJax made.
+ * On the parse options of a math of the page, it then ends the reading of the math (PlaceChain).
  */
 export const tikzPostFilter: TikzPostFilter = function (arg: FilterData): void {
 	const text = filteredTexts.get(arg.data);
-	if (text === undefined) {
-		PlaceChain.endMath();
-		return;
-	}
 	const data = arg.data,
-		m = data.root,
-		textLatex: TextLatex = text.latex;
+		m = data.root;
 	/**
-	 * TextNodes: the nodes of the MathML of a text, whose TikZ commands (\tikz, \tikzset …) and colors have been
-	 * evaluated where MathJax read them: the data-latex of each is what the user wrote (the readers read the parts of the
-	 * text as written; a color command has its code as written, writtenColors), but an element that holds the text of a
-	 * part (BodyArgument) with the codes around it, of the user or of the reading (the parts, their codes, the scope of a
-	 * \color, a math that the code before the text opens), has none: it is no code of the user (section 39,
-	 * policy-data-latex). The root of the text has the text as written. The spaces before each \\ of the user are taken
-	 * out of the text before it, as the \\ of LaTeX removes them (\unskip). A picture is already in the mstyle that keeps
-	 * its size (TextCommand, section 19).
+	 * ReceiveGroupNodes: the elements of the groups of the prints in the MathML m give their lists of the nodes to the
+	 * parse options of m, once, for the postFilters of MathJax after this one, which read the lists of one reading, as the
+	 * parser of the text mode gives its lists to the parser of the math (copyLists of TextParser).
+	 */
+	/** @spec ReceiveGroupNodes */
+	function receiveGroupNodes(root: MmlNode): void {
+		root.walkTree(function (node: MmlNode) {
+			const lists = groupNodes.get(node);
+			if (lists !== undefined) {
+				groupNodes.delete(node);
+				for (const [name, list] of Object.entries(lists)) {
+					list.forEach((n) => data.addNode(name, n));
+				}
+			}
+		});
+	}
+	/**
+	 * TextNodes: the nodes of the MathML of the texts that TikZJax has read (FinishText), whose TikZ commands (\tikz,
+	 * \tikzset …) and colors have been evaluated where MathJax read them: the data-latex of each is what the user wrote
+	 * (the readers read the parts of the text as written; a color command has its code as written, writtenColors), but an
+	 * element that holds the text of a part (BodyArgument) with the codes around it, of the user or of the reading (the
+	 * parts, their codes, the scope of a \color, a math that the code before the text opens), has none: it is no code of
+	 * the user (section 39, policy-data-latex); nor has an element in a text whose origin, or that of a text around it,
+	 * is none. Another node is left as it is. The spaces before each \\ of the user are taken out of the text before it,
+	 * as the \\ of LaTeX removes them (\unskip). A picture is already in the mstyle that keeps its size (TextCommand,
+	 * section 19).
 	 */
 	/** @spec TextNodes */
 	function textNodes(root: MmlNode): void {
@@ -1922,11 +2271,17 @@ export const tikzPostFilter: TikzPostFilter = function (arg: FilterData): void {
 			}
 		});
 		root.walkTree(function (node: MmlNode) {
+			// (the origin of the text of the node: none where it or a text around it has none, else the innermost)
+			let source: TextLatex | undefined = undefined;
+			for (let a: MmlNode | null = node; a !== null && source !== "none"; a = a.parent) {
+				const s = textSources.get(a);
+				source = s === "none" ? s : (source ?? s);
+			}
 			// (the node of a color command has the code as written: ColorCommand; a holder of a text has none)
 			const written = holders.has(node) ? "" : (writtenColors.get(node) ?? node.attributes.getExplicit("data-latex"));
-			if (typeof written === "string") {
+			if (source !== undefined && typeof written === "string") {
 				// (in the text of a piece of a decoration, the elements have none: the root has the text of the decoration)
-				if (written !== "" && textLatex === "as written") {
+				if (written !== "" && source === "as written") {
 					node.attributes.set("data-latex", written);
 				} else {
 					node.attributes.unset("data-latex");
@@ -1944,10 +2299,15 @@ export const tikzPostFilter: TikzPostFilter = function (arg: FilterData): void {
 		});
 	}
 	// (the root of the text has the data-latex of the whole text, as the root of a math has that of the math)
-	if (text.written !== undefined) {
+	if (text?.written !== undefined) {
 		m.attributes.set("data-latex", text.written);
 	}
+	receiveGroupNodes(m);
 	textNodes(m);
+	if (text === undefined) {
+		PlaceChain.endMath();
+		return;
+	}
 	// (the text is the row of its parts, each read at the top level: Typeset; the lines of each by the form of its lines)
 	const parts = childrenOf(m).map(function (node, i) {
 		const part = text.parts[i];
@@ -1981,8 +2341,7 @@ export const tikzPostFilter: TikzPostFilter = function (arg: FilterData): void {
 
 /** A line of a text in the size of its font (the mathsize of the line, in an mrow), made with the parse options data. */
 function sized(data: ParseOptions, line: MmlNode, font: Font): MmlNode {
-	var size = TikzUtil.lookup(TikzConstants.fontSizes, font.size) ?? TikzConstants.fontSizes["normalsize"];
-	var scale = TikzConstants.inEm(size.size);
+	var scale = TikzConstants.inEm(font.size);
 	var m = line;
 	if (scale !== 1) {
 		m = data.nodeFactory.create("node", "mstyle", [m], {mathsize: TikzUtil.fixed(scale * 100) + "%"});
@@ -2004,18 +2363,28 @@ export class Typesetter {
 
 	/**
 	 * @param data the math being read
-	 * @param joiningParser the parser of MathJax that read the command of the page that made the typesetter: ParseUtil.
-	 *   addArgs takes it when a procedure of the expansion (ExpandTokens, ExpandStatement) joins the value of a macro with
-	 *   the text after it, and reads only the options of its configuration, which are those of this math (also while
-	 *   the math is read: a fading from a picture of the page). It joins nothing itself: the join is the call of the
-	 *   primitive, in those procedures only (rule 5 of .claude/rules/macro-design.md, checked at each call).
 	 */
-	constructor(
-		data: FilterData,
-		readonly joiningParser: TexParser
-	) {
+	constructor(data: FilterData) {
 		this.data = data;
 		this.texts = [];
+	}
+
+	/**
+	 * HasTextCommand(n) (section 19): whether the text mode that reads the texts of the nodes of the math (the
+	 * configuration of the text mode of textmacros, TextMacrosRecord) has the control sequence n in a table of its
+	 * macros (ApplicableMacroMap): false when the math has no textmacros. It reads no text, makes no parser and expands
+	 * nothing; the meaning of a name of the picture is ResolveMeaning's alone. Only the error of a name without a
+	 * meaning at the start of the code of a key in a picture asks it (Stmt⟦AST.KeyHead⟧; section 39, policy-text-macros).
+	 */
+	/** @spec HasTextCommand */
+	hasTextCommand(n: string): boolean {
+		/** @branch HasTextCommand[run] */
+		const record = textMacrosRecord(this.data.data);
+		if (record === undefined) {
+			/** @branch HasTextCommand[if 記録がない] */
+			return false;
+		}
+		return applicableMacroMap(record.textConf, n.slice(1)) !== null;
 	}
 
 	/**
@@ -2060,12 +2429,6 @@ export class Typesetter {
 		};
 	}
 
-	/** The option maxMacros of the TeX input of MathJax: the most macro substitutions of one reading. */
-	maxMacros(): number {
-		var n: unknown = this.data.data.options["maxMacros"];
-		return typeof n === "number" ? n : 1000;
-	}
-
 	/**
 	 * The value of a color name for MathJax (section 39): the color that MathJax's own \textcolor gives the name in the
 	 * current math (that of its table of the colors, or the name itself, a CSS color, as MathJax takes it), read by
@@ -2098,7 +2461,7 @@ export class Typesetter {
 	 *   commands, its colors, its macros and definitions of the picture (PictureMacroMap)
 	 */
 	/** @spec Typeset */
-	typeset(text: NodeTextPart, body: AST.SourceSpan, evaluation: TextEvaluation, latex: TextLatex): TypesetLines {
+	typeset(text: NodeTextPart, body: AST.SourceSpan, evaluation: NodeTextEvaluation, latex: TextLatex): TypesetLines {
 		/** @branch Typeset[run] */
 		// 1. and 2. read with TikZJax's own parse options of the text (TextOptions: the tables of the TeX input jax, and
 		// lists of nodes and a root of the text's own, as a text is read while the math around it is read); the colors
@@ -2106,28 +2469,8 @@ export class Typesetter {
 		var page = this.data.data;
 		var self = this;
 		return withTextOptions(page, this.data.document, function (options) {
-			// (its parsers read Π of the document of the math)
-			Page.readWith(options, self.data.document);
-			// (the text is read with the packages that TikZJax uses, and the text mode of textmacros with tikz-text, which a
-			// page that gives the packages of the text mode as a list without [+] leaves out: a MathJax set up without one of
-			// them cannot read it)
-			const missing =
-				usedPackages.find((name) => !options.packageData.has(name)) ??
-				(textModePackages(options).includes(TIKZ_TEXT_PACKAGE) ? undefined : TIKZ_TEXT_PACKAGE);
-			if (missing !== undefined) {
-				/** @branch Typeset[if あるパッケージ p がない] */
-				throw error(
-					"the text of a node needs the package " +
-						missing +
-						" of MathJax" +
-						(missing === TIKZ_TEXT_PACKAGE ? "; use {'[+]': [...]}" : "")
-				);
-			}
-			// (the names of the picture, noted where the text starts: MathjaxNames)
-			var names = new MathjaxNames(options);
-			Object.keys(evaluation.start.V).forEach(function (n) {
-				names.keep(n);
-			});
+			requirePackages(options);
+			var names = namesOf(options, evaluation.start);
 			// (the reading of this text, by its parse options: a text in a picture in it has parse options of its own, the
 			// next depth, TextOptions)
 			var reading = new NodeTextReading(text, body, evaluation, names);
@@ -2138,20 +2481,19 @@ export class Typesetter {
 				// a box of its own (tikz.code.tex 3872-3925 and 4293-4345); a \nodepart in one starts the next, NodeTextReading.nextPart)
 				var parts: ReadingPart[] = [];
 				var m: MmlNode = PlaceChain.within(text.state, function () {
-					return options.withTextOptionsFor(function (textOptions) {
-						readings.set(textOptions, reading);
-						try {
+					return options.withTextOptionsFor(function (textOptions, inner) {
+						return withReading(reading, [textOptions, inner], function () {
 							var nodes: MmlNode[] = [];
 							do {
 								parts.push(reading.part);
 								nodes.push(readPart(textOptions, reading.part.input));
 							} while (reading.nextPart());
 							return textOptions.nodeFactory.create("node", "mrow", nodes);
-						} finally {
-							readings.delete(textOptions);
-						}
+						});
 					});
 				});
+				// (the elements have none where a meaning put the text of a value: TextReading.made)
+				finishText(reading, m, latex, body.input.origin);
 				// 3. the postFilters of the TeX input jax on the text, once (they read the lists of the nodes of one reading):
 				// TikZJax's makes its lines (tikzPostFilter), and MathJax's normalize them
 				var filtered: FilteredText = {
@@ -2159,7 +2501,6 @@ export class Typesetter {
 					parts: parts.map(function (p) {
 						return p.input;
 					}),
-					latex: latex,
 					written:
 						latex === "as written"
 							? textCommand + body.text + "}"
@@ -2187,14 +2528,12 @@ export class Typesetter {
 						});
 						return {
 							part: parts[i].input,
-							body: parts[i].body.text,
+							spacing: parts[i].spacing ?? parts[i].input.start,
 							lines: p.lines.map(function (line, k) {
-								var size = line.end?.attributes.getExplicit("mathsize");
 								return {
 									...self.measure(p.rows[k]),
 									display: line.display,
-									extra: line.end === undefined ? undefined : lineEnds.get(line.end)?.extra,
-									size: typeof size === "number" ? size : undefined,
+									end: line.end === undefined ? undefined : lineEnds.get(line.end),
 									code: line.code
 								};
 							})
@@ -2203,13 +2542,48 @@ export class Typesetter {
 					latex: result.latex
 				};
 			};
-			readings.set(options, reading);
-			try {
-				return read();
-			} finally {
-				readings.delete(options);
-			}
+			return withReading(reading, [options], read);
 		});
+	}
+
+	/**
+	 * ReadGroup(p, c, t) of the specification (section 19): the text t of a print, written as it is, read as a group
+	 * where the parser p of the command reads it, with the state of the evaluation c then: in the text mode, but in a
+	 * math of a text that TikZJax reads (there in that math, with the parse options of the group: its $ opens no math
+	 * again), from the state of the reader of p (ReaderState: the env of p, the font at its place, and the state Λ of
+	 * c), in a reading of its own (TextReading) with the evaluation e of the places of the text in c, and the names that
+	 * MathJax defines in the text around, if any. The group has no parts, no lines and no codes around it, and is not
+	 * measured. It is read with TikZJax's own parse options of the next depth (TextOptions), and its lists of the nodes
+	 * are given to the math or the text around it in its postFilter (ReceiveGroupNodes). A print in it has no output of
+	 * its own: a command in it makes its own. The element of the group.
+	 */
+	/** @spec ReadGroup */
+	readGroup(parser: TexParser, context: MeaningContext, body: AST.SourceSpan, evaluation: TextEvaluation): MmlNode {
+		const outer = readingOf(parser);
+		return context.withOutput(undefined, () =>
+			withTextOptions(this.data.data, this.data.document, function (options) {
+				requirePackages(options);
+				const font = outer === undefined ? select(context.env.font) : currentSelection(parser);
+				const names = outer?.mathjax ?? namesOf(options, context.env);
+				const origin = context.place.kind === "text" ? context.place.origin : "picture";
+				const reading = new TextReading(font.selected, evaluation, names, origin);
+				const start: ReaderState = {env: {...parser.stack.env}, font: font, state: context.env.duplicate()};
+				const math = outer !== undefined && !isTextParser(parser);
+				const m = PlaceChain.within(context.env, () =>
+					options.withTextOptionsFor((text, inner) =>
+						withReading(reading, [options, text, inner], () =>
+							math
+								? readText({configuration: options}, start, body, undefined, false, {end: undefined})
+								: readText({configuration: text}, start, body, undefined, false)
+						)
+					)
+				);
+				const group = options.nodeFactory.create("node", "mrow", [m]);
+				finishText(reading, group, "as written", body.input.origin);
+				groupNodes.set(group, options.nodeLists);
+				return group;
+			})
+		);
 	}
 
 	/**
@@ -2235,27 +2609,5 @@ export class Typesetter {
 		};
 		this.texts.push(typeset);
 		return typeset;
-	}
-
-	/**
-	 * ApplyFontDecls(f, ds) of the specification: the font f with each declaration of ds (a size command or a
-	 * declaration of the font, \tiny or \bfseries) applied in order, by the tables of section 19 (the size into the
-	 * mathsize of the text, the axes of the font set at its start: Typesetter.typeset). The one procedure that applies
-	 * the declarations (the statements of the picture, the values of font and node font).
-	 */
-	/** @spec ApplyFontDecls */
-	static applyFontDecls(font: Font, decls: string[]): Font {
-		/** @branch ApplyFontDecls[run] */
-		var size = font.size;
-		var shape: FontShape = {family: font.family, series: font.series, shape: font.shape};
-		decls.forEach(function (d) {
-			var cs = d.slice(1);
-			if (TikzUtil.lookup(TikzConstants.fontSizes, cs) !== undefined) {
-				size = cs;
-			} else {
-				shape = declare(shape, cs) ?? shape;
-			}
-		});
-		return {size: size, family: shape.family, series: shape.series, shape: shape.shape};
 	}
 }

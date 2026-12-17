@@ -121,13 +121,16 @@ export class TikzMml extends TikzMmlNode {
 	}
 }
 
-/** The node of a command outside of the pictures (\tikzset, \tikzstyle, \usetikzlibrary, ...). It draws nothing. */
+/**
+ * The node of a command outside of the pictures (\tikzset, \tikzstyle, \usetikzlibrary, ...). It draws nothing itself:
+ * what the output of the command makes is put after it (CommandNode).
+ */
 export class TikzSetupMml extends TikzMmlNode {
 	static override defaults = TikzMmlNode.defaults;
 
 	constructor(mmlFactory: MmlFactory, properties?: PropertyList, textMmls?: MmlNode[]) {
 		super(mmlFactory, properties, textMmls);
-		// (a command of the page (\tikzset, \def …) draws nothing and is no atom of the math: the spaces around the
+		// (the node of a command of the page (\tikzset, \def …) draws nothing and is no atom of the math: the spaces around the
 		// atoms are as without it, as MathJax's \def leaves none: $(\def\q{1}-b)$ is $(-b)$, $a\def\q{1}+b$ is $a+b$)
 		this.texClass = TEXCLASS.NONE;
 	}

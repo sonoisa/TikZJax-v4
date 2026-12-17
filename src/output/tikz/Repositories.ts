@@ -13,6 +13,17 @@
  *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
+ *
+ *  ----------------------------------------------------------
+ *  This file contains code derived from PGF/TikZ 3.1.12:
+ *    tex/generic/pgf/utilities/pgfkeys.code.tex
+ *  Original work: Copyright (c) Till Tantau and the PGF/TikZ authors,
+ *    used under the LaTeX Project Public License 1.3c
+ *    (https://www.latex-project.org/lppl/lppl-1-3c/).
+ *  Original source: https://github.com/pgf-tikz/pgf (tag 3.1.12)
+ *  Changes: ported from TeX to TypeScript for MathJax; the successive removal of the spaces and the braces of an
+ *    argument when the parts of a key item are read and when a value is passed to the code of a key.
+ *  This is a modified version and is not the original PGF/TikZ.
  */
 
 import {TikzUtil, type UserText} from "../../util/tikz/TikzUtil.js";
@@ -22,6 +33,7 @@ import {Colors} from "../../util/tikz/Colors.js";
 import type {Color} from "../../util/tikz/Colors.js";
 import {AST} from "../../input/tikz/TikzNodes.js";
 import {NameTable} from "../../core/tikz/NameTable.js";
+import type {NameKind} from "../../core/tikz/NameTable.js";
 import type {TextExtents} from "./NodeShapes.js";
 
 /** A written length or an empty value of a text size key. */
@@ -34,17 +46,17 @@ export type TextExtentSetting = (read: TextSizeReader, box: TextExtents) => numb
 /** The computed input of the text height and text depth keys (TextExtent of section 28). */
 export type ComputedTextExtent = {readonly reading: "text-extent"; readonly evaluate: TextExtentSetting};
 
+/** An argument of a code that TikZJax computed: its text only, as TikZ writes the value (CodeValue). */
+export type MadeArgument = {readonly kind: "made"; readonly text: MadeText};
+
 /**
- * An internally computed key argument and the text given to a user's code: a value of the AST of the rule of the key,
- * an angle of TikZJax itself (Degrees, for the keys of angles: KeyValueRow), or a computed text extent.
+ * An internally computed value of a key and its text, the argument where the code of the key is TeX code
+ * (MadeArgument): a value of the AST of the rule of the key, an angle of TikZJax itself (Degrees, for the keys of
+ * angles: KeyValueRow), or a computed text extent.
  */
 export type MadeKeyValue<
 	V extends AST.MadeValue | Degrees | ComputedTextExtent = AST.MadeValue | Degrees | ComputedTextExtent
-> = {
-	readonly kind: "made";
-	readonly value: V;
-	readonly text: MadeText;
-};
+> = MadeArgument & {readonly value: V};
 
 /**
  * The arguments of the code of a key (\pgfkeysdef, \pgfkeysdefnargs, \pgfkeysdefargs): one argument #1, the value
@@ -152,10 +164,21 @@ export interface KeyRecord {
 	// the value stored by .initial (TeX code), or a value that TikZJax computed (Made, ⟪c⟫), whose text
 	// \pgfkeysvalueof gives (MadeText)
 	value: KeyText | MadeKeyValue | undefined;
-	// the value used when the value is omitted (.default: TeX code), or Missing (.default without a value: the default
-	// \pgfkeysnovalue, pgfkeys.code.tex 884, which is none); undefined if it was not given
-	default: KeyText | AST.Missing | undefined;
+	// the value used when the value is omitted (P/.@def), one of: the value of .default (TeX code), Missing (.default
+	// without a value: the default \pgfkeysnovalue, pgfkeys.code.tex 884, which is none), a value required (.value
+	// required: the default \pgfkeysvaluerequired, 885); undefined if none was given (the row of the key table decides)
+	default: KeyText | AST.Missing | ValueRequired | undefined;
 }
+
+/** The default of a key that requires a value (.value required: \pgfkeysvaluerequired, pgfkeys.code.tex 885). */
+export type ValueRequired = {readonly kind: "required"};
+
+/**
+ * The separators of the style use period of the number format, which are the initial ones too (pgfmathfloat.code.tex
+ * 1036, 1047): the one source of the initial texts of their keys (KeyTable.builtinValueKeys) and of the style
+ * (Keys.embeddedStyles).
+ */
+export const PERIOD_SEPARATORS = {decimal: ".", thousands: "{,}"} as const;
 
 /**
  * A table of the keys, by their full names (Λ.K). The tables are not changed: a change makes a new
@@ -170,9 +193,12 @@ export class KeyTable {
 	// 286-302, 952-953, 1174, 4874-4877, 5060, tikzlibrarydecorations.code.tex 46-49,
 	// pgflibrarydecorations.footprints.code.tex 13-19, pgflibrarydecorations.shapes.code.tex 17-22,
 	// pgflibrarydecorations.text.code.tex 22, 26-27, tikzlibraryangles.code.tex 28-29, tikzlibraryshadows.code.tex 17-19,
-	// tikzlibrarytrees.code.tex 69, pgflibraryplothandlers.code.tex 509-512, pgflibraryplotmarks.code.tex 253-254): such
-	// a key keeps the text of its value, as PGF keeps it in pgfk@key, besides its effect (Builtin and StoreKeyValue of
-	// Keys.ts)
+	// tikzlibraryturtle.code.tex 19,
+	// tikzlibrarytrees.code.tex 69, pgflibraryplothandlers.code.tex 509-512, pgflibraryplotmarks.code.tex 253-254,
+	// tikzlibrarygraphs.code.tex 57, 63, 246-247, 1900-1902, 2073-2077, 2100-2101, 2310-2313, 2386), and those of the
+	// graphs whose code puts the value as written in a macro (left anchor and right anchor,
+	// 46-55, x and y, 1246-1252, V, 2388): such a key keeps the text of its value, as PGF keeps it in pgfk@key, besides
+	// its effect (Builtin and StoreKeyValue of Keys.ts)
 	static builtinValueKeys = {
 		...SHAPE_KEY_INITIAL_TEXTS,
 		"/pgf/decoration/start radius": "2.5pt",
@@ -214,12 +240,50 @@ export class KeyTable {
 		"/tikz/shadow xshift": "0pt",
 		"/tikz/shadow yshift": "0pt",
 		"/tikz/sibling angle": "20",
+		"/tikz/turtle/distance": "1cm",
 		"/pgf/bar width": "10pt",
 		"/pgf/bar shift": "0pt",
 		"/pgf/bar interval width": "1",
 		"/pgf/bar interval shift": "0.5",
 		"/pgf/text mark": "p",
-		"/pgf/text mark style": ""
+		"/pgf/text mark style": "",
+		// (the keys of the number format that are read where a number is printed: pgfmathfloat.code.tex 999-1004,
+		// 1027-1035, 1047, 1060, 1064)
+		"/pgf/number format/set decimal separator": PERIOD_SEPARATORS.decimal,
+		"/pgf/number format/set thousands separator": PERIOD_SEPARATORS.thousands,
+		"/pgf/number format/min exponent for 1000 sep": "0",
+		"/pgf/number format/@dec sep mark": "",
+		"/pgf/number format/@sci exponent mark": "",
+		"/pgf/number format/sci generic/mantissa sep": "",
+		"/pgf/number format/sci generic/exponent": "",
+		"/pgf/number format/frac TeX": "\\frac",
+		"/pgf/number format/frac denom": "",
+		"/pgf/number format/frac shift": "4",
+		"/tikz/graphs/default edge kind": "--",
+		"/tikz/graphs/default edge operator": "matching and star",
+		"/tikz/graphs/left anchor": "",
+		"/tikz/graphs/right anchor": "",
+		"/tikz/graphs/chain shift": "(1,0)",
+		"/tikz/graphs/group shift": "(0,-1)",
+		"/tikz/graphs/chain polar shift": "(0:1cm)",
+		"/tikz/graphs/group polar shift": "(60:0)",
+		"/tikz/graphs/radius": "1cm",
+		"/tikz/graphs/phase": "90",
+		"/tikz/graphs/wrap after": "0",
+		"/tikz/graphs/x": "0",
+		"/tikz/graphs/y": "0",
+		"/tikz/graphs/V": "1",
+		"/tikz/graphs/W": "1",
+		"/tikz/graphs/butterfly/level": "1",
+		"/tikz/graphs/butterfly/from": "target'",
+		"/tikz/graphs/butterfly/to": "source'",
+		"/tikz/graphs/placement/width": "0",
+		"/tikz/graphs/placement/depth": "0",
+		"/tikz/graphs/placement/local width": "0",
+		"/tikz/graphs/placement/local depth": "0",
+		"/tikz/graphs/placement/element count": "0",
+		"/tikz/graphs/placement/chain count": "0",
+		"/tikz/graphs/placement/level": "0"
 	} as const satisfies Record<string, string>;
 
 	/** Whether the key is a built-in key that keeps the text of its value (builtinValueKeys). */
@@ -265,8 +329,8 @@ export class ColorTable {
 
 	/**
 	 * The colors at the start of the page: the base colors of xcolor, and the colors of the fadings, pgftransparent
-	 * (black, pgfcoretransparency.code.tex 19) and transparent (\colorlet{transparent}{pgftransparent}, tikz.code.tex
-	 * 586): the lightness of a fading is its opacity.
+	 * (black, pgfcoretransparency.code.tex 113) and transparent (\colorlet{transparent}{pgftransparent}, tikz.code.tex
+	 * 587): the lightness of a fading is its opacity.
 	 */
 	static initial(): ColorTable {
 		return new ColorTable(
@@ -294,16 +358,19 @@ export class ColorTable {
 }
 
 /**
- * A table of the page whose entries are declared by name globally (Π.fadings, Π.patterns): Get(name) and
- * Define(name, entry); a copy of it is put back at the start of a math (snapshot, restore), and a picture evaluated
- * again as it was at its place sees the entries of then (within).
+ * A table of the page whose entries are declared by name globally (Π.fadings, Π.patterns, Π.randomLists): the Lookup
+ * of its table of names of a kind (table) and Define(name, entry); a copy of it is put back at the start of a math
+ * (snapshot, restore), and a picture evaluated again as it was at its place sees the entries of then (within).
  */
 export class PageRepository<S> {
 	// a map that is never changed: define, restore and within, the members of the repository, set a new one
 	readonly entries: ReadonlyMap<string, S>;
+	// (the rows are the entries at the time of the lookup)
+	readonly table: NameTable<S>;
 
-	constructor(entries: Iterable<[string, S]>) {
+	constructor(kind: NameKind, entries: Iterable<[string, S]>) {
 		this.entries = new Map(entries);
+		this.table = new NameTable<S>(kind, {get: (name) => this.entries.get(name)});
 	}
 
 	/** The entry of the name, or undefined. */
@@ -320,7 +387,7 @@ export class PageRepository<S> {
 		return this.entries;
 	}
 
-	/** The entries ← a snapshot (the start of a math, when MathJax reads it again: Page.startMath). */
+	/** The entries ← a snapshot (Page.restore). */
 	restore(entries: ReadonlyMap<string, S>): void {
 		Object.assign(this, {entries: entries});
 	}
@@ -345,16 +412,8 @@ export class PageRepository<S> {
  * is UnknownName, as \pgfmathrandomitem stops (Unknown random list, 242-246).
  */
 export class RandomListRepository extends PageRepository<readonly AST.Tokens[]> {
-	readonly table: NameTable<readonly AST.Tokens[]>;
-
 	constructor() {
-		super([]);
-		var self = this;
-		this.table = new NameTable<readonly AST.Tokens[]>("random list", {
-			get: function (n) {
-				return self.entry(n);
-			}
-		});
+		super("random list", []);
 	}
 }
 
@@ -369,7 +428,7 @@ export class LibraryRepository {
 		this.libraries = new Set();
 	}
 
-	/** The libraries loaded now, and the libraries ← a copy of such a snapshot (Page.startMath). */
+	/** The libraries loaded now, and the libraries ← a copy of such a snapshot (Page.snapshot, Page.restore). */
 	snapshot(): Set<string> {
 		return new Set(this.libraries);
 	}

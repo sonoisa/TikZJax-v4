@@ -17,7 +17,7 @@
 
 // The tables of values by names (section 22 of docs/tikz_language_specification.html, the tables of values by names):
 // an item of Λ that maps the items of the keys of a declaration table to their values (Λ.gd, the parameters of graph
-// drawing; Λ.shapeKeys, the keys that the shapes read). Each table is made by one procedure from its rows: its initial
+// drawing; Λ.shapeKeys, the keys that the shapes read; Λ.foldingFaces, the codes of the faces of a folding). Each table is made by one procedure from its rows: its initial
 // value, its keys (SetTableValue), and the conversion of its values where they are used (TableValue).
 
 import {illegalState} from "../../core/tikz/TikzError.js";

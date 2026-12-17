@@ -37,6 +37,7 @@ import {error, unknownKind} from "../../../core/tikz/TikzError.js";
 import {List} from "../../../fp/List.js";
 import {Option} from "../../../fp/Option.js";
 import {AST} from "../../../input/tikz/TikzNodes.js";
+import type {Readable} from "../../../input/tikz/TikzNodes.js";
 import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {Point, Segment, PathData} from "../../../util/tikz/Geometry.js";
 import {SvgPath} from "../../../util/tikz/SvgPath.js";
@@ -50,7 +51,8 @@ import {TikzParser} from "../../../input/tikz/TikzParser.js";
 import {Anchor} from "../NodeShapes.js";
 import type {NodeRecord} from "../NodeShapes.js";
 import {Piece, cornersRounded} from "../../../util/tikz/PathConstruction.js";
-import {augment, placeLabels} from "./Kinds.js";
+import {augment, onPath, placeLabels} from "./Kinds.js";
+import type {PlaceNext} from "./Kinds.js";
 import {collectOptions, runTransforms} from "./Values.js";
 import {
 	atBase,
@@ -68,8 +70,9 @@ import {pathScope} from "./Scopes.js";
 declare module "../../../input/tikz/TikzNodes.js" {
 	namespace AST {
 		namespace Path {
+			// (evaluate gives the placement of the next objects: PathElements. An element without one ends it)
 			interface Elems {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 			}
 			interface Move {
 				evaluate(context: DrawingContext): void;
@@ -108,7 +111,7 @@ declare module "../../../input/tikz/TikzNodes.js" {
 				evaluate(context: DrawingContext): void;
 			}
 			interface Scope {
-				evaluate(context: DrawingContext): void;
+				evaluate(context: DrawingContext, place: PlaceNext): PlaceNext;
 			}
 			interface Arc {
 				evaluate(context: DrawingContext): void;
@@ -274,54 +277,79 @@ export function border(context: DrawingContext, N: NodeRecord, q: Point): Point 
  * and every interrupted path gives it back (it is in the local part of Ρ), as TikZ (section 25). Where the reading of
  * the last element stopped at an open call, the elements after the call are read and evaluated where it is used
  * (OpenRest(<path-elems>)); the text after them is left to the level around (the end of the path or of a group).
+ *
+ * How the next objects are placed (PlaceNext) goes from each element to the next: an element that does not give one
+ * is an operation that ends the placement before it (OnPath). So it goes into the value of a macro and into the
+ * elements after an open call as into the elements written here, whose objects the parser cannot know. It is given
+ * back, for the elements after the value of the macro.
  */
 /** @spec PathElements */
-export function pathElements(context: DrawingContext, elems: List<AST.PathElemType>): void {
+export function pathElements(
+	context: DrawingContext,
+	elems: List<AST.PathElemType>,
+	place: PlaceNext = onPath
+): PlaceNext {
 	/** @branch PathElements[run] */
+	let next = place;
 	context.level(function () {
 		elems.foreach(function (e) {
-			e.evaluate(context);
+			next = e.evaluate(context, next) ?? onPath;
 		});
-		openRest(context, TikzParser.pathElems, (es) => pathElements(context, es));
+		openRest(context, TikzParser.pathElems, function (es) {
+			next = pathElements(context, es, next);
+		});
 	});
+	return next;
 }
 
 /**
- * GroupElements(elems): the elements of a group of a path ({…}, the body of decorate, of a \foreach of the path), to
- * its end: what an open call in them left is read to the end of the group (EndReading).
+ * GroupElements(elems, place): the elements of a group of a path ({…}, the body of decorate, of a \foreach of the path),
+ * to its end: what an open call in them left is read to the end of the group (EndReading). Its objects start with the
+ * placement place; the one at its end ends with it, as the timer does (PathScope, ForeachIteration).
  */
 /** @spec GroupElements */
-export function groupElements(context: DrawingContext, elems: List<AST.PathElemType>): void {
+export function groupElements(context: DrawingContext, elems: List<AST.PathElemType>, place: PlaceNext = onPath): void {
 	/** @branch GroupElements[run] */
-	pathElements(context, elems);
+	pathElements(context, elems, place);
 	context.endReading();
 }
 
-// (insert path: its elements are read where the key is used, \tikz@scan@next@command#1\pgf@stop, tikz.code.tex 543:
-// in the options of a node, into the path that the node is on; on the page, into the path that the start of a picture
-// empties, \pgfsyssoftpath@setcurrentpath\pgfutil@empty, pgfcorescopes.code.tex 237, so it does nothing; outside a
-// path in a picture, it is an error: section 38, issue-insert-path-outside)
-Keys.define("/tikz/insert path", function (c, v) {
+/**
+ * InsertPath(name, v): the elements of v inserted where the key name is used, \tikz@scan@next@command#1\pgf@stop
+ * (tikz.code.tex 543): in the options of a node, into the path that the node is on; on the page, into the path that
+ * the start of a picture empties, \pgfsyssoftpath@setcurrentpath\pgfutil@empty (pgfcorescopes.code.tex 237), so it
+ * does nothing; outside a path in a picture, it is an error that names the key (section 38,
+ * issue-insert-path-outside). The keys insert path and those of the turtle insert their elements by it.
+ */
+/** @spec InsertPath */
+export function insertPath(c: DrawingContext, name: string, v: Readable<AST.PathValue>): void {
+	/** @branch InsertPath[run] */
 	if (c.page) {
+		/** @branch InsertPath[if Γ.page] */
 		return;
 	}
 	if (!c.inPath()) {
-		throw error("insert path is used outside a path (write it in the options of a path)");
+		/** @branch InsertPath[if not InPath()] */
+		throw error(name + " is used outside a path (write it in the options of a path)");
 	}
 	withReadValue(c, v, function (x) {
 		c.readIntoHost(function () {
 			pathElements(c, x.elems);
 		});
 	});
+}
+
+Keys.define("/tikz/insert path", function (c, v) {
+	insertPath(c, "insert path", v);
 });
 
 augment(AST.Path.Elems, {
-	// (a macro written alone at the start of an element: the elements of its value, evaluated while its name is in
-	// use, as TeX puts its value in the path: a value that is one coordinate is one move; ReadWholeMacro)
+	// (a macro written alone at the start of an element: the elements of its value, evaluated in the level that reads
+	// it, as TeX puts its value in the path: a value that is one coordinate is one move; ReadWholeMacro)
 	/** @spec Path⟦AST.Path.Elems(u)⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦AST.Path.Elems(u)⟧[run] */
-		withReadValue(context, this.u, (es) => pathElements(context, es.elems));
+		return withReadValue(context, this.u, (es) => pathElements(context, es.elems, place));
 	}
 });
 
@@ -986,7 +1014,9 @@ augment(AST.Path.Extra, {
 	/** @spec Path⟦AST.Path.Extra(body)⟧ */
 	evaluate: function (context) {
 		/** @branch Path⟦AST.Path.Extra(body)⟧[run] */
-		context.statements(this.body);
+		// (a level of the evaluation: Nested)
+		const body = this.body;
+		context.evaluation.nested(() => context.statements(body));
 	}
 });
 
@@ -1043,14 +1073,27 @@ function optionGroup(context: DrawingContext, f: () => void): void {
 
 augment(AST.Path.Scope, {
 	/** @spec Path⟦'{' elems '}'⟧ */
-	evaluate: function (context) {
+	evaluate: function (context, place) {
 		/** @branch Path⟦'{' elems '}'⟧[run] */
 		var elems = this.elems;
-		pathScope(context, function () {
-			groupElements(context, elems);
-		});
+		// (a group that the user wrote is a level of the evaluation: Nested)
+		context.evaluation.nested(() => localPath(context, elems, place));
+		return place;
 	}
 });
+
+/**
+ * LocalPath(elems, place): the elements elems as a scope of the path (PathScope and GroupElements): the inside of a
+ * {…} of the path, and the local paths that TikZJax makes around the nodes that it places (labels and pins, the tokens
+ * of a petri net, the arrow of an initial state). It is no level of the evaluation itself (Nested of section 17).
+ */
+/** @spec LocalPath */
+export function localPath(context: DrawingContext, elems: List<AST.PathElemType>, place: PlaceNext = onPath): void {
+	/** @branch LocalPath[run] */
+	pathScope(context, function () {
+		groupElements(context, elems, place);
+	});
+}
 
 /** Round(segs): the marks of the rounded corners replaced by curves. */
 export function round(segs: readonly PathPiece[]): PathData {

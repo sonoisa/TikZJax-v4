@@ -40,7 +40,8 @@ import {NameTable} from "../../core/tikz/NameTable.js";
 import {Geometry} from "../../util/tikz/Geometry.js";
 import type {Point, Rect, Transform} from "../../util/tikz/Geometry.js";
 import {Piece} from "../../util/tikz/PathConstruction.js";
-import {Degrees, TikzUtil} from "../../util/tikz/TikzUtil.js";
+import {Degrees, NameText, TikzUtil} from "../../util/tikz/TikzUtil.js";
+import type {NameCode} from "../../util/tikz/TikzUtil.js";
 import {illegalState, unknownKind} from "../../core/tikz/TikzError.js";
 import type {TextLine} from "./Graphics.js";
 import type {Color} from "../../util/tikz/Colors.js";
@@ -67,14 +68,15 @@ import type {
  * LabelAngle, as \pgf@sh@reanchor reads such a name by pgfmath, pgfmoduleshapes.code.tex 487-498).
  */
 export type Anchor =
-	| {readonly kind: "named"; readonly name: string; readonly orAngle?: () => number}
+	| {readonly kind: "named"; readonly name: NameText; readonly orAngle?: () => number}
 	| {readonly kind: "angle"; readonly angle: number};
 
 /** The makers of the anchors (Anchor). */
 export const Anchor = {
 	/** The anchor of the name n (with the angle orAngle of the name as an expression, if it is one). */
-	named: function (n: string, orAngle?: () => number): Anchor {
-		return orAngle === undefined ? {kind: "named", name: n} : {kind: "named", name: n, orAngle: orAngle};
+	named: function <S extends string>(n: NameCode<S>, orAngle?: () => number): Anchor {
+		var name = NameText.constant(n);
+		return orAngle === undefined ? {kind: "named", name: name} : {kind: "named", name: name, orAngle: orAngle};
 	},
 	/** The anchor of the angle x (in degrees). */
 	angle: function (x: number): Anchor {
@@ -96,7 +98,7 @@ export interface NodeRecord {
  * ends of a to, the nodes of a graph).
  */
 export interface NodeRef {
-	readonly name: string;
+	readonly name: NameText;
 	readonly node: NodeRecord;
 }
 
@@ -120,8 +122,8 @@ export interface TextBox extends BoxSize {
 	latex?: string;
 	// the text opacity set in the box (TextOpacity in the state of the part; undefined: the fill opacity is used)
 	opacity?: number;
-	// the color of the key text set around the box (KeyColor in the state of the part), whose part of the current color
-	// is the color around the text; undefined: the text has the color around it
+	// the color of the key text set around the box (KeyColor in the state of the part), whose part of the reference
+	// color is that of the reference color of the text; undefined: the text has its reference color
 	color?: Color;
 }
 
@@ -188,7 +190,9 @@ export interface ShapeKeyValues {
  * The size of the pointer of a cloud callout as a shape reads it: a factor of the size of the callout, or the sizes x
  * and y (pt; one length gives both).
  */
-export type PointerSize = {readonly by: "callout"; readonly factor: number} | {readonly by: "size"; readonly size: Point};
+export type PointerSize =
+	| {readonly by: "callout"; readonly factor: number}
+	| {readonly by: "size"; readonly size: Point};
 
 /**
  * The pointer of a callout as a shape reads it: a vector in the coordinates of the shape (relative, from the border of
@@ -207,12 +211,15 @@ export function nthOrLast<T>(xs: readonly T[], i: number): T {
 	return xs[Math.min(i, xs.length - 1)]!;
 }
 
+/** The name of a part that a shape has (\nodeparts): text, lower, or a cardinal number of a rectangle split. */
+export type PartName = "text" | "lower" | (typeof NUMBER_PART_NAMES)[number];
+
 /**
  * PART_NAME_ALIASES: the other names of the parts, each with the name of its box (the box that the node typesets for
  * it, and the anchors of its part): one is the part text, and second, third and fourth are the parts two, three and four
  * (\let of their boxes and \pgfutil@namelet of their anchors, pgflibraryshapes.multipart.code.tex 433-440, 1341-1366).
  */
-const PART_NAME_ALIASES: ReadonlyMap<string, string> = new Map([
+const PART_NAME_ALIASES: ReadonlyMap<string, PartName> = new Map([
 	["one", "text"],
 	["second", "two"],
 	["third", "three"],
@@ -220,13 +227,13 @@ const PART_NAME_ALIASES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /** PartBoxName(n): the name of the box of the part written n (its name unless it is another name of a part). */
-export function partBoxName(n: string): string {
+export function partBoxName<N extends string>(n: N): N | PartName {
 	return PART_NAME_ALIASES.get(n) ?? n;
 }
 
 /** The names of the parts of the boxes of the first n cardinal numbers (text for one). */
-export function numberedParts(n: number): string[] {
-	return NUMBER_PART_NAMES.slice(0, n).map(partBoxName);
+export function numberedParts(n: number): PartName[] {
+	return NUMBER_PART_NAMES.slice(0, n).map((name) => partBoxName(name));
 }
 
 /**
@@ -349,7 +356,12 @@ export function planAroundText(ex: number, geometry: ShapeGeometry, levels: Leve
 }
 
 /** PlanOnFrame(F, G, levels, paths): the plan of a shape of the frame F, the geometry G, its levels and its paths. */
-export function planOnFrame(frame: AnchorFrame, geometry: ShapeGeometry, levels: Levels, paths: ShapePaths = {}): ShapePlan {
+export function planOnFrame(
+	frame: AnchorFrame,
+	geometry: ShapeGeometry,
+	levels: Levels,
+	paths: ShapePaths = {}
+): ShapePlan {
 	return {
 		frame: frame,
 		geometry: geometry,
@@ -398,7 +410,7 @@ export interface ShapePlan {
 	readonly frame: AnchorFrame;
 	readonly geometry: ShapeGeometry;
 	readonly levels: Levels;
-	readonly parts?: readonly string[];
+	readonly parts?: readonly PartName[];
 	readonly behindBackground?: readonly ShapeUse[];
 	readonly beforeBackground?: readonly ShapeUse[];
 	readonly foreground?: readonly Piece[];
@@ -487,7 +499,7 @@ export function makeAnchors(f: AnchorFrame, g: ShapeGeometry, levels: Levels): R
 interface MadeShape {
 	readonly anchors: ReadonlyMap<string, Point>;
 	readonly outline: Outline;
-	readonly parts: readonly string[];
+	readonly parts: readonly PartName[];
 	readonly background: (special: boolean) => Piece[] | undefined;
 	readonly behindBackground: readonly ShapeUse[];
 	readonly beforeBackground: readonly ShapeUse[];
@@ -526,7 +538,7 @@ export class NodeShape {
 	}
 
 	/** The names of the parts of the shape (\nodeparts): the node puts the box of each at the anchor of its name. */
-	parts(): readonly string[] {
+	parts(): readonly PartName[] {
 		return this.made.parts;
 	}
 

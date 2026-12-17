@@ -27,11 +27,13 @@ import {SVG} from "@mathjax/src/js/output/svg.js";
 import {ChtmlWrapper} from "@mathjax/src/js/output/chtml/Wrapper.js";
 import {SvgWrapper} from "@mathjax/src/js/output/svg/Wrapper.js";
 import {TextParser} from "@mathjax/src/js/input/tex/textmacros/TextParser.js";
+import {NewcommandUtil} from "@mathjax/src/js/input/tex/newcommand/NewcommandUtil.js";
 
 import type {MathJaxClasses} from "./MathJaxClasses.js";
 
 export const importedClasses: MathJaxClasses = {
 	chtml: () => ({jax: CHTML, wrapper: ChtmlWrapper}),
 	svg: () => ({jax: SVG, wrapper: SvgWrapper}),
-	textParser: () => TextParser
+	textParser: () => TextParser,
+	newcommandUtil: () => NewcommandUtil
 };

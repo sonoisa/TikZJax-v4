@@ -29,19 +29,26 @@ import type {SVG} from '@mathjax/src/js/output/svg.js';
 import type {ChtmlWrapper} from '@mathjax/src/js/output/chtml/Wrapper.js';
 import type {SvgWrapper} from '@mathjax/src/js/output/svg/Wrapper.js';
 import type {TextParser} from '@mathjax/src/js/input/tex/textmacros/TextParser.js';
+import type {NewcommandUtil} from '@mathjax/src/js/input/tex/newcommand/NewcommandUtil.js';
 
 /**
  * The part of the MathJax library (MathJax._) that is read here. The loader is there when MathJax is
  * loaded by its components; the output jax and the base of its wrappers are there after the output jax is loaded
  * (preload.js makes the objects that hold them); the parser of the text mode is there after textmacros is loaded
- * (input/tex has it; with input/tex-base, this component loads it below).
+ * (input/tex has it; with input/tex-base, this component loads it below); the utilities of newcommand are there after
+ * newcommand is loaded (input/tex has it; else autoload, where the page has it, loads it at a \def that MathJax reads).
  */
 interface MathJaxLibrary {
   components: {
     loader: {Loader?: typeof MathJaxLoader};
     package: {Package: typeof MathJaxPackage};
   };
-  input?: {tex?: {textmacros?: {TextParser?: {TextParser?: typeof TextParser}}}};
+  input?: {
+    tex?: {
+      textmacros?: {TextParser?: {TextParser?: typeof TextParser}};
+      newcommand?: {NewcommandUtil?: {NewcommandUtil?: typeof NewcommandUtil}};
+    };
+  };
   output: {
     chtml: {Wrapper: {ChtmlWrapper?: typeof ChtmlWrapper}};
     chtml_ts: {CHTML?: typeof CHTML};
@@ -57,6 +64,7 @@ const library = MathJax._ as MathJaxLibrary;
 //
 const mathjaxClasses: MathJaxClasses = {
   textParser: () => library.input?.tex?.textmacros?.TextParser?.TextParser,
+  newcommandUtil: () => library.input?.tex?.newcommand?.NewcommandUtil?.NewcommandUtil,
   chtml: () => {
     const jax = library.output.chtml_ts.CHTML,
       wrapper = library.output.chtml.Wrapper.ChtmlWrapper;
@@ -70,9 +78,9 @@ const mathjaxClasses: MathJaxClasses = {
 };
 
 //
-//  The documents that the startup of MathJax makes have the nodes of TikZJax and their wrappers, and run each convert
-//    as one conversion of its math (TikzHandler), as the a11y components extend them (a11y/assistive-mml.js), so that
-//    the commands of the page act once when convert compiles a math again after loading a font.
+//  The documents that the startup of MathJax makes have the nodes of TikZJax and their wrappers, and tell TikZJax each
+//    compile of a math item and each convert (TikzHandler), as the a11y components extend them (a11y/assistive-mml.js),
+//    so that the commands of the page act once when MathJax compiles a math again.
 //
 const {startup} = MathJax as Partial<Pick<MathJaxStartupObject, 'startup'>>;
 if (startup) {

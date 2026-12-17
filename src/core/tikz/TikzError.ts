@@ -21,20 +21,21 @@ import type {FailurePlace, SourceSpan} from "../../fp/Parsers.js";
 
 /**
  * The kinds of the errors: a syntax error of the input, an error of the input found while evaluating, a state that
- * the code does not expect (a bug), and the errors that are those of the TeX input of MathJax (MaxMacroSub1, a macro
- * that puts itself: section 39, policy-macro-recursion).
+ * the code does not expect (a bug), and the two stops of an evaluation without end, by its depth and by the total size of
+ * its expansions (section 39, policy-macro-recursion).
  */
 export type TikzErrorId =
 	| "SyntaxError"
 	| "ExecutionError"
 	| "IllegalStateError"
-	| "MaxMacroSub1"
+	| "TikzEvaluationDepthExceeded"
+	| "TikzExpansionSizeExceeded"
 	| "UndefinedControlSequence";
 
 /**
  * The names of the table "TikZJax で使えない名前" of section 20 of the specification: control sequences, handlers (with
- * the forms of .ecode and .estyle that write their arguments) and paths of keys (a path is unusable with the paths
- * under it; the keys .unknown of every path are unusable too: Unusable).
+ * the forms of .estyle that pgfkeys does not have) and paths of keys (a path is unusable with the paths under it:
+ * Unusable).
  */
 const UNUSABLE_NAMES: ReadonlySet<string> = new Set([
 	// the TeX programming
@@ -76,7 +77,6 @@ const UNUSABLE_NAMES: ReadonlySet<string> = new Set([
 	"\\pgfkeyssuccessfalse",
 	"\\pgfkeyscurrentkey",
 	"\\pgfkeyscurrentpath",
-	"\\pgfkeyscurrentname",
 	"\\pgfkeyscurrentvalue",
 	"\\pgfkeyscurrentkeyRAW",
 	"\\pgfkeysnovalue",
@@ -107,29 +107,9 @@ const UNUSABLE_NAMES: ReadonlySet<string> = new Set([
 	// the handlers of pgfkeys
 	".expand once",
 	".expand twice",
-	".value required",
-	".value forbidden",
-	".prefix style",
-	".add style",
-	".prefix code",
-	".add code",
-	".ecode",
-	".ecode 2 args",
-	".ecode n args",
-	".ecode args",
-	".estyle",
 	".estyle 2 args",
 	".estyle n args",
-	".estyle args",
-	".estore in",
-	".search also",
-	".forward to",
-	".add",
-	".prefix",
-	".append",
-	".get",
 	".link",
-	".is choice",
 	".is if",
 	".is family",
 	".retry",
@@ -147,6 +127,11 @@ const UNUSABLE_NAMES: ReadonlySet<string> = new Set([
 	"/handler config",
 	// the keys of the libraries of TikZ (remember of animate puts a time into a macro of TeX: section 38, issue-animations)
 	"/tikz/animate/remember",
+	// the keys of the trees whose values are TeX code (growth function: a macro of transformations of the basic layer;
+	// edge from parent macro: a macro whose expansion is read as the rest of the path: section 38,
+	// issue-tree-macro-keys)
+	"/tikz/growth function",
+	"/tikz/edge from parent macro",
 	// the commands of TikZ
 	"\\tikzaliascoordinatesystem",
 	"\\tikzdeclarecoordinatesystem",
@@ -366,8 +351,7 @@ const UNUSABLE_NAMES: ReadonlySet<string> = new Set([
 
 /**
  * Whether the name n that the user wrote (a control sequence, a handler, or a path of keys) is in the table of the
- * names that TikZJax cannot use: a path is in it when the table names it or a path above it, or when it is a key
- * .unknown (the unknown keys are a procedure of TikZJax: section 22, HandleUnknownKey).
+ * names that TikZJax cannot use: a path is in it when the table names it or a path above it.
  */
 /** @spec Unusable */
 export function unusable(n: string): boolean {
@@ -376,22 +360,19 @@ export function unusable(n: string): boolean {
 		return UNUSABLE_NAMES.has(n);
 	}
 	var parts = n.split("/");
-	return (
-		parts[parts.length - 1] === ".unknown" ||
-		parts.some(function (_, i) {
-			return i > 0 && UNUSABLE_NAMES.has(parts.slice(0, i + 1).join("/"));
-		})
-	);
+	return parts.some(function (_, i) {
+		return i > 0 && UNUSABLE_NAMES.has(parts.slice(0, i + 1).join("/"));
+	});
 }
 
 /**
- * Whether n is a name usable in some places only (the table of section 20): \noexpand where the user asks for
- * expansion, \the before the name of a number or a length.
+ * Whether n is in the table of the names usable in some places only (section 20); out of those places,
+ * ReportMacroProblem says the name is not usable at this place.
  */
 /** @spec Limited */
 export function limited(n: string): boolean {
 	/** @branch Limited[run] */
-	return n === "\\noexpand" || n === "\\the";
+	return n === "\\noexpand" || n === "\\the" || n === "\\pgfkeyscurrentname";
 }
 
 /** The reasons of the errors of the names that the user wrote (section 20, ReportMacroProblem). */
@@ -399,6 +380,7 @@ export type MacroProblem =
 	| "undefined"
 	| "not usable in TikZJax"
 	| "not usable at this place"
+	| "command not defined"
 	| "arguments do not match";
 
 /** The words of the grammar (the commands of the language), which the parser gives: defineGrammarWords. */
@@ -413,7 +395,9 @@ export function defineGrammarWords(words: ReadonlySet<string>): void {
  * The error of a name n that the user wrote, for the reason: a name of the table of the names that TikZJax cannot use
  * is not usable in TikZJax; a name usable in some places only (Limited) and a word of the grammar (a command of the
  * language: \draw, \relax), which TikZJax knows, are not usable at this place, not undefined; "arguments do not match"
- * for the use of a macro, whose definition it gives as n.
+ * for the use of a macro, whose definition it gives as n. A command of the pictures out of a picture (InPicture, the
+ * reason "command not defined") is undefined there, as TikZ defines those commands in its pictures only, whether or
+ * not it is a word of the grammar.
  */
 /** @spec ReportMacroProblem */
 export function reportMacroProblem(n: string, reason: MacroProblem): TexError {
@@ -428,7 +412,8 @@ export function reportMacroProblem(n: string, reason: MacroProblem): TexError {
 	}
 	switch (reason) {
 		case "undefined":
-			/** @branch ReportMacroProblem[case reason: "undefined"] */
+		case "command not defined":
+			/** @branch ReportMacroProblem[case reason: "undefined" | "command not defined"] */
 			// (the id and the text of the TeX input of MathJax for an undefined command)
 			return createTikzError("UndefinedControlSequence", "Undefined control sequence " + n);
 		case "not usable in TikZJax":
@@ -443,6 +428,16 @@ export function reportMacroProblem(n: string, reason: MacroProblem): TexError {
 	}
 }
 
+/**
+ * The error of a call of the function f of \tikzmath whose value is used where it returned none (section 23,
+ * RequireValue): a function whose statements end without return.
+ */
+/** @spec MissingReturn */
+export function missingReturn(f: string): TexError {
+	/** @branch MissingReturn[run] */
+	return createTikzError("ExecutionError", "The function '" + f + "' did not return a value");
+}
+
 /** The error of a name n that a table of names of the kind (key, shape, …) does not have (section 20). */
 /** @spec UnknownName */
 export function unknownName(kind: string, n: string): TexError {
@@ -454,10 +449,11 @@ export function unknownName(kind: string, n: string): TexError {
  * The error of a name n declared again where it cannot be (section 20): a function of the mathematical engine that
  * exists (\pgfmathdeclarefunction@check, pgfmathfunctions.code.tex 17-23) or an arrow tip declared with its code
  * (\pgfdeclarearrow, pgfcorearrows.code.tex 122-126), or a pattern declared again (\pgfdeclarepattern,
- * pgflibrarypatterns.meta.code.tex 121-123), each with the text of TikZ.
+ * pgflibrarypatterns.meta.code.tex 121-123), or a chain started again where it is active (start chain,
+ * tikzlibrarychains.code.tex 31-33), each with the text of TikZ.
  */
 /** @spec NameTaken */
-export function nameTaken(kind: "function" | "arrow tip kind" | "pattern", n: string): TexError {
+export function nameTaken(kind: "function" | "arrow tip kind" | "pattern" | "chain", n: string): TexError {
 	/** @branch NameTaken[run] */
 	switch (kind) {
 		case "function":
@@ -472,6 +468,9 @@ export function nameTaken(kind: "function" | "arrow tip kind" | "pattern", n: st
 		case "pattern":
 			/** @branch NameTaken[case kind: pattern] */
 			return createTikzError("ExecutionError", "Pattern '" + n + "' already defined");
+		case "chain":
+			/** @branch NameTaken[case kind: chain] */
+			return createTikzError("ExecutionError", "Chain '" + n + "' is already active");
 		default:
 			throw unknownKind(kind);
 	}
@@ -508,14 +507,24 @@ export function unknownKind(x: never): TexError {
 }
 
 /**
- * The error of a recursion without end (`error MaxMacroSub1` of the specification): that of the TeX input of MathJax for
- * a macro (ParseUtil.checkMaxMacros).
+ * The error of an evaluation nested deeper than its limit (EvaluationDepthExceeded of section 17; section 39,
+ * policy-macro-recursion): a level was to start at the depth limit (Nested of section 17). Only EvaluationState.nested
+ * makes it.
  */
-export function recursionError(): TexError {
-	return createTikzError(
-		"MaxMacroSub1",
-		"MathJax maximum macro substitution count exceeded; is here a recursive macro call?"
-	);
+/** @spec EvaluationDepthExceeded */
+export function evaluationDepthExceeded(limit: number): TexError {
+	/** @branch EvaluationDepthExceeded[run] */
+	return createTikzError("TikzEvaluationDepthExceeded", "Maximum evaluation depth exceeded (" + limit + ")");
+}
+
+/**
+ * The error of expansions whose texts are longer in all than their limit (ExpansionSizeExceeded of section 20; section 39,
+ * policy-macro-recursion): Charge of section 20 went past the limit. Only EvaluationState.charge makes it.
+ */
+/** @spec ExpansionSizeExceeded */
+export function expansionSizeExceeded(limit: number): TexError {
+	/** @branch ExpansionSizeExceeded[run] */
+	return createTikzError("TikzExpansionSizeExceeded", "Maximum total expansion size exceeded (" + limit + ")");
 }
 
 /**
@@ -532,8 +541,8 @@ export function divisionByZero(what: string): TexError {
  * SyntaxError(p, expanded, value): the error of a rule that could not read on at the place p where the parse of the
  * context stopped, whatever is read (a picture, the body of a macro statement, the code of a key, a key value, a
  * written value). value is the value being read (its key, or undefined, and its text), undefined for statements.
- * expanded, for a text expanded already (ReadRequired), tells whether a name has a meaning: a name left in it had none
- * when it was expanded. Only the token where the parse stopped is looked at.
+ * For expanded input, expanded(n) tells whether n has a meaning
+ * at the point where reading stopped. Only the token where the parse stopped is looked at.
  */
 /** The number of the characters of the input before and after the place of a syntax error that its text shows (SyntaxError). */
 const SYNTAX_ERROR_PLACE = 20;
@@ -565,14 +574,23 @@ export function syntaxError(
 		return createTikzError("IllegalStateError", "a failed parse without its failure");
 	}
 	const {span, range} = failure;
-	if (failure.unended) {
-		/** @branch SyntaxError[if p が <unended-path> の覚えた所] */
-		// (a path that a statement or the end of the body follows without its ';': the error of TikZ, with the same
-		// excerpt as a syntax error, \tikz@expand, tikz.code.tex 2496)
-		return createTikzError(
-			"SyntaxError",
-			'Giving up on this path. Did you forget a semicolon? (at or near "' + nearSource(span, range) + '")'
-		);
+	// (the kind of the syntax error that the parse marked at p, told whatever the token there is: each text with the
+	// same excerpt as a syntax error)
+	const near = ' (at or near "' + nearSource(span, range) + '")';
+	switch (failure.issue?.kind) {
+		case "unendedPath":
+			/** @branch SyntaxError[case p.issue: unendedPath] */
+			// (a path that a statement or the end of the body follows without its ';': the error of TikZ,
+			// \tikz@expand, tikz.code.tex 2496)
+			return createTikzError("SyntaxError", "Giving up on this path. Did you forget a semicolon?" + near);
+		case "mathKeyword":
+			/** @branch SyntaxError[case p.issue: mathKeyword(w)] */
+			// (a statement of \tikzmath whose text after its keyword does not fit the keyword: the decision of the user)
+			return createTikzError("SyntaxError", "Invalid syntax for '" + failure.issue.word + "'." + near);
+		case "printBraces":
+			/** @branch SyntaxError[case p.issue: printBraces] */
+			// (a print of \tikzmath whose text is not in braces: the decision of the user)
+			return createTikzError("SyntaxError", "The text of 'print' must be enclosed in braces." + near);
 	}
 	var m = /^\s*(\\(?:[A-Za-z]+|[\s\S]))/.exec(span.text);
 	if (m === null) {
@@ -613,18 +631,30 @@ export function defineBooleanRule(rule: unknown): void {
 }
 
 /**
- * ReportKeyError(kind, P, V): the error of a key P: one that requires a value used without one, or one whose value V
- * (its text as written, Trim(V), in the message) is not true or false for a boolean key (pgfkeys.code.tex 1109-1153).
- * A key that is not defined is not in the table of the keys (UnknownName).
+ * ReportKeyError(kind, P, V): the error of a key P: one that requires a value used without one, one that forbids a
+ * value used with one (.value forbidden), one whose code typesets a text in a picture, out of the texts of its nodes
+ * (section 38, issue-key-code-text-picture), or one whose value V (its text as written, Trim(V), in the message) is
+ * not true or false for a boolean key (pgfkeys.code.tex 1109-1153). A key that is not defined is not in the table of
+ * the keys (UnknownName).
  */
 /** @spec ReportKeyError */
-export function reportKeyError(kind: "value required" | "boolean expected", P: string, V: string = ""): TexError {
+export function reportKeyError(
+	kind: "value required" | "value forbidden" | "text not allowed" | "boolean expected",
+	P: string,
+	V: string = ""
+): TexError {
 	/** @branch ReportKeyError[run] */
 	var w = trimmed(V);
 	switch (kind) {
 		case "value required":
 			/** @branch ReportKeyError[case kind: "value required"] */
 			return error("The key '" + P + "' requires a value");
+		case "value forbidden":
+			/** @branch ReportKeyError[case kind: "value forbidden"] */
+			return error("You may not specify a value for the key '" + P + "'");
+		case "text not allowed":
+			/** @branch ReportKeyError[case kind: "text not allowed"] */
+			return error("The key '" + P + "' cannot typeset text here");
 		case "boolean expected":
 			/** @branch ReportKeyError[case kind: "boolean expected"] */
 			return error("Boolean parameter of key '" + P + "' must be 'true' or 'false', not '" + w + "'");

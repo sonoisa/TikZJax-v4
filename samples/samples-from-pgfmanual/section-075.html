@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§75　Through Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§75　Through Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=845">PGF/TikZ 3.1.12 · PDF p. 845</a></header>
+<nav><a href="index.html#section.75">目次</a> <a href="section-074.html">← §74　To Path Library</a> <a href="section-076.html">§76　Tree Library →</a></nav>
+<p>1 組　掲載ページ</p>
+<nav class="pages"><a href="#p845">845</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p845"><a href="../../references/pgfmanual-3.1.12.pdf#page=845">PDF p. 845</a></div>
+<article id="p845-ex-1">
+<h2><a href="#p845-ex-1">p. 845 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{through}
+\begin{tikzpicture}
+  \draw[help lines] (0,0) grid (3,2);
+  \node (a) at (2,1.5) {$a$};
+  \node [draw] at (1,1) [circle through={(a)}] {$c$};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=845">原図（PDF p. 845）</a></h3>
+<img width="127" alt="PDF p. 845 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.75">目次</a> <a href="section-074.html">← §74　To Path Library</a> <a href="section-076.html">§76　Tree Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§68　Resource Description Framework Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§68　Resource Description Framework Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=764">PGF/TikZ 3.1.12 · PDF p. 764</a></header>
+<nav><a href="index.html#section.68">目次</a> <a href="section-065.html">← §65　Plot Handler Library</a> <a href="section-069.html">§69　Shadings Library →</a></nav>
+<p>2 組　掲載ページ</p>
+<nav class="pages"><a href="#p770">770</a><a href="#p775">775</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p770"><a href="../../references/pgfmanual-3.1.12.pdf#page=770">PDF p. 770</a></div>
+<article id="p770-ex-1">
+<h2><a href="#p770-ex-1">p. 770 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{graphs,rdf}
+\tikz [dfa]
+  \graph [math nodes, grow right = 1.5cm] {
+    q_0 [state, initial] -&gt; [transition = a]
+    q_1 [state]          -&gt; [transition = b, loop above]
+    q_1                  -&gt; [transition = a]
+    q_2 [state, final]
+  };</code></pre>
+<p class="input-note">オートマトンの状態と遷移を描く共通スタイルを補っています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\usetikzlibrary{graphs,rdf}
+\tikzset {
+  dfa/.style        = { semithick, &gt; = To [sep] },
+  nfa/.style        = { semithick, &gt; = To [sep] },
+  state/.style      = { circle, draw, minimum size = 1cm },
+  final/.style      = { double },
+  initial/.style    = { draw = red }, % to keep things simple
+  transition/.style = { edge label = {$#1$} } }
+\tikz [dfa]
+  \graph [math nodes, grow right = 1.5cm] {
+    q_0 [state, initial] -&gt; [transition = a]
+    q_1 [state]          -&gt; [transition = b, loop above]
+    q_1                  -&gt; [transition = a]
+    q_2 [state, final]
+  };</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=770">原図（PDF p. 770）</a></h3>
+<img width="162" alt="PDF p. 770 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPMAAACECAIAAADKs4oRAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAfJ0lEQVR4nO2dC1xM+f//q5lpytQU3SRJQqXIpRKJbkShC6GoiJBYauWWyCWktDaUKJLLJlm3CImki8rl67Iba9MitqVEzUyXqdn/e5rfY/7zUDPNzDkzpx2nx/PRo5nOmfN5z3md9+f9/lzlWKxWGu0JDo4s8e+//8qxWC002gMcHFkCVzaObIIrG0c2wZWNI5vgysaRTXBl48gmuLJxZBNc2TiyCa5sHNkEVzaObIIrG0c2wZWNI5vgypYG+/aFOzuPs7AwfvQoC/PCfCfgypYGjY3le/f+qKRE/vy5BPPCfCfgypYSixd72dmNwbwY3w+4sqXEkCEGERHLMC/G9wOubGlQWXldTk4uJycZ85J8P+DKlgbHj0crKpJyc1N27VqzbNmcU6diMC+SzIMrWxosXOihotIrNXUH/P31a6mmpjruvyUNrmxpYGSkv3z5XO5LR8exPj6umJdKtsGVLXFevcr5JsgeOtTA2Xkc5gWTbXBlS5wTJ3aRSMRPnwo5Lz9/LiEQCKtX+2FeMNkGV7bECQ8PtLIy5768ejUJXHhW1n7MCybb4MqWOBs2LPH2duG+9PObaWs7CvNSyTy4siXOhQsJDg7WnL+zsxN1dbUePszCvFQyD65saeDvPzMxMfLw4a3TptlVVGRjXp7vAVzZUuLFi+znzy9hXozvB1zZOLIJrmwc2QRXNo5sgisbRzbBlY0jm+DKljhfvtw/e3bfkiWz7O2tp0+ftHbtooKCdMxLJfPgypYst26lmpgYqqmpzJ49JSoqZPVqP0fHsQoKCu7ujpWV1zEvngyDK1uCpKRsJxIJa9b419QU8L7/+PF5O7sxfftqlpScwbyQsgqubEmRlbUfZH3kyLYu/9vQUBYU5K2l1efly6uYF1UmwZUtEX7//QqVSomPXyfgGBD35Mnjx44dAX9gXmDZA1e2RIBMccqU8Y2N5YIPq6rK1dRUP3QoEvMCyx64stEnPz+NQCA8fXpRmIMTEyO1tTW48xJw0AJXNvp4ejr7+roJefDnzyU6OhpJSVswL7aMgSsbZaqr75BIxNu3jwt/SlhYwKRJVpiXXMbAlY0yR45s09PTEemUhw+zFBQUXr++gXnhZQlc2SgDccjixV6injVwoF5ychTmhZclcGWjzNChBmlp0aKe5e3tEhTkjXnhZQlc2WhSU1MgLy8vxjTHmJgw3vntOMjBlY0m+flpioqkL1/ui3pidnaimpoK5uWXJXBlo8mxYzv19fuKceLLl1fl5OSqqnIxN0FmwJWNJrt2rbG3txbjRHDzoOzS0gzMTZAZcGWjSVhYgJvbRPHOJZGIN2+mYG6CzIArG02Cg+f5+c0U71wqlXLx4gHMTZAZcGWjyZIlswDxzgVl44v9oQiubDQBWQcEuIt3Lq5sdMGVjSYhIb68i1OKhIpKr+vXj2BugsyAKxtNIiODXV3FzCDl5OREGkeFIxhc2Wiyf/9Ga+vhYpxYW1sEyn78+DzmJsgMuLLRJD1995AhBmKcWFGRDcp++zYPcxNkBlzZaALhhKIiSZh5jampO7S1Nbjj+65eTaJQlDEvvyyBKxtN/vrrFrje33+/0u2RdXXFe/f+CFljYKDX16+lCQmbjIz0MS+/LIErG2VUVSnXrh0W8uDy8rPgudetCwwN9eekniUlZ6KiQtzcJo4dO+K33y5jbs5/F1zZKGNuPkSkuehFRacggJk0yXLpUu8ZM+zB5dvZjQkPDzx4cDP4cszN+e+CKxtlZs+ewrupqTD4+LgqK5P79FGbONGyvDwTcxNkA1zZKLNjxyobGwuRTjl37idw1VOm2IoxsBuHH7iyUSYnJ1lJiVxfL4JG37/PX7BgRnX1HcwLL0vgykYZTp9LWRk+0hpjcGWjj6mpUXz8esyLgTmNjeVPn168cCHh6NFtu3eHbt++CoiNXXv8eDTUbJJeZFkqyn6bR39wjpGTzLhyiM3t4/Tfr9BqizD/6iUEZJCQR3Jfvnt3+8GDc9evH7ly5RCQl3fst98uy+pyZ3V1xdnZiatX+1lZmVMoylB9qampGRsb29nZOXX82NjYDBw4UFmZ/S8NDTV7e+uoqJC7d0+gvmynZJT9Nq8pfXfr8rltI01YGmr/yskBrF5KLHVVNgQC+6WCQrt+X6aTTcvWFYybKTQZauE6fXrvpEmWK1b4jBplCjdPruNHWZmsrq4KEAgEeCkvL6+v39fBwXrLlmAQvQzkjrm5KX5+M6lUioqKioeHR1xc3P379//5559/O34YDMbnjp/W1lZ4yWKx3r59m5ubu3nzZgcHBxKJpKenExrqj+Luxqgqu664KXVHm701qJal1YfpNbl5Tyjj2mH64/O0f+79/8May2mvb9BLM5pOxrSEB7aNH8kiK7J6U1v9ZjLunsD8DokNZI3p6XtArEQiQVOzt6en065da8CBPXqUxbsyPNTRr1/fKC3NOHMmdt26QDu7MZBxgiDmz58O4sDcClEBXwvRhYWFMZFIBEFfu3YNtFtbW5uVlRUeHu7o6AgOW1VVVY7nR0tLy8zMbObMmdu2bcvLy6PRaF++fDl58uT48ePhv1OnTkDle0BJ2VU3W0L9WZrq7f20W8ICGKIu5V9b1JQZz/R0YimS2kYPazoeTftPLSn99m3ehg1LdHQ0dHW1Vq70vXfvZLfrC/MCSWdmZrynpzNI3Nx8yJEj2/4rfTQgQUgqIN6Iiop6//59TU3NgQMHLC0toUaCZ9vNbSJ8LampO65eTSovP/vs2UWgqOjU5cuHDh7cHBLiC14AIhZw2C4uLqdOnWpsbHz+/PnixYuhWps2zQ5hFyxiZX8qbNkSzKIotw8zgggEaVBRlduyLpClSmkbYcy4fAjzO9ctEFZCVqSmpmJsPBBcl0iNfZ2BJyQiYlnv3lQTE8MePifyw4f8gAB3kGBYWBh46FevXvn5+YHbHjx4wLZtKyGvEPLZ/vy55Pbt4+AO4EmAJ2T9+vUfP3588eIFeHQyWXHHjlViP+SIlM3IO9ZupN/eX4ftZUXxUt1Qfac1aDaLSGDOnUbrwa28BQXp4LHAVScmRqKYAFVX31m1aj6JRAQv3jPHtd65kwZJAkQUDx6AxD8sWrQInLSr60RwxiJVVryAU0hLix450oRCoezcubOpqQniGW1t7bFjR4i34Ym4yv5a2rJpKcTHrT8soEkmzaeXn20bZQrhDePGUczv5TeAIwFXDeJbunTON7srocXjx+dtbCzgsbl06SDm9vJy+PBWMBxcNYgvJSUFHO3EiZZo7QMIDwakH4MG9TcyMoL8Evy3q6srVGI3RNeAWMr+kM90sW3X02FIen2MhrKWzcvh+WnuSc3DIGXwT1pafYQf0yceUA9wnp+9e3/E3GoOGzcGkcnkM2fO1NXVcTR39GjXW0whAUKUTZuWguFr1qxpaWmJiIiAv9Mh1hXlQ0RXdtXNdrPBEAfTpbUpVtMvcaxeSq0rfaV/IzsDocKIEcYQhEhtiCkkl1QqZcmSWWJX9GgBMRJ46MLCwoqKiqFDh44ZY/b8+SXJXS4v71j//jqOjo4Qx6empiooKJw4sUv400VTNv1VDlvWk6xokqmC+QEBPYtKaV3hI82Lduavv24NHz7U2nr4u3e3pXldqOs1NdWxFffWrSuoVGpRURHE1hD+zp8/XQqdTVVVuRMmjLawsKiurk5LSwPPnZ2dKOS5oij7n3ttI03aJlrS6oql/80y7qSBuFu2rZT+pTnU1RVbWpoB//C2zUuL+/d/AXGvWxeIie0pKdtJJFJeXt7jx48hwwPnLbVnDL5tFxdbc3NziLl3796trEyG/FWYE4VWdmM509OpzdKM9hGzbmHG1SSWIgmCE0yuPmfO1GHDjN6/z8fK/Nu3j/fqpSTGsvMIKS/PpFCUk5OT//jjD01NTZC1lAsAYbed3Zjhw4d/+fIlKCjI0FBPmLsgrLLZmZymutRia340J21hKZPpUh+eHxu7FoJdITfCkxxJSVvAaRUXn5baFWtri0xMBvn7+9PpdHCcs2ZNwSQiAimDW/Hy8mpubra0tJw506HbU4RSNuPeSbazPLtP+iZ1huntAvkrTcSBFq9e5axZ4799+6r9+ze+fZsn0mpM5eVnQU8nT8Zgbjvg5zcT7nGdiAGh2ObDWYMGDQJn6efnB9f9iF2NDSl7797U+Pj4ly9fksnd3w4hlN1Q1jbKtLXn7KLyIb9dV6s5dq3wp4CTGzx4AISq8PeDB+cGDeo/bpyw014aGspsbCzmzp2GveEd/P33XaiON29eLgXzHz7MUlQk3b59+9dff4Vn+9GjLGxtP3MmFjT96tWr2NjY/v114KsQcHD3ym4+uLldRwP0hK1VvDSdimGpqdCE2yHgw4d8La0+vLNuBw7U+/HHhUJe6+jRberqqj1qN4JLlw6CzioqsiVt/vTpk2bPnk2j0fT09HbsWIW54TT2LrJOzs7OLS0txsbGgh/v7pRdUwDhdXPP2xi8bcLo1kWewhwJGU+fPmrcER2cJUGuXBFqUArkLuAb4uLCMbf3G5ydxwm5NKbY5uflHSMSiVD1r1+/3tTUqIeMs62svA7pbEZGRlZWlqoq5c2bW/yO7EbZzTFh7YMH0JAN9JEE7BZuRRL9z+7nZWhra/CK4NSpGBKJKGRbLGRs/fppg74xt/cb8vPTFBQUnjy5IDnzPTwcAwICamtrKRTKLxi1R3VJRMSyYcOGMZlMcNtbt67gd5hAZTeUtQ/QbY5fh7kxXdJmPbylu/bdP/+8Di7qp582cN8JCvIWcm55Y2O5iYkhZF2YW9oltrajli2bIyHzX768SiAQHj58GBkZaW4+BPPuT14gvlJR6XX58uXk5GSoUfkNBhSk7KYLCSyKco8dbdeUFg2RkuBGkmfPLsKt5XZcwR0aMsRg7dpF8PfOnT8I/vycnGQyWVFAfYct6el7NDTUBAcJYpu/a9caCwuLtrY2XV3dxMQeF4sGB8+bPHlyY2Njr169+PVKClI2c+40Js98vh5HbRFLldIkcBxzQ0MZPNbc8QaQSEGyD5r4+LGw2+aFwEAvT09n7M3kQ21tUe/e1PPnf5aE+eCnY2JicnJywDti2NLHj7KyDAjGqqur582bx28vcP7K/nKfpaHWlNEj2rD5wfRwbA3sZpNzeKanTBmflbUfYrJr1w7Db6jEw8MDX7zopm1BR0dD+h1+IuHvP9PHxxV18zmbU3ImE8yZMxVzM7sEKp/ExERIJbW0+nQ5OJ6vstkpGoHQoxr7OtOcsKl9oF63h4F7e/DgHLd9APLrblOo8vJMCDQ/9GzzwRlDQNJtECyq+Skp201NTUEZffv2TU3dgbmZXRIa6u/i4lJfXw/Ou7z8bOcD+Cq7ZecPbWNHILw8p+tr27aV+/aFc0bro2se/fmlf+Xk6N15XwH873+/dvl+fPz6YcOMerj5VVU3wbkK00LCjy6ndUH9HhgYWFFR0bGt8M2eaT7URcrKypAJmJmZ/fzzxs4H8FU209OpZbUfkmsXF58ePnwoZ549BEYTJox2cBBnf1vBtGtrIAmZIAy9cCGh8/sBAe6LhGsvx9Z8A4N+SNwqbxTOZcwYs7i4OKjoDQ27rw+xMv/9+3x48F68eAEhU1BXHeR8ld1uYtictEXsC3O6vqBe476jp6fDbX38+++7BQXpqIxybnOwRjK0dd481y7TRGvr4Ug6aASbT+sYnIlKv+aMGfbr1y8W+/QlS2ZNm2b3zZuqqhTIHSMiIsTeTUqw+RAdFRWdgtoSYWMiPJbnzp3bvXt3lzuC81U2S5nMuJok9lVXrZqvqanObWt8/foGPGGcdSQgjwkM9MrLO/bTTxvgm0XYudXqN1PIzsguuXv3BMTT8EV/8z6kj4KbHcQ2Hz52584fRowwjkejoyA4eB48nGKfDtEIxKm863u8ecPupHzz5g187mpxK20B5l+8eGDt2kVnz+6DB3LUKFMkm045Oo7ds2cP1C3w2HT+Lx9lfypkx68IrqqtrcGbVqens8eMQxJTU1MAWS23IQkkfvw4ovaHlg1LmEKMaRRAUNDsQYP6f7PMHIlEvItgWR9+5tM6guPPn0tcXGwh+kRSbA4QxU6aZIXkE374YUG/ftrcHUggfgAVtrS0ODk57d4diq75oPXx40dyRzKtXOlrZWUudsl9fd1CQ0MLCgrgZnX+b9fKpr+8CsqmibskAKQO33R9gYI5NwA8Fm9mlpCwycnJBsmNgVCE6WKL5BNAZxAC6uv3vXLl/xYV4MRwYk/yE2A+F7SUDSGT8OMWuwTUBiEN1FHnzv3U0FAGnpVCoYAsRowYwd0gCi3zwaPBhbjbXsLngyjFjkmgwl++fPmjR4/gcp3/y0fZFdlsZYs7fwQ0ARe7yhPMGBnpR0YG0zqm0/HeCXDYgwcPQHJjQNmF5oM5S+aJjZqaCnzFUGZO1sjZw07IwXQimc8FLWWDgMzRM9/La/LNmylUKhVkoa+vf+zYTgmZz8HHx1XUVfR5AWX7+Pg8ffpUesrmdH2BD+B++3Dtmx1LOECMBWky90hOiyySWwvKrp0wmrPMqdiEhQUQiURQG2cIMqc1TWxlCzCfC4rKhgodofkREUs79sqxKi3N4Cp76NCh4ilbGPNpHQ0mEAQiWaISlB0YGCiasmnvbrPjbHFvLa2judHZeVxW1v7t21dBCZSUyJwRc/Ds8j6mBw5EQJCH5Na2bAlmdsruRQKiQMiieNvOoIKGLwtuM+rmc0FL2fD5trajkHwCSBDM37///5qEIZmWl5dnsVi2tuKXsFvzIayHAxDOvlu40CMkJKSoqEgUZdMesIgERr5Qk4T58elTIbhAiKKgip840ZLzZkbGPhMTQ+4x0dGrp0wZj+Qqrcvnts6fLvbpf/11q08ftT17vk2VoCYRfgEA4c3ngpay169fDFGy2KdDMqep2Zt3DAmna/3Tp0+enp4bNiyRhPkQroDcOf27OTnJYl8CDI+Kirp8+TLcwc7/5d+e3U+7SZSFSwQwZIhBRMQyzt+QnBkY9OOuGAa5BcJFhpgz7FtC/cU+HeoQE5NBnZMYeBOt1Y94zeeClrLnzJmKZDJ5bOxaCIJ5G14hloCYGxwhuEMk7Yn8zAc/DWW+d+9kcfHpu3dPBAS4i/3Jw4cPTUlJSUpKGj16WOf/8lV2m701VPTIDQNLwAfwLhR24UKCn9/MgoL0gwc3Q4WC8PPbTQybEEjQ1NSIN4vn4u7uKHZrrmDzodbauDFowADd8eNHwnPV5ZgH4bG0NEPyhAwbZtS50xvC39TU1OTk5FGjTNE1H6oICD5519J2Ebddq77+PuQGxcXF8AR2OSyM/7iRUH+mhyNCw4KD5zk4WJuZDYaKg3ddturqO5BS8BuzIQI1BSwCgVH4bT+L8GzatLTLEdjwPvLeYH7mo0VdXTGRSBByZZkuWbcu8NWrnG/e9PR0Dg0NvXfvHkhH1EnyUjO/pOQMPBgNDQ329vZdzqzhq2z2anoQvvTsFdqbzv/MolIksRMIuBkqlYL65inokpubAuJDffx0TEwYyIXBYCgqKkp6VU6xgTjKzMyMyWT26tXraled5fzHZ7/NYykoMO6dxNwGAbSG+CLspuFHbW1Rx4IExzG3UQBQsSBsGOkSCILJZDK4QwcHh1AEOYxEcXKyCQ8P51QsXQ7KFTSnps1uTEtYAOY2CKB9oF5zwiYJfbij49gffliAuY0CMDExRCUN/YavX0s1NNQyMzMTExMHDx7QoyZBcnj37jakuaWlpRs3boTb1OUxgpTdHLuWPa6/p9bI7JWrCAQaggHEgjl8eKuenk6PDUgKC08RCAQk46cFsGTJLA8Pj9raWghIxFiVXdLA82xkZNTe3m5oaJjEZ0SqwLnr1XdYZEXBEw0xpHXBDKY70hxXAB8+5HcsbdFD58sFBXk7O4+T0IdDfg+a/vz5s7e39+weNhcW6hCoSaKjo+/cuQOhCL8NT7pZb6Q1wB1hD5+keH2DpURmIGjnF4ZVq+bzjgXoObx5c0tJiXxWkistmpoa7dmz59GjR0QiAYVWLPQAX0OlUuvr6z09PX193fgd1o2y6Y/Ps+TkEHZGSgL2NqoIBkAKyR9/XIP7iqSfTEKsXu1nZjZYopESBGO6urp0Ot3Nza3nzPOFHMDEZNCmTZueP38uLy8vYFna7tf1a/V1a+vUOYwt9OeXWCQiQyoNUkuXzrGyMu9RWdSff14nkxUl6rBpHYN7DQz67du379mzZ0Qi8datVMwNp3WMr9LR0fn69euCBQvc3ARN+ele2fTK6+xlPcQa9iUhmE42TE8n6VyrsvK6mppKl/2UWOHp6cSvQQBdjh+PVlNT+/jx45o1a8BTIum1QYXff78Cmc/Zs2dLSkqgLi0rEzRkTaj1s5tj17KXha/sfhE9KdCcHMWiKCOZry4qiYmRVCql2/VJpMOJE7vg7iKZZCUSdnZjfHx8ICYxNDSE6gtDwznzcaZOndrc3Dxs2LBuG2SF2/OgsbzN3ho8JZrbmYoF/dlFFpXSLN31uCAUmTHD3tZ2FOabRj97dlHKFcjDh1nKyuS0tLQHDx4oKipiuPxIcPA8iPtramqgAhkwQLfb3YKE3c2D/vIqZ091rAxj8+ZWu/FAJhbZTFVVrp6eDrZOi7Ojhae0wjAu8fHrqFTqy5cv09PTQeUibReBFjExYcrKyvfv38/JySEQCJ3nMXRGhL3FGPlpLGUyZpuOfiqERJa9BVRtESYFuH//F7iv0dGrMbk65HOTJ4+3sDDGZJW9uXOnmZmZffnyJSoqCgKzvLxj0rz6oUORJBLp0qVLT58+hWdMyHnHou0H2ZQZz1IkNe/vYkkeyfKxkOk4tt3EUMh9DiTE5cuHSCSi9Ff/B1lDOGRiYvj69Q1MDIfHydLSbNy4cRBwb9iwAQL9LpcfkgSxsWvJZHJmZmZlZaWent6SJbOEPFHkPXybMvaxlMgtUSHSi7n/utVmN4Yta4zuKy/nz/8Mnnv9+sVSawd89+62s/O4QYP6v8R0YzdOLOTo6AieOy4uDpxo54lI6FJXVxwQ4E6hUMBbg6whhfXwcBQ+1RFn33VGTjJ7R11fNynsDckoPt1upN9mY0GT7ra5Arhx42jv3lSId6WwnmV5eaaRkT74y56wUU5V1c2RI03GjBnz999/Z2dn9+nTx81tIr/ObYQ8epQFoRf8PHv27MmTJ/369QNZi7T5hDjKBuj/+xWcaPtQAwkOc20oa44LZ5EVW6EC6mHbiTx5cgG+d/Cj+RLrnW1oKIuPXw/1w7x5rrUYpRadAc/dsTaLfnl5+Zs3b2xtbTU1eyckbEKxN7SmpuDHHxcqKZEDAgIaGxszMjLAbS9fPlfUhikxlc3mn3utgV4sEpE9DRHtbdgZRafAT7MX8Ea2gpTkgNAzKGg25OnwpaO+sS+46kmTrNTUVMRby0ai1NffX7HCR1FRMTY2trW19cCBA2pqaubmQ06f3otQ358+Fe7bF66jo2FkZHTjxo36+vply5bBs71frLwOgbI7YFw51DbCuF1HoxmiLoH78wkJ/WEWxDmQp7YGuPeEwFow168fGTXKVFNTfdu2lagEJ1Ab+PnNhDx1wYIZf/xxDXMD+fHrrz+DBK2srEpKSj59+hQREaGurg6VWFRUiBhraxUWnuIsBThgwIBDhw41NzefOXMG8kUIfsReGwOpstlA2JAY2W7Qjx18h/jSH5wT50M+lzSd/5npZMOSl2fOsGdIcQNmhEAqmZq6Y8gQAwpFeenSOZwNRUUFHCFoZerUCfLy8vAbyZKCUuPNm1uQ4UGB586dW1FRQaPROqaRj5aTkwNFrl7tl5Gx78WL7C6jCMgOIZI+dmzn4sVeBgb9oOpzdnY+f/58W1tbbm6ujY0NfJnbt69CspopGsrmANJMi26bMBqk2T54QMtqv6bM+G6jFPqzi82HIplek+GpYFGUwU8zOi2L+p8A7gFUx/b21nCnBw7UCwnxhfvabZQC7u3w4a2zZ0+BwKNXLyUfH1fJBe4SoqwsA/JIkKaHh8e1a9dAmlVVVRCiuLu7gxcHlUPEbGjI9r4cID/R1dUiEgnwL4jX/fz80tPT6+rqGAzGiRMnxo4dC8cHBXkjn1GBnrK5vL7RfHAz092Rpa76r5wcS1O9zW4M09Opdf701kWeAHP2FKbbxLZRphBywAHwGLQGz2u6dJCG9YAbVKiqyoXg2NPTSV1dFW6ehobahAmj4aWvr9uiRZ6At7fL9OmTIIYhkxXhACMjffD04LB7TpooBpAYLFs2h0qlaGhozJ8/H9I+CFFAWyDZu3fvnjt3DlSb3PFz+vTpCxculJaW0ul0OKCysjIxMdHNzU1ZWbl/f50tW4IrURqeJAFl80B/fgk8d3NMGGSZrUHeHGW3rvRtCQ9sTo5izxvoqVvyoQK45MzM+Li48NBQf5AvR9krV/qGhwcmJW3JyUmuli3za2oKzpyJ9fKaDM8zxyW7urqGhITs2bMnISGBo+z4+Pjo6OiFCxc6Ojr27t0bDoMqDmKSa9cO16PaAiZZZeN8t0AqDGH0unWB8+dPhyDN2no4JxoZP36kg4M1xBuRkcG//BInuV5VXNk4sgmubBzZBFc2jmyCKxtHNsGVjSObcJTNpNN/w8GRJUDZ/w+oLZaylEic3QAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p775"><a href="../../references/pgfmanual-3.1.12.pdf#page=775">PDF p. 775</a></div>
+<article id="p775-ex-1">
+<h2><a href="#p775-ex-1">p. 775 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{graphs,rdf}
+\tikzset { rdf engine on }
+\tikz [dfa]
+  \graph [math nodes, grow right = 1.5cm] {
+    q_0 [state, initial] -&gt; [transition = a]
+    q_1 [state]          -&gt; [transition = b, loop above]
+    q_1                  -&gt; [transition = a]
+    q_2 [state, final]
+  };</code></pre>
+<p class="input-note">オートマトンの状態と遷移を描く共通スタイルを補っています。RDF の出力に必要な対応付けも定義しています。</p>
+<details><summary>TikZJax への入力（設定などを含む）</summary><pre><code>\usetikzlibrary{graphs,rdf}
+\tikzset {
+  dfa/.style        = { semithick, &gt; = To [sep] },
+  nfa/.style        = { semithick, &gt; = To [sep] },
+  state/.style      = { circle, draw, minimum size = 1cm },
+  final/.style      = { double },
+  initial/.style    = { draw = red }, % to keep things simple
+  transition/.style = { edge label = {$#1$} } }
+\tikzset {
+  dfa/.style = {
+    semithick, &gt; = To [sep], % as before,
+    rdf engine = {
+      prefix = { automata: http://www.tcs.uni-luebeck.de/ontologies/automata/ },
+      get scope curie = \mylibAutomatonCurie,
+      statement = {
+        subject     = \mylibAutomatonCurie,
+        has type    = automata:types/automaton },
+      statement = {
+        subject     = \mylibAutomatonCurie,
+        predicate   = automata:properties/deterministic,
+        object      = "yes" },
+      get new resource curie = \mylibStateContainerCurie,
+      statement = {
+        subject    = \mylibStateContainerCurie,
+        is a sequence },
+      statement = {
+        subject    = \mylibAutomatonCurie,
+        predicate  = automata:relations/hasAsStateContainer,
+        object     = \mylibStateContainerCurie },
+      get new resource curie = \mylibTransitionContainerCurie,
+      statement = {
+        subject    = \mylibTransitionContainerCurie,
+        is a sequence },
+      statement = {
+        subject    = \mylibAutomatonCurie,
+        predicate  = automata:relations/hasAsTransitionContainer,
+        object     = \mylibTransitionContainerCurie } } },
+  state/.style = {
+    circle, draw, minimum size = 1cm, % as before,
+    rdf engine = {
+      get scope curie = \mylibStateCurie,
+      statement = {
+        subject     = \mylibStateCurie,
+        has type    = automata:types/state },
+      statement = {
+        subject     = \mylibStateCurie,
+        predicate   = rdf:value,
+        object      = scope content },
+      statement = {
+        subject     = \mylibStateContainerCurie,
+        has as member,
+        object      = \mylibStateCurie } } },
+  initial/.style = {
+    draw = red, % as before,
+    rdf engine = {
+      get scope curie = \mylibStateCurie,
+      statement = {
+        subject     = \mylibStateCurie,
+        has type    = automata:properties/initial } } },
+  final/.style = {
+    double, % as before,
+    rdf engine = {
+      get scope curie = \mylibStateCurie,
+      statement = {
+        subject     = \mylibStateCurie,
+        has type    = automata:properties/final } } },
+  transition/.style = {
+    edge label = {$#1$}, % as before,
+    rdf engine = {
+      get scope curie = \mylibTransitionCurie,
+      statement = {
+        subject     = \mylibTransitionCurie,
+        has type    = automata:types/transition },
+      statement = {
+        subject     = \mylibTransitionCurie,
+        predicate   = automata:properties/symbolReadFromTape,
+        object      = "#1" },
+      statement = {
+        subject     = \mylibTransitionCurie,
+        predicate   = automata:relations/oldState,
+        object      = (\tikztostart) },
+      statement = {
+        subject     = \mylibTransitionCurie,
+        predicate   = automata:relations/newState,
+        object      = (\tikztotarget) },
+    statement = {
+      subject     = \mylibTransitionContainerCurie,
+      has as member,
+      object      = \mylibTransitionCurie } } }
+}
+\tikzset { rdf engine on }
+\tikz [dfa]
+  \graph [math nodes, grow right = 1.5cm] {
+    q_0 [state, initial] -&gt; [transition = a]
+    q_1 [state]          -&gt; [transition = b, loop above]
+    q_1                  -&gt; [transition = a]
+    q_2 [state, final]
+  };</code></pre></details>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=775">原図（PDF p. 775）</a></h3>
+<img width="162" alt="PDF p. 775 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.68">目次</a> <a href="section-065.html">← §65　Plot Handler Library</a> <a href="section-069.html">§69　Shadings Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

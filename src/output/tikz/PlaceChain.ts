@@ -67,16 +67,16 @@ function cellOf(item: ArrayItem): CellPlace {
 }
 
 /**
- * A reading of a math: the math of the page (no start: its states are those of its places, Page), or the text of a node (its
- * state at its start), with the parsers visited in it that are still reading, the last the newest (a few).
+ * A reading of a math: the math of the page (no start: its states are those of its places, Page), or a text reading,
+ * the text of a node or the group of a print (its state at its start), with the parsers visited in it that are still reading, the last the newest (a few).
  */
 interface Frame {
 	readonly start: Env | undefined;
 	readonly log: readonly TexParser[];
 }
 
-// the readings that are open, the last the innermost: the math of the page (startMath) and the texts of nodes being
-// read in it (within); a reading and its parsers are dropped at its end
+// the readings that are open, the last the innermost: the math of the page (startMath) and the texts of nodes and the
+// groups of prints being read in it (within); a reading and its parsers are dropped at its end
 const reading: {readonly frames: readonly Frame[]} = {frames: []};
 
 function innermost(): Frame | undefined {
@@ -172,7 +172,10 @@ export const PlaceChain = {
 		Object.assign(reading, {frames: []});
 	},
 
-	/** f, while the text of a node whose state at its start is start is read: a reading of its own, dropped after it. */
+	/**
+	 * f, while a text reading (the text of a node or the group of a print) whose state at its start is start is read: a
+	 * reading of its own, dropped after it.
+	 */
 	within: function <T>(start: Env, f: () => T): T {
 		return TikzUtil.withFields<typeof reading, T>(
 			reading,
@@ -219,7 +222,10 @@ export const PlaceChain = {
 		return placeChain(parser)[0].place;
 	},
 
-	/** The state at the start of the innermost reading: that of the text of a node, or undefined in the math of the page. */
+	/**
+	 * The state at the start of the innermost reading: that of the text of a node or of the group of a print, or
+	 * undefined in the math of the page.
+	 */
 	start: function (): Env | undefined {
 		return innermost()?.start;
 	}

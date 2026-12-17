@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§12　Hierarchical Structures: Package, Environments, Scopes, and Styles | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=4"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§12　Hierarchical Structures: Package, Environments, Scopes, and Styles</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=128">PGF/TikZ 3.1.12 · PDF p. 128</a></header>
+<nav><a href="index.html#section.12">目次</a> <a href="section-011.html">← §11　Design Principles</a> <a href="section-013.html">§13　Specifying Coordinates →</a></nav>
+<p>14 組　掲載ページ</p>
+<nav class="pages"><a href="#p129">129</a><a href="#p130">130</a><a href="#p131">131</a><a href="#p132">132</a><a href="#p133">133</a><a href="#p134">134</a><a href="#p135">135</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p129"><a href="../../references/pgfmanual-3.1.12.pdf#page=129">PDF p. 129</a></div>
+<article id="p129-ex-1">
+<h2><a href="#p129-ex-1">p. 129 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code><span data-inline-tikz>$A \mathbin{\tikz[baseline] \draw[-&gt;&gt;] (0pt,.5ex) -- (3ex,.5ex);} B$</span></code></pre>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=129">原図（PDF p. 129）</a></h3>
+<img width="53" alt="PDF p. 129 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFAAAAAbCAIAAABk7J9VAAAACXBIWXMAAA7EAAAOxAGVKw4bAAADcElEQVR4nGP49+/X9+/3Rwj69+8Hw9+/3758OTNC0N+/n0c9PKzRqIeJQ7dubfvw4cSAu55OHn74cI+QEP/p06sG1unz57fGxfmhocTEwNrazH375lPTw0BDGRgYtmyZNuDR9eLFIQkJEV1dtWfPDgBTHBABGYsXd3JxcWRlRVLHw4cOLTI31wN6eM6cpgH38P37u4EuqaxMRRNPSAgAip89u4ZSD3/+fDomxnfTpqlA41pa8gbcw8DIBLpk+/aZWD188OBCSj08dWrttm0zzp1bAzQuOzuKKo6+fHnDkyf74dzz59cCEyqRelNTQ9nYWN+8OYosCNQuJSWmoiL36dMpijz8+PG+tLQwIAOYT4AeDg52o4qHgWVPU1MunDthQiUQEalXQ0PJxsYIzbd+fo6KitIXLqzDqoUEDxcUxAFrIwibk5MdzSayEdCJBgYab98eg3CB2dLUVOfjx5MENUIyMNB7q1f3A9GiRe0lJYne3nYdHYVocU6Oh48eXdLamg/nAoMQmGao4mEg6uwsys+PhXOrqtLq6jIJ6oJkYCB58eJ6CNq7d15SUpC7u/WVKxsp8jCwrPL0tN2xYxawfoMgLS1lbm5OankYaH54uCfQz69fHwFygdHr42MP9Pa7d8fx6AJmYA4Odkw1GhqKqqryuNpFRHl45swGYJBPmVIDRyYm2sDQxVq6rFrV5+BgRiqytzeVl5cClkDW1oYQroyMOLB58+rVEVyuAmZgW1tjTPGAACeg206fXkmmh58+PQAMSzTBzMwIoKFYCwZgbgQWb6QiYCbU1laZMKECmDOB3IUL23V1VYFVPdaSFogePNgDdAAwFWBKAfMaMOBwhRRhDxcWxl2/vgVNEFiuAu0DJnKSki4uBGwhAH17584OCPfw4cXAYgzYgMWjBVcNDCy6gOI5OTirTAIeXrKkMyzMA1N80qQqoLlz5zZTxcPAlHny5AoIGxilwFIaWDnj1xIb64dZA8+e3cjLyw10MJ5CHqeHN2yYbGamy8fHLSIi0N5eCBcHxkNoqDswvwGNBhZdyclBFHabgPEJdD2cu3XrdPxNmoqKFGCRxsLCDPRwRIRXVJQ3EPn7OwGzPZAk2MIf+P7wokUdyFljxox6YBDQzrqB9zCd0aiHhzsa9fBwRyAP//v348uXiyME/f37FQCWmXrGUVRMOQAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p129-ex-2">
+<h2><a href="#p129-ex-2">p. 129 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code><span data-tikz-setup>\usetikzlibrary{shapes.misc}
+</span>Hello
+<span data-inline-tikz>\tikz[baseline=(X.base)]
+  \node [cross out,draw] (X) {world.};</span></code></pre>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=129">原図（PDF p. 129）</a></h3>
+<img width="85" alt="PDF p. 129 の原図（例 2）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p129-ex-3">
+<h2><a href="#p129-ex-3">p. 129 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>Top align:
+<span data-inline-tikz>\tikz[baseline=(current bounding box.north)]
+  \draw (0,0) rectangle (1cm,1ex);</span></code></pre>
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=129">原図（PDF p. 129）</a></h3>
+<img width="106" alt="PDF p. 129 の原図（例 3）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p130"><a href="../../references/pgfmanual-3.1.12.pdf#page=130">PDF p. 130</a></div>
+<article id="p130-ex-1">
+<h2><a href="#p130-ex-1">p. 130 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{backgrounds}
+\begin{tikzpicture}[execute at end picture=%
+  {
+    \begin{pgfonlayer}{background}
+      \path[fill=yellow,rounded corners]
+        (current bounding box.south west) rectangle
+        (current bounding box.north east);
+    \end{pgfonlayer}
+  }]
+  \node at (0,0) {X};
+  \node at (2,1) {Y};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=130">原図（PDF p. 130）</a></h3>
+<img width="103" alt="PDF p. 130 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJsAAABhCAIAAABOCkSkAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEcElEQVR4nO3dW2gUVxzH8T9EoxIJ8aGCrYpI34pPQilaFaXBGm9RUQtq8VKFqpW0lWqtCl7iBZWaoiBKJDYSGk3rorZQi5bWqPGGoqFi9cFbU+slZubMXtzLWefISmKy2Z3olDP5zy98HjZnZ5Y5fDmzsy8zJGU0Hm8EHpLJGMXjTZZ1AXhIJASKsoKi3KAoNyjKjeOi4s+QqAiLsrDYBDqUhUSlJWpdKBoU1TFjlDRykgaBXtLIjZmFQXHg1YtGzJXS6KJ9JtCSNLpGzFWvUjRiLtd+9JCWNChiruhY0aCower0Mmn0CIpAB4rGzCLtBw2ZRc0ix0VFLRao99lfqG2vftMXDYm92g/XD2KPaf5sWjSfPl+kLF5Ah394aYPS1erdkoX06Tz69VCaT7B/UjoqGhZbtM/WJ54+pHO/U68Csv9+2q8at3z3379p0Ds0ZSLV11H0UZrdw2K7s6Lmeu1T9ZXyHaroR1Naj1sNNKGodeaWUNSjZBMNfU9F/S3w0viyErp0MtOOKOpdV89QTg69PZAiD1IjV07T0iVZ9kJRT7P72X9rVqjX9qqdWkzmvSy7oKin2d+a/fpSt2504xLt+Y4O7su+C4p6XaBKLdNhQ2jGNEfbo2gnMHyoinrtvKONUbQTmDZJFX1y29HGKNoJoCg3KMrN2NGq6N2/HG2Mop5WtplmTqfeb1B+Po0aQXNnUeOtLLugKDcoyg2KcoOi3KAoNyjKDYpyg6LcoCg3KMoNinKDotygKDcoyg2KcoOi3KAoNyjKDYpyg6LcoCg3KMoNinKDotygKDcoyg2KcoOi3KAoNyjKDYpyg6LcoCg3KMoNinKDotygKDcoyg2KcoOi3KAoNyjKDYpy81pFE09aP27m54Opt74qoYWfqAfN2INff6F/nv7xums0dJ/OnqC+b6mbS24rpfB/qfGbl2ngAHp3MJ06lv1m+eAid866xw+rooUjm0esBvrwAxL/6J+h37j2Pbpgtoq6uyz1r32+vfiH/un5kGtF7VNr/37UsyfdrldLdu03+ufmT25e6x4LqGU64n2aPCHTg73gf+Xyr5d5H6uoW9bpn5hvuVz0x0rKzVW34HZ4U3VwnZtFG2+p52L+UqOW6ZhC/XPzJzeLzp1F1y+qF3Nmqqj7dumfng+5VrTme/p2Y+p10x16sw8VFFDDdf0z9Bt3it6/oa5vZVPzyNEDapmOH6N/hn7juKjY2t5HGHdp5HCqKm89XjxORS3foX+SvuK0aEhUtN25vk6tQvsEm5ennjJTXdH81pefpZ47Y7O32Vaqf6o+ERKVjopaolYaXbQfLmQmja6WOOWsqHUhahZpP2LILGqOaxuu3aJBEcAy9TJp9AiKox0oaouYK7UfN6Ql7Wsic33aapmKPv8ZUyqN7tonAC3ZqzNsbmgvWZaiz0+/R6JmsTTytM8EpJEfNSenPdl2oOiLq9+6kKgKiZ2gS1BUW+Js1lKOi0IngaLcoCg3KMoNinKjiiaT8UQiCDwkk4lnnvhF23OV9RcAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p131"><a href="../../references/pgfmanual-3.1.12.pdf#page=131">PDF p. 131</a></div>
+<article id="p131-ex-1">
+<h2><a href="#p131-ex-1">p. 131 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[ultra thick]
+  \begin{scope}[red]
+    \draw (0mm,10mm) -- (10mm,10mm);
+    \draw (0mm,8mm) -- (10mm,8mm);
+  \end{scope}
+  \draw (0mm,6mm) -- (10mm,6mm);
+  \begin{scope}[green]
+    \draw (0mm,4mm) -- (10mm,4mm);
+    \draw (0mm,2mm) -- (10mm,2mm);
+    \draw[blue] (0mm,0mm) -- (10mm,0mm);
+  \end{scope}
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=131">原図（PDF p. 131）</a></h3>
+<img width="49" alt="PDF p. 131 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEkAAABICAIAAAA1TU8uAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABMUlEQVR4nO3ZMWrDMBTGcV0g4D1L7pGxBG2F+ACG7l06ZA45QMdC99A5Q44Q8BQKHjJ0KyVrIGA5USLUds1kLEEQ3/MnfgfwH8TjYSlrf+r6Ux7vjTqfv43ZyuN9zTZAbMPU1vanFASnx2zrSdtps4TQVCvOEkHYholtmPra5qYPEC6L5+C25AsHd66otstLAcG+zzlLBGEbJrZh6mvbev0GoSw/gtsUyNERe0nqb+56YtpGoyGEonjkLBGEbZjYholtmNrast8BhNxNgtvS/8HqRruIfTL1R9+xbXNaQqgavptKwjZMbMPU17an6xTCq50FtyVfOLhzRbUlv2x3vJPo2IaJbZjYhqn93fQLQlnugtvSbxzdaH1k240scxDy/MBZIgjbMElvs3ZvTCWP980/Aq6xV7/Vk4UAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p132"><a href="../../references/pgfmanual-3.1.12.pdf#page=132">PDF p. 132</a></div>
+<article id="p132-ex-1">
+<h2><a href="#p132-ex-1">p. 132 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{scopes}
+\begin{tikzpicture}
+  { [ultra thick]
+    { [red]
+      \draw (0mm,10mm) -- (10mm,10mm);
+      \draw (0mm,8mm)  -- (10mm,8mm);
+    }
+    \draw (0mm,6mm) -- (10mm,6mm);
+  }
+  { [green]
+    \draw (0mm,4mm) -- (10mm,4mm);
+    \draw (0mm,2mm) -- (10mm,2mm);
+    \draw[blue] (0mm,0mm) -- (10mm,0mm);
+  }
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=132">原図（PDF p. 132）</a></h3>
+<img width="49" alt="PDF p. 132 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEkAAABICAIAAAA1TU8uAAAACXBIWXMAAA7EAAAOxAGVKw4bAAABEElEQVR4nO3WoQ7CMBSF4b4HBonEIxFzJHMoPAmGJyBz6KkJ1HiAIcksFkMQJASSPQECNhpYS7Gohc2QcznN52r6p81N1euljbnK45xRWmd5vpXH2hvbALENU1WbjucQ7umidptTCkLp9dj2udduQXiOBpwlgrANE9swsQ3Tv/5Lfn5otjVqu2+WEIpdwlkiCNswsQ3Tv7b5fh9CEExqtymQ5TX4l/z6zN+uJm3T6QhCFM04SwRhGya2YWIbpqq2fbGCcC7Wtdv8sg8heEz4JgVhGya2YWIbJrZhqmrrmg6E8XPIexOEbZjYholtmNiGqaotDDMISXKs3RbHJwhpeuCbFIRtmKS3WVsYc5HHufINNbp7X27REjIAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p133"><a href="../../references/pgfmanual-3.1.12.pdf#page=133">PDF p. 133</a></div>
+<article id="p133-ex-1">
+<h2><a href="#p133-ex-1">p. 133 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{backgrounds}
+\begin{tikzpicture}
+  \node [fill=white] at (1,1) {Hello world};
+  \scoped [on background layer]
+    \draw (0,0) grid (3,2);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=133">原図（PDF p. 133）</a></h3>
+<img width="123" alt="PDF p. 133 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p133-ex-2">
+<h2><a href="#p133-ex-2">p. 133 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikz \draw (0,0) -- (1,1)
+           {[rounded corners] -- (2,0) -- (3,1)}
+           -- (3,0) -- (2,1);</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=133">原図（PDF p. 133）</a></h3>
+<img width="123" alt="PDF p. 133 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALgAAABGCAIAAADwycn5AAAACXBIWXMAAA7EAAAOxAGVKw4bAAAFK0lEQVR4nO3cy29UVRzAcTbyD7hgr9LnTFsoJK0JLqRgAhhMDJspKgks1C4QEhmRlq5kRxkKNZiY4EIFsVKxTbqoCxL6mEcpLZRHwqIS2ZQCUjiEklDCz/wSnczjzrnnnnvP+d37S765ac+c6Zzc+8ncx6IrlpbuCjHDcQ4tLz9d8ezZX0JMcpxDy8tPGApXOYbCScVQOKkYCicVbSiXL/c3NFTD1vhKKvb4cTaZ3H3v3qjxlahFGAr4qKl549SpbtiSsHL06JcbN7YQtUIVCioZHf0RfoYtW/E7klCmpv5XgrEVLcH5sdxL9KAUK8HGxtiKeqdPfwNXe/F41YYNzbdvDxdPIAalnBKMrSi0uJjZs+fDRGLrnTt/wq8jI9+3tbUWT6MEBZTU1r5ZTgnGVlwFSnbufL+z89P8QfhSmZsbKZhJBgoqAQcVZ8IcmEnCSk/PAYNWSiqBOjoSw8PfFQzSgHLlym+SSjByVhYWgrZSTgm0f/8n/f2pgkECUNwqwdiKQw5KBFEoakowtlIyZyWCIhRQUlenqAQbH/+JreRXUYkgBwWU1Ne/5UUJRspK0lcrMkoELSjT0+e1KMHYipBWIghB0asEAytwFousFXklggoUP5RgkbXiSokgAQWUxGKr/VCCRdCKWyXCfih+K8FoWWlra/ViRUGJsBzKzMwAKIGjGMBnTUz8TMXKsWNfKVtRUyJshhKkEiz0VpSVCGuhBK8EC7EVL0qEnVCuXv3diBIMrMAdVsisgJL29m1dXZ8pf5Z1UMwqwUJmxbsSYRsUUBKPV5lVghGykkoddLCiRYmwCgooaWiotkEJRs7K/ftjBeO6lAh7oNimBEunz4CVqal+4yupWLEVjUqEJVCuXbNRCUbUil4lwgYoNivByFmZn7+kV4kwDsV+JVgmc5aKlZ6eA6tWvZ5M7tb7Z01CASWNjdVwzWh858pEwgqecbZseafkta2XjEGhpQSz3Er+dcnx46Xvg5QzA2V29gI5JZi1VoqvXvVaMQCFrhIsm7XOSrl7HI1WgoZCXQlmlRXnO2GwsmnT296tBAoFlDQ11VBXglliReZ5iRYrwUEBJWvW1IZDCZbL/WLWivxTtd7erz1aCQjK9et/hEwJZtAKKEkktso/VfNoJQgoYVWCGbGCSg4fdvfs1YsV36GEWwkGVmKx1YFZUVOCKVvxFwooWbu2LtxKsMCseFGCqVnxEUp0lGABWPGuBEMrDx6My7/FLyg3bgyCknT6TPAHzGC+WtGlBDtx4pArK75AiaYSLJc754cVvUowV1b0Q4myEky7FT+UYPJWNEMBJc3N9VFWgmm04p8STNKKTiisJD+wEo9XebTitxJMxoo2KDdvDoGSTOas8SNkTx6tBKMEO3my09mKHiispFzKVoJUgjlb0QCFlTinYCV4JZiDFa9QQMm6daykQpOTv8pbMaUEAyubN5ew4gkKK5FP0opZJVhJK+pQbt1iJe5CKw577NGj9I4d73V3f258qcVWFKGgkmyWlbhrevp8a2sjUJifv1Tw0tDQty0tjanUQeOLxPr6uvKtqEBhJV5aWBg9cuSLpqaa7dvf3bv3o337Pt616wPYn+3t2+Arx/jy8su34hoKKFm/PsZKvDc7e2FwsA+6ePGHhw8njK+nZP9ZcQeFlUQwtNLRkZCFwkoiG1hZufI1WShzcyO53Dnji+aMBFYGBnoLBs3/V0jOwhYXMwUjDIWTiqFwUjEUTiqGwkn1L5QXL/5ZWvqb4xx6+fL5K+OTFCOZDqSbAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p134"><a href="../../references/pgfmanual-3.1.12.pdf#page=134">PDF p. 134</a></div>
+<article id="p134-ex-1">
+<h2><a href="#p134-ex-1">p. 134 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}
+  \draw             (0,0) grid +(2,2);
+  \draw[help lines] (2,0) grid +(2,2);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=134">原図（PDF p. 134）</a></h3>
+<img width="161" alt="PDF p. 134 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPEAAAB/CAIAAACxE7P2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAADeklEQVR4nO3WMUvUcRzHcZ9Fi5tLuuQUSEO4JIYYDrZJ+ABanJqd2tylISzKIiOh0ETBU285WwJBb/fuAeS1eVx/aIuGn/Ch9/XnDa/pN32G9w++I4NBv9f7LtVDv/9zZDC47vW+SfXQ71/ZtGrFplU3Nq26sWnVzd+b7nYPp6fvTk7eHn7j42MVfEaJhYXZRuNds7k1/HZ3X+MbSjQa7zudo6Kmz88/z8zcwz9cibW1ZxV8RomlpcedziE+o8TJyQd8Q4lu9+ji4usfjzb979h0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym427W9NTUnePjV8NvZeVJBZ9RYnHxkU2TTY+O3lpeXhh+1d+r4DNKzM4+2N9/02xuDb/NzXV8Q4mDg7feHiRvjzjvaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOs6mYTYdZ9Mwm46zaZhNx9k0zKbjbBpm03E2DbPpOJuG2XScTcNsOu4GTbfbXyYmxlZXnw6/ubn7FXxGifn5h63Wx7OzneG3vf0S31Ci1frUbu8VNV3Z23uxsfFcQTs765eXDWVdXZ2WNi39p2xadWPTqhubVt3YtOrmd9OD6+sfUj1UOf8CzYYDmcEuG5EAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p134-ex-2">
+<h2><a href="#p134-ex-2">p. 134 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[help lines/.style={blue!50,very thin}]
+  \draw             (0,0) grid +(2,2);
+  \draw[help lines] (2,0) grid +(2,2);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=134">原図（PDF p. 134）</a></h3>
+<img width="161" alt="PDF p. 134 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPEAAAB/CAIAAACxE7P2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAADcklEQVR4nO3Wz4vPeQDHcXfl6uIPUC6K2zYH7cFZDpQ4z0VxWslNbVvEyf8wR8WRbNN8S2Elamy7zOzKXAwpU0bxHd9ydfioV72+Pj3q8Qe8Ds/3j107O9Pt7VcwDtPpp107O5+3th7COHz58kHTjIqmGRtNMzaaZmy+3/T79/evXfvt/PkzBF29+seDB/88evQvQe/e/TWo6dXV24cPH7h168b8W1w8MVOfMcTx45dfvlzZ3Hw8/+7d+7++YYi1tWfPn68Obfro0V/qj8gQ169fmKnPGOL06SuvX/9ZnzHEysp6fcMQGxtPNN2k6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOu7Hmt6zZ/fBg/vn3759e2fqM4Y4cuTinTt/Tybr829p6W19wxB3775yTze5p+P8Pco0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx/1Y0wsLh54+vTn/Ll1anKnPGOLkyd81XWt6c3Ny9uypY8d+JejcuYvLyy8mk/X5t7z8X33DELOz9+bN40FNw89L04yNphkbTTM2mmZsvjU9/fhxDcZhOt3+Cmr9hhaJW0LSAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p134-ex-3">
+<h2><a href="#p134-ex-3">p. 134 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\tikzset{help lines/.style={blue!50,very thin}}
+% ...
+\begin{tikzpicture}
+  \draw             (0,0) grid +(2,2);
+  \draw[help lines] (2,0) grid +(2,2);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=134">原図（PDF p. 134）</a></h3>
+<img width="161" alt="PDF p. 134 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPEAAAB/CAIAAACxE7P2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAADgUlEQVR4nO3WP0tVcRzHcZ9Fi9AgWNxFV2loEpcr4QMQcY72loacggafgy1ucaEhBL2BXkhpyJKulRfk+ocamnIJUjvQFgU/4UPv0+kNr+lMHw7vc/iOXF5+Pzt7JTXD+fnXEZtWk9i0msam1TQ2raaxaTXN75seDtdbrbHJyZv1Nzp6rYLPKDE9fbfb/djrHdZfp/MJ31Ci2x0Oh2+Lmu73n83M3MI/uBLLy/cr+IwS8/OPT05e4DNKbG0d4htKnJ7u7u/3f3lo03+PTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDrOpmE2HWfTMJuOs2mYTcfZNMym42waZtNxNg2z6Tibhtl0nE3DbDruak1PTNxYWXlUfwsLdyr4jBJzc0v9/svj4zf1t7Z2jG8oUQV9habHx68vLd2rv3b7dgWfUWJ29uH29uu9vff11+l8xjeU2NkZeHuQvD3ivKdhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+k4m4bZdJxNw2w6zqZhNh1n0zCbjrNpmE3H2TTMpuNsGmbTcTYNs+m4KzQ9GDxvtcYWF+fqb2pqooLPKNFuP9jY+NDrHdbf6uoXfEOJ9fWjg4N3RU1Xdnefbm4+UVD1SvEf2//gj01L/yibVtPYtJrGptU0Nq2m+dn05cXFN6kZqpx/AOJcj0H3ffDsAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p134-ex-4">
+<h2><a href="#p134-ex-4">p. 134 · 例 4</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[help lines/.append style=blue!50]
+  \draw             (0,0) grid +(2,2);
+  \draw[help lines] (2,0) grid +(2,2);
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=134">原図（PDF p. 134）</a></h3>
+<img width="161" alt="PDF p. 134 の原図（例 4）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAPEAAAB/CAIAAACxE7P2AAAACXBIWXMAAA7EAAAOxAGVKw4bAAADYklEQVR4nO3Wv6vNcRzHcbuyWvwBysBgkclklmRCNkYsMtwS5XYNJn+Bxc5I1L03g18pdZHuvRGTcxfKVZzrltXwVa96Hd8e9fgDXsOz9+ezY2trurn5EcZhOv2xY2vr57dvz2Acfv36qmlGRdOMjaYZG00zNn9vemPjycLCpQsXThM0P3/j6dN3z5+/J2gyeTGo6ZWV+wcP7rt37/bsO3fu5Lb6jCGOH7+2urr05cvL2ffo0Yf6hiHW1l6/ebMytOmjRw/XH5Ehbt26vK0+Y4hTp25++vS4PmOIpaX1+oYhPn9+pekmTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03GaLtN0nKbLNB2n6TJNx2m6TNNxmi7TdJymyzQdp+kyTcdpukzTcZou03Scpss0HafpMk3HabpM03H/1vSuXTsPHNg7+/bs2b2tPmOII0euPHjwdnl5ffbdvTupbxji4cOP7nSTOx3n71Gm6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOk7TZZqO03SZpuM0XabpOE2XaTpO02WajtN0mabjNF2m6ThNl2k6TtNlmo7TdJmm4zRdpuk4TZdpOu7fmj50aP/i4p3Zd/HimW31GUOcOHFd07WmNzaezM2dP3v2GEFzc1cXF1eXl9cJmkxeDGoa/l+aZmw0zdhomrHRNGPzp+np9+9rMA7T6eZv8vuG25ufTf4AAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p134-ex-5">
+<h2><a href="#p134-ex-5">p. 134 · 例 5</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[outline/.style={draw=#1,thick,fill=#1!50}]
+  \node [outline=red]  at (0,1) {red};
+  \node [outline=blue] at (0,0) {blue};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=134">原図（PDF p. 134）</a></h3>
+<img width="43" alt="PDF p. 134 の原図（例 5）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEEAAABiCAIAAACArSmKAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAFTklEQVR4nO2ae0xTVxjALxIehbRFQKqUIoRHsUVBQR4tzrYUStHyksdEkQEKlgotj7bQ2jo3zKbbMrPpskyWPWK2mLlkZq9El2WZyR7ZI3NuQ9wWnWbLHm4uDnkM2u6Tk9zcTerQlN7T7SS/P+75zum953fP+b7TQCmPZ2Zi4kLg4nZPUm731NjYx4GLy/UHccAA4oAH83KYGur+s6WaLaZ6m33gMFOY5Q4KcnM4LLBokUso8JGDQODZs4cF0tKIA3EgDsTBnw5vNTVVZWQUJSYera4OVAeX03nJZIoMCXlUowlUB0Qin08c/ucOj5WVVYjFhQkJV8zmQ1qtPjf3uaoq1DXjcOxXq4eUyvuVyo6cnItGI/ODn7S39xUW7lOpDmo0IwYDmw6Tdvux2lqKoh7XamGW92Rni3g8iLudztKUFKtcjoa919oqiIwET9SEwflC4W8WC2o+UFwcwW5Of93VBQ4H1Gq4vmq1ftPVBRdPbdwYHBQ0brPRw2Ct9ioUaAWg63RLC9017XBg4QBlnhlUJSdLliyBydHAdtKlp0MX7LfF4eGwUMzx0RwO+w6f79zJDAq53IzY2CM6HZNTs54ykSgtOvofN8HC4axezwzCRPOEwjnHw6kMGRwADveuXx8WHHxtYIAZfHvbNs9sKYN8oPMbwQsLY9PhnMEADh9u384MTtjt4piYB4uL6cg7zc3PVlaiDF4lEEDNpbterq+HOzAH+9UBXupdy5dzQ0Nh50Bhpcsl8IvZXC+VtufkQPF9uKTkcHk53fWrxdIglVrk8tcbG+F8ADfYS7EREXdnZrKzDrcGyutXnZ3w7m/uum6zwRq6ZgvUF3r95Z4eZi3GyMEHEAfigKPD4igPHLT+Ryj0mYOHotjCleALh/F3nx9/9TBrnBz2gQPmEAc8IA54QBzwgDjgAXHAA+KAB8QBD4gDHhAHPCAOeEAc8IA44AFxwIO5HUZHz/D503z+DH5MnzgxOi+HkZEzFOWJi/NIJBghEt34Q/jx4+dvw8Hbv1vZYvNm4oADxAEPfONgMl2SSGqTkpQyWb+3J0FXampZfHzu7t1TODoAVuvVhISCFStqvD3Jbp9Uq/dTFGW3T2DqAKxc2XgLB2DLljeJA3GYv0Nb2/sq1T6lckgmMxsMI94c2to+kEjqkpNVpaWPoN5162zp6TqRSNbf/xP9Eb3+bF5el0ZzsKDAVF7+hD8ceDzRpk0voqbReDEmRtzQ8MqcDg7HTE/P5fDwqPz8btRrs42XlDwEAyCOIk1Np7hcYW/vD6iZmqpVKO5bcIdly3KYkQ0bnuRwovv7f/a2l+LiMmkHNGnaAepYVFRSUdEg3bt168mQkMjBwbGFdYC9wYyYTN/BnHS6I94cBIJV3hxaWk7DdW3tMfrnsLAgEGlv/9SvDgMD1+CpsKHvwEGnG4Zrudzy95/DDpvNV/zqANkJ84CjzbtDFtMBdgvtgHzgI3M+y38OjY1vwDx27PjImwN89WA6VFQ8TTtYrb+HhfGY+QDs2nWezviFcoC61Nv7PWo6nS74grR2bSfjYa/BFJlJmZXVLBZX0s3Vq1thQHf3t6hZWfkMj5dAlwS4YW6u/uavW750gAl1dHymUOyFXQu5KJU2QK2EB6NeeKNQtUJDuVAiq6uPoiBMF4Kw0WHF1OoDaC8tXZqt1R5CA+rqXkpKUsAZUlPzAuQGrbdQDjRQQGDRnU73v25l9HYNhnNG44U9N46I652dX0IWwenBHANHTV/fj/7IB7YgDnhAHPDgThzi4z1r1mBESsrtO+DJfB0CC+KAB8QBD/4jDn8B4CGnGtrlrHwAAAAASUVORK5CYII=">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p135"><a href="../../references/pgfmanual-3.1.12.pdf#page=135">PDF p. 135</a></div>
+<article id="p135-ex-1">
+<h2><a href="#p135-ex-1">p. 135 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\begin{tikzpicture}[outline/.style={draw=#1,thick,fill=#1!50},
+                    outline/.default=black]
+  \node [outline]      at (0,1) {default};
+  \node [outline=blue] at (0,0) {blue};
+\end{tikzpicture}</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=135">原図（PDF p. 135）</a></h3>
+<img width="59" alt="PDF p. 135 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.12">目次</a> <a href="section-011.html">← §11　Design Principles</a> <a href="section-013.html">§13　Specifying Coordinates →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

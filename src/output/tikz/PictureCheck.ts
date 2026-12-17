@@ -42,7 +42,7 @@ const checkingWrapper: TikzWrapper = {
 	},
 	svgElement: () => ({}),
 	drawText: (text, target, canvas) => {
-		target();
+		target(false);
 		svgTextPlacement(text, canvas);
 		chtmlTextPlacement(text, canvas);
 	}

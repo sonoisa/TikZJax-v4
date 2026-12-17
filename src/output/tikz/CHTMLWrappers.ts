@@ -25,6 +25,7 @@ import {TikzMml, TikzSetupMml} from "./TikzMmlNodes.js";
 import {Colors} from "../../util/tikz/Colors.js";
 import {TikzUtil} from "../../util/tikz/TikzUtil.js";
 import type {Canvas, SvgNode, SvgAttributes, TikzWrapper, DrawnText} from "./Graphics.js";
+import {prepareText} from "./Graphics.js";
 import {chtmlPicturePlacement, chtmlTextPlacement} from "./Placement.js";
 import type {ChtmlTextPlacement} from "./Placement.js";
 import {pictureResult, pictureBBox, drawPicture} from "./TikzWrappers.js";
@@ -63,7 +64,7 @@ export function CreateCHTMLWrapper<N, T, D>(wrapper: typeof ChtmlWrapper): Reado
 		/** Puts the lines of the text over the picture (section 17 of the AST document, CHTML). */
 		// (the texts are drawn over the picture, not in the SVG: the target in it is not made, and a text of the picture
 		// of a mask, which only the SVG can hold, is not drawn: section 38, issue-chtml-text)
-		drawText(text: DrawnText, inSvg: () => SvgNode, canvas: Canvas): void {
+		drawText(text: DrawnText, inSvg: (linked: boolean) => SvgNode, canvas: Canvas): void {
 			const placed = chtmlTextPlacement(text, canvas);
 			if (placed === undefined) {
 				return;
@@ -78,7 +79,7 @@ export function CreateCHTMLWrapper<N, T, D>(wrapper: typeof ChtmlWrapper): Reado
 			const box = this.clipBoxes(container, canvas, placed);
 			// (the lines of the text are in one element, which has its data-latex, as the <g> of the text in SVG; it has no
 			// style of its own: each line is placed in the box)
-			const target = this.html("mjx-tikz-lines", text.latex !== undefined ? {"data-latex": text.latex} : {});
+			const target = this.html("mjx-tikz-lines", text.latex.kind === "whole" ? {"data-latex": text.latex.code} : {});
 			this.adaptor.append(box, target);
 			for (const {line, transform} of placed.lines) {
 				const element = this.html("mjx-tikz-text");
@@ -90,6 +91,9 @@ export function CreateCHTMLWrapper<N, T, D>(wrapper: typeof ChtmlWrapper): Reado
 					this.adaptor.setStyle(element, "opacity", placed.opacity);
 				}
 				this.childNodes[line.id].toCHTML([element]);
+				if (text.latex.kind === "copy") {
+					prepareText(this.adaptor, element, text.latex);
+				}
 				this.adaptor.append(target, element);
 			}
 		}

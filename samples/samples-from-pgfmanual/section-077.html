@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>§77　Turtle Graphics Library | PGF/TikZ 3.1.12</title>
+<link rel="stylesheet" href="manual.css">
+<script src="manual.js?v=3"></script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-svg.js"></script>
+</head>
+<body id="top">
+<header><h1>§77　Turtle Graphics Library</h1><a href="../../references/pgfmanual-3.1.12.pdf#page=849">PGF/TikZ 3.1.12 · PDF p. 849</a></header>
+<nav><a href="index.html#section.77">目次</a> <a href="section-076.html">← §76　Tree Library</a> <a href="section-078.html">§78　Views Library →</a></nav>
+<p>4 組　掲載ページ</p>
+<nav class="pages"><a href="#p849">849</a><a href="#p850">850</a></nav>
+<main>
+<p id="render-status" role="status" hidden></p>
+<noscript>TikZJax の描画には JavaScript が必要です。</noscript>
+<div class="page" id="p849"><a href="../../references/pgfmanual-3.1.12.pdf#page=849">PDF p. 849</a></div>
+<article id="p849-ex-1">
+<h2><a href="#p849-ex-1">p. 849 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{turtle}
+\tikz[turtle/distance=2mm]
+  \draw [turtle={home,forward,right,forward,left,forward,left,forward}];</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=849">原図（PDF p. 849）</a></h3>
+<img width="17" alt="PDF p. 849 の原図（例 1）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAAlCAIAAAA4M9XiAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAfklEQVR4nGP49+/7379fKUf///9l+Pr1ypcvZyhHf/9+HjWLYrOuXt20efNU/OjBgz1EmbV9+8zCwjg8yNRUZ82aCdTxY1FR/KhZo2YNN7OsrAwMDDTwIHl5qY0bpxBllpaWMqkuHTVr1Kwhb5arqxXVzCIPjZo1sGZRsb0KAJxZdYP9RFNrAAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p849-ex-2">
+<h2><a href="#p849-ex-2">p. 849 · 例 2</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{turtle}
+\tikz[turtle/distance=2mm]
+  \draw [turtle={home,fd,rt,fd,lt,fd,lt,fd}];</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=849">原図（PDF p. 849）</a></h3>
+<img width="17" alt="PDF p. 849 の原図（例 2）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABkAAAAlCAIAAAA4M9XiAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAh0lEQVR4nGP49+/7379fKUf///9l+Pr1ypcvZyhHf/9+HjWLYrPu3t1x+PBi/Ojp0wNEmbV+/aTExEA8SFdXbc2aCdTxY1FR/KhZo2YNN7OsrAwMDDTwIHl5qY0bpxBllpaWMqkuHTVr1Kwhb5arqxXVzCIPjZo1sGb9/fvlz59PlKP///8AAMQ5dTlpqL54AAAAAElFTkSuQmCC">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<article id="p849-ex-3">
+<h2><a href="#p849-ex-3">p. 849 · 例 3</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{turtle}
+\tikz \draw [turtle={how/.style={bend left},home,forward,right,forward}];</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=849">原図（PDF p. 849）</a></h3>
+<img width="55" alt="PDF p. 849 の原図（例 3）" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAFIAAABRCAIAAADO2mZiAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAEKklEQVR4nO3b60tTYRwHcP+VbjjJttHFqaiZkWSiqInYzJWTCVoLJ27kSs0wL4navC27TBkpmW7mbQpuU1aaN7TAlYiC015oF+/ZK6Uf9UbQYq75+7mdwffVYNv3c55znvM87Mxta+vnxsYUowJkt83NtfX1EUYFyC42Y+JiMykuNpPiYmNlbs5oMKiUyiyZTCgQhJ8758XhuHO5rO2BVwIDva5eDZNKhRUVd7u6nlgsesdjm82tVVWZ8fHh4PH25iQmRhUUSLRaxeho08yMfm1teOdbwDk2pmlpqSgulopE0b6+XHgvnx9aVib/8KH54LJXV4d6empTUq54eBwJDQ0oLEwbGWncVWh94ECUlt6OiAiCz4Rj19lZvbw8cFDYg4MvJRIBi3Xo+vWI5uayb9/67H5MQavTPU5KimGxDt+4we/re0HGhuFtaCj29z8Fo6HRKGwbBxu+tK2tMibmIo/Hrq19YOWX2oe9sPCmpETm48MRi+M+fmxD0O7M9HQXzH9eXify8lI/f+7ZX/b37/1w0cKVdv++eH7eRALensXFdzAFHj9+VC5P+kcf29lwdlVWZgI4OzvlIIB34uGyh5FfWtrltLeRPTHRDqdTaqpgdtZAjvxbYDCyspKhJ4yQfdjR0cEdHUpymDX5+vXtzhdtYZtM6pAQf3LP/8QWdlAQr7+/jrw6KhuWx5cvB5P3xmbDagQWYeS9UdlGYw1MZuSlsdmRked7e2vJS6Oyp6a6YPdH3hibLZMJVapc8saobFjoeHoe2/XW74ixlg2bu4SESPK62GzY0DrHZLYHNuwu2Wx38q7Y7Nevy5OTY8m7YrNhg6nRKMi7YrN5PPbCwhvyrqhsi0UfEHCavCg2u76+KD09gbwoNjst7ZpW61QXtlXs4GBfs7mVvCg2m8Nxqju2VewvX9462ULFKvbw8CvYY5O3xGbrdI8lEgF5S2x2Xd3D/HwJeUtsdlVVplKZRd4Sm52XlwrLFfKW2GypVNjU9Ii8JTYblmhMZOfk3GxsLCVvic1WKDKePs0hb4nNVqvzi4rSyVtis1tbKzMyROQtsdkmkzo29hJ5S2z27KzB25tD3hKbDfH0PEbekoDt53fyID+Xs19skShar39OXhSbDbuR3Nxb5EWx2e/fa8PCAsmLYrMhbLb7ysogeVdstkAQ7kw/d1rLrql5kJ2dQt4Vm22x6J3mqZU9sCFnz5759KmdvC42u7r6nlyeRF4Xmz0/b3Km3wn28IAWnx/a3f2MvDE222isiYq6QN4Ymw2BTejkpI68NDZbrc6XyYTkpbHZy8sDMLHNzNjz75YOwIaUl99xgmc69sxeWhrgcln2/X+tA7AhKlWuWBxHXh2bvbo65OPDGR9vIW+Pyl7/fQ83GFTk7bHZjh4Xm0lxsZmUP+yNHz/MjAqQfwHRcVDUENcOlgAAAABJRU5ErkJggg==">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+<div class="page" id="p850"><a href="../../references/pgfmanual-3.1.12.pdf#page=850">PDF p. 850</a></div>
+<article id="p850-ex-1">
+<h2><a href="#p850-ex-1">p. 850 · 例 1</a></h2>
+<div class="panels">
+<section><h3>掲載コード</h3>
+<pre><code>\usetikzlibrary{turtle}
+\tikz \filldraw [thick,blue,fill=blue!20]
+  [turtle=home]
+  \foreach \i in {1,...,5}
+  {
+    [turtle={forward,right=144}]
+  };</code></pre>
+
+</section>
+<section><h3><a href="../../references/pgfmanual-3.1.12.pdf#page=850">原図（PDF p. 850）</a></h3>
+<img width="46" alt="PDF p. 850 の原図（例 1）" src="data:image/png;base64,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">
+</section>
+<section><h3>TikZJax v4 · SVG</h3><div class="result"></div></section>
+</div>
+</article>
+</main>
+<nav><a href="index.html#section.77">目次</a> <a href="section-076.html">← §76　Tree Library</a> <a href="section-078.html">§78　Views Library →</a></nav>
+<footer>© Till Tantau and the PGF/TikZ authors · <a href="https://github.com/pgf-tikz/pgf/tree/3.1.12">PGF/TikZ 3.1.12</a> · <a href="https://www.latex-project.org/lppl/lppl-1-3c/">LPPL 1.3c</a><br>
+マニュアルのコードと図を抜粋し、比較用に再構成しました。未対応の構文では描画結果が原図と異なる場合があります。</footer>
+</body>
+</html>

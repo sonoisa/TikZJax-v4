@@ -19,8 +19,15 @@
 // objects): the table of the ids by their id names (Γ.ids), and what the targets of an object get from the libraries
 // (TargetSpecs: animations and attributes), with which the libraries refer to the objects and to the parts of the nodes.
 
+import type {Env} from "./Env.js";
 import type {Animation} from "./Graphics.js";
 import type {TargetAttribute, TargetPart} from "./Shapes.js";
+
+/** Arrow settings evaluated for one contour, before its values are drawn. */
+export type Contour = Animation & {
+	tips?: Pick<Env, "tipsStart" | "tipsEnd" | "shortenStart" | "shortenEnd">;
+	frame?: {source: Animation; time: number; after: boolean; start: number};
+};
 
 /** The kind of an object that opens an id scope: a scope (and a picture), a path, or a node. */
 export type ObjectKind = "scope" | "path" | "node";
@@ -31,6 +38,8 @@ export type ObjectKind = "scope" | "path" | "node";
  */
 export class TargetSpecs {
 	readonly animations = new Map<TargetPart, Animation[]>();
+	view?: Animation["view"];
+	readonly contours = new Map<Animation, Pick<Contour, "tips" | "frame">>();
 	readonly attributes = new Map<TargetPart, readonly TargetAttribute[]>();
 
 	animate(part: TargetPart, a: Animation): void {
@@ -43,6 +52,11 @@ export class TargetSpecs {
 	}
 }
 
+declare const objectIdBrand: unique symbol;
+
+/** The id of an object of a picture, pgfN: ObjectIds makes it (fresh), and nothing else. */
+export type ObjectId = string & {readonly [objectIdBrand]: true};
+
 /**
  * Γ.ids: the ids of the objects of a picture by their id names (\pgfuseid, \pgfidrefnextuse, \pgfidrefprevuse:
  * pgfcorescopes.code.tex 520-660): for each name, the id of the last object that used it and the id that the next one
@@ -50,17 +64,17 @@ export class TargetSpecs {
  * (Canvas.bindDefinitions).
  */
 export class ObjectIds {
-	private readonly table = new Map<string, {prev: string | undefined; next: string}>();
+	private readonly table = new Map<string, {prev: ObjectId | undefined; next: ObjectId}>();
 	private count = 0;
 
 	/** NewId: a fresh id (\pgfsys@new@id). */
-	fresh(): string {
-		return "pgf" + this.count++;
+	fresh(): ObjectId {
+		return ("pgf" + this.count++) as ObjectId;
 	}
 
 	/** UseId(name): the id that the object of the name gets now (its next id), which becomes its previous one. */
 	/** @spec UseId */
-	use(name: string): string {
+	use(name: string): ObjectId {
 		/** @branch UseId[run] */
 		var id = this.refNext(name);
 		this.table.set(name, {prev: id, next: this.fresh()});
@@ -72,7 +86,7 @@ export class ObjectIds {
 	 * (\pgf@lookup@id).
 	 */
 	/** @spec RefNext */
-	refNext(name: string): string {
+	refNext(name: string): ObjectId {
 		/** @branch RefNext[run] */
 		var e = this.table.get(name);
 		if (e === undefined) {
@@ -85,7 +99,7 @@ export class ObjectIds {
 
 	/** RefPrev(name): the id of the last object of the name (\pgfidrefprevuse), undefined if none was made. */
 	/** @spec RefPrev */
-	refPrev(name: string): string | undefined {
+	refPrev(name: string): ObjectId | undefined {
 		/** @branch RefPrev[run] */
 		return this.table.get(name)?.prev;
 	}

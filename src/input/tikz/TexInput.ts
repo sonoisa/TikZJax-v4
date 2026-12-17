@@ -255,6 +255,6 @@ export function readSource<T>(
 		// (SourceSpan.withText), only the part that was read, as the rest of it is no text that the user wrote:
 		// section 20, SyntaxError)
 		range: diagnosticInput ?? (span.input.location === undefined ? span.input.span() : span),
-		unended: context.unended?.has(failure.next.offset) === true
+		issue: context.syntaxIssues?.get(failure.next.offset)
 	};
 }

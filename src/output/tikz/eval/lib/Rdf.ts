@@ -44,6 +44,7 @@ import {DrawingContext} from "../../DrawingContext.js";
 import {Keys} from "../../Keys.js";
 import {setRdfCurie} from "../../Macros.js";
 import {TargetSpecs} from "../../Objects.js";
+import type {ObjectId} from "../../Objects.js";
 import {allowTargetAttributes, objectIri} from "../../Shapes.js";
 import type {AttributeValue, TargetAttribute} from "../../Shapes.js";
 import {Read, withReadValue} from "../../Read.js";
@@ -103,7 +104,7 @@ interface RdfPictureFields {
 	// \tikz@rdf@container@…, tikzlibraryrdf.code.tex 247-271)
 	readonly containers: Map<string, number>;
 	// Γ.curies: the CURIEs that the picture issued (CurieText), with the ids of their objects
-	readonly curies: Map<string, string>;
+	readonly curies: Map<string, ObjectId>;
 }
 
 declare module "../../Env.js" {
@@ -139,7 +140,7 @@ allowTargetAttributes(RDFA_ORDER);
  * remembers as issued (Γ.curies).
  */
 /** @spec CurieText */
-function curieText(context: DrawingContext, m: string, i: string): void {
+function curieText(context: DrawingContext, m: string, i: ObjectId): void {
 	/** @branch CurieText[run] */
 	context.curies.set(setRdfCurie(context, m, i), i);
 }

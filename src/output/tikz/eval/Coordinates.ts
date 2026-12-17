@@ -46,7 +46,7 @@ import {List} from "../../../fp/List.js";
 import {Option} from "../../../fp/Option.js";
 import {AST, copied, isMissing} from "../../../input/tikz/TikzNodes.js";
 import {TikzParser} from "../../../input/tikz/TikzParser.js";
-import {Degrees, TikzUtil} from "../../../util/tikz/TikzUtil.js";
+import {Degrees, NameText, TikzUtil} from "../../../util/tikz/TikzUtil.js";
 import type {Constant} from "../../../util/tikz/TikzUtil.js";
 import {Geometry} from "../../../util/tikz/Geometry.js";
 import type {Point, Transform, Rect} from "../../../util/tikz/Geometry.js";
@@ -59,11 +59,11 @@ import {Keys} from "../Keys.js";
 import type {KeyArg} from "../Keys.js";
 import {Read, readAngle, readOperand, withReadValue} from "../Read.js";
 import {Transforms} from "../Transforms.js";
-import {Anchor, COMPASS, ORIGIN, planAroundText, shapeOf} from "../NodeShapes.js";
+import {Anchor, COMPASS, isSide, ORIGIN, planAroundText, shapeOf} from "../NodeShapes.js";
 import type {NodeRecord, NodeRef} from "../NodeShapes.js";
 import {coordinateAt, rectangleGeometry, rectanglePath} from "../shapes/Core.js";
 import {augment} from "./Kinds.js";
-import type {Readable, ReadingScope} from "../../../input/tikz/TikzNodes.js";
+import type {Readable} from "../../../input/tikz/TikzNodes.js";
 import {followSpecs, giveRest, readKeyValue, setLetMeanings, withLetValues} from "../Macros.js";
 import {keyPart} from "../Repositories.js";
 import type {LetValues} from "../Macros.js";
@@ -174,7 +174,7 @@ declare module "../../../input/tikz/TikzNodes.js" {
 		}
 		// the first case of ToTarget(r) (and UnanchoredTargetName): use of the node coordinate of a coordinate with no
 		// options, (a) or (a.north), or use of undefined for the other coordinates; a written value, a whole macro and
-		// a value read call use in the scope of the macros of their value (NodeTargetUse)
+		// a value read call use with the tree read from their value (NodeTargetUse)
 		interface Coord {
 			nodeTarget<R>(context: DrawingContext, use: NodeTargetUse<R>): R;
 		}
@@ -254,14 +254,13 @@ function withOpts(context: DrawingContext, opts: AST.Options, k: "xy" | "other",
 
 /**
  * ReadCsValue(v): a value of a coordinate computed in steps, read once (and its parts that hold points,
- * readCoordinateValues); the steps after it use it in the scope of its macros, so that a point in it that names one of
- * them is the recursion. A sibling value that uses the same macro has its own scope. The options and the key lists in
- * it are evaluated where the point is used.
+ * readCoordinateValues); the steps after it use the tree read. The options and the key lists in it are evaluated where
+ * the point is used.
  */
 /** @spec ReadCsValue */
 function readCsValue<T extends AST.Parsed>(context: DrawingContext, operand: Readable<T>): AST.ReadValue<T> {
 	/** @branch ReadCsValue[run] */
-	// (the copy is made in the scope of the macros of the value, which ReadOperand keeps with it: Here of the use)
+	// (the copy of the parts that hold points is made here, and kept for the later steps: ReadOperand)
 	return withReadValue(context, operand, (read: T) => readOperand(context, read.readCoordinateValues(context)));
 }
 
@@ -340,20 +339,16 @@ augment(AST.Coord, {
 	/** @spec Deferred⟦'(' opts body ')'⟧ */
 	deferred: function (context) {
 		/** @branch Deferred⟦'(' opts body ')'⟧[run] */
-		// (the inside is read and computed in the scope of its macros; the options are written outside it)
-		const {f, k} = withReadValue<AST.CoordLiteral, {f: () => Point; k: "xy" | "other"}>(
-			context,
-			this.body,
-			(b, resume) => {
-				const later = b.later(context);
-				return {
-					f: () => resume(later),
-					k: b.usesUnitVectors()
-						? /** @branch Deferred⟦'(' opts body ')'⟧[if b が <xy-coord> か <polar-coord>] */ "xy"
-						: /** @branch Deferred⟦'(' opts body ')'⟧[else of if b が <xy-coord> か <polar-coord>] */ "other"
-				};
-			}
-		);
+		// (the inside is read here and computed later; the options are written outside it)
+		const {f, k} = withReadValue<AST.CoordLiteral, {f: () => Point; k: "xy" | "other"}>(context, this.body, (b) => {
+			const later = b.later(context);
+			return {
+				f: later,
+				k: b.usesUnitVectors()
+					? /** @branch Deferred⟦'(' opts body ')'⟧[if b が <xy-coord> か <polar-coord>] */ "xy"
+					: /** @branch Deferred⟦'(' opts body ')'⟧[else of if b が <xy-coord> か <polar-coord>] */ "other"
+			};
+		});
 		if (this.opts.isSome()) {
 			/** @branch Deferred⟦'(' opts body ')'⟧[if opts ≠ ⊥] */
 			return known(withOpts(context, this.opts.get, k, f));
@@ -662,10 +657,9 @@ augment(AST.Polar, {
  * 952-953) and read here (\tikz@pp@name in an \edef, 956): Name(Λ.namePrefix) ++ n ++ Name(Λ.nameSuffix).
  */
 /** @spec PpName */
-export function ppName(context: DrawingContext, n: string): string {
+export function ppName(context: DrawingContext, n: NameText): NameText {
 	/** @branch PpName[run] */
-	// (a name, the key of the table of the nodes: no text that is read again)
-	return Read.name(context, context.env.namePrefix) + n + Read.name(context, context.env.nameSuffix);
+	return NameText.join(Read.name(context, context.env.namePrefix), n, Read.name(context, context.env.nameSuffix));
 }
 
 /**
@@ -674,7 +668,7 @@ export function ppName(context: DrawingContext, n: string): string {
  * in a pic has the prefix of the pic once.
  */
 /** @spec SetName */
-export function setName(context: DrawingContext, n: string): void {
+export function setName(context: DrawingContext, n: NameText): void {
 	/** @branch SetName[run] */
 	context.env.name = ppName(context, n);
 	// (the id name of the object is its name: tikz.code.tex 951)
@@ -682,11 +676,8 @@ export function setName(context: DrawingContext, n: string): void {
 }
 
 /** The name n without the prefix and the suffix of the names, for a name made from the full name of a node. */
-export function localName(context: DrawingContext, n: string): string {
-	var prefix = Read.name(context, context.env.namePrefix),
-		suffix = Read.name(context, context.env.nameSuffix);
-	var m = prefix !== "" && n.startsWith(prefix) ? n.slice(prefix.length) : n;
-	return suffix !== "" && m.endsWith(suffix) ? m.slice(0, m.length - suffix.length) : m;
+export function localName(context: DrawingContext, n: NameText): NameText {
+	return NameText.unaffixed(n, Read.name(context, context.env.namePrefix), Read.name(context, context.env.nameSuffix));
 }
 
 Keys.define("/tikz/name", function (c, v) {
@@ -695,7 +686,7 @@ Keys.define("/tikz/name", function (c, v) {
 
 /** FindNode(name): the node of the name (with Λ.namePrefix first), resolved with the name it was found by. */
 /** @spec FindNode */
-export function findNode(context: DrawingContext, name: string): NodeRef {
+export function findNode(context: DrawingContext, name: NameText): NodeRef {
 	/** @branch FindNode[run] */
 	var prefixed = ppName(context, name);
 	var n = nodeNamed(context, prefixed);
@@ -740,7 +731,7 @@ export function nodeTable(context: DrawingContext): NameTable<NodeRecord> {
  * and \pgf@sh@ns@#3 of \tikz@cs@unpack, tikz.code.tex 5051-5058, 5123-5133).
  */
 /** @spec FindNodeAsWritten */
-export function findNodeAsWritten(context: DrawingContext, name: string): NodeRef {
+export function findNodeAsWritten(context: DrawingContext, name: NameText): NodeRef {
 	/** @branch FindNodeAsWritten[run] */
 	return {name: name, node: nodeTable(context).get(name)};
 }
@@ -800,7 +791,7 @@ function pointNode(p: Point): NodeRecord {
 	return {shape: "coordinate", sh: shapeOf({}, coordinateAt(p)), M: Geometry.identity};
 }
 
-/** The use of the node that a target names alone (NodeTarget), or of none, in the scope of the macros of the target. */
+/** The use of the node that a target names alone (NodeTarget), or of none, with the tree read from the target. */
 export type NodeTargetUse<R> = (node: AST.NodeCoord | undefined) => R;
 
 /**
@@ -848,6 +839,12 @@ augment(AST.Name, {
 		return this.parts.isEmpty;
 	}
 });
+
+/** SideAnchors(N): the four points used by fit and by a named view. */
+/** @spec SideAnchors */
+export function sideAnchors(context: DrawingContext, N: NodeRecord): Point[] {
+	return COMPASS.filter(isSide).map((side) => nodeAnchor(context, N, Anchor.named(side.name)));
+}
 
 /** NodeAnchor(N, a) in the canvas: N.M(ShapeAnchor(N.sh, a)). */
 /** @spec NodeAnchor */
@@ -1201,8 +1198,7 @@ const coordinateSystems = new NameTable(
 				/** @spec CS[node] */
 				function (c, o) {
 					/** @branch CS[node][run] */
-					// (the anchor or the angle, read by an earlier step, is used in the scope of its macros: section 20,
-					// WithReadValue)
+					// (the anchor or the angle, read by an earlier step, is used here: section 20, WithReadValue)
 					var place = o.anchor ?? o.angle;
 					return place === undefined
 						? namedCoordinate(c, o.name, undefined)
@@ -1317,17 +1313,16 @@ function objectType(object: CsObject): string {
 /** @spec CsObject */
 function csObject(context: DrawingContext, operand: AST.ReadValue<AST.LinePair | AST.Name>): CsObject {
 	/** @branch CsObject[run] */
-	return withReadValue(context, operand, (x: AST.LinePair | AST.Name, resume) => objectOf(context, x, resume));
+	return withReadValue(context, operand, (x: AST.LinePair | AST.Name) => objectOf(context, x));
 }
 
-/** The object of a line or a node read (CsObject): the points of a line are scanned in the scope of its macros. */
-function objectOf(context: DrawingContext, x: AST.LinePair | AST.Name, resume: ReadingScope): CsObject {
+/** The object of a line or a node read (CsObject): the points of a line are scanned when they are used. */
+function objectOf(context: DrawingContext, x: AST.LinePair | AST.Name): CsObject {
 	switch (x.kind) {
 		case "line":
 			return {
 				kind: "line",
-				points: () =>
-					resume(() => [scanPoint(context, x.a, context.pathEnv.S), scanPoint(context, x.b, context.pathEnv.S)])
+				points: () => [scanPoint(context, x.a, context.pathEnv.S), scanPoint(context, x.b, context.pathEnv.S)]
 			};
 		case "name":
 			var N = findNodeAsWritten(context, Read.name(context, x)).node;
@@ -1609,7 +1604,7 @@ function calcPoint(c: AST.CalcPointType, x: AST.Coord | AST.Expr): AST.Coord {
 
 /** The point of a place c of calc that takes a point only, read where it is used (CalcPoint) and scanned (ScanPoint). */
 function scanCalcPoint(context: DrawingContext, c: AST.CalcPointType): Point {
-	// (the point is computed now, while the names of the macros of the value are in use)
+	// (the point is computed now, from the tree read)
 	return withReadValue(context, c, (x: AST.Coord | AST.Expr) => scanPoint(context, calcPoint(c, x), context.pathEnv.S));
 }
 
@@ -1764,10 +1759,10 @@ export function atBase(q: RelativePoint, base: Point): Point {
 export function scanRelative(context: DrawingContext, ce0: Readable<AST.CoordExpr | AST.CoordType>): RelativePoint {
 	/** @branch ScanRelative[run] */
 	pointRead(context);
-	// (the point, computed later, is computed in the scope of the macros of the value too: resume)
-	return withReadValue(context, ce0, (ce, resume) => {
+	// (the value is read here, and its point computed later)
+	return withReadValue(context, ce0, (ce) => {
 		const q = ce.relative(context);
-		return {at: () => resume(q.at), rel: q.rel, moves: q.moves};
+		return {at: q.at, rel: q.rel, moves: q.moves};
 	});
 }
 
@@ -1784,7 +1779,7 @@ export function pointRead(context: DrawingContext): void {
  * Relative(ce): the point of a coordinate expression (Deferred), whether it is put on a base, and whether it moves the
  * saved position, for its form rel c. A coordinate written alone (a key value of <coord>, a point of calc) is one
  * without + and ++. (A written value and a whole macro are read where they are used, WithReadValue in ScanRelative and
- * PlacePoint, and the point is computed in the scope of their macros: resume; section 20.)
+ * PlacePoint, and the point is computed later from the tree read: section 20.)
  */
 /** @spec Relative */
 function relative(context: DrawingContext, form: {rel: string; c: AST.CoordPlaceType}): RelativePoint {
@@ -1814,10 +1809,10 @@ function relKind(rel: string): {rel: boolean; moves: boolean} {
 /** @spec PlacePoint */
 function placePoint(context: DrawingContext, c: AST.CoordPlaceType, rel: boolean, moves: boolean): RelativePoint {
 	/** @branch PlacePoint[run] */
-	// (the point, computed later, is computed in the scope of the macros of the value too: resume)
-	return withReadValue(context, c, (x, resume) => {
+	// (the value is read here, and its point computed later)
+	return withReadValue(context, c, (x) => {
 		const f = x.deferred(context);
-		return {at: () => resume(f), rel: rel, moves: moves};
+		return {at: f, rel: rel, moves: moves};
 	});
 }
 
