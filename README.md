@@ -10,6 +10,9 @@ It draws TikZ pictures written in a web page, in the math of the page.
 
 This software is under development.
 
+## Rendering samples
+
+[View TikZJax rendering samples from the PGF manual](https://sonoisa.github.io/tikzjax-v4/samples/samples-from-pgfmanual/)
 
 ## Installation instructions
 
